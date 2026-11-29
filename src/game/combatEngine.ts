@@ -1,0 +1,1729 @@
+import { CHARACTER_MAP, PLAYABLE_CHARACTERS } from '../data/characters';
+import { CHAPTER_BOSSES, CHAPTER_ENEMIES, TOXIC_SHOOT_SUMMON, type EnemyDefinition } from '../data/enemies';
+import {
+  getMainTowerFloor,
+  RAID_DIFFICULTIES,
+  WEEKLY_RAID_BOSSES,
+  type TowerAnomalyId,
+} from '../data/endgame';
+import { createDefaultSkillLevels } from '../data/equipment';
+import { ELEMENTS, type ElementId, type FactionId } from '../data/lore';
+import { CAMPAIGN_STAGES } from '../data/world';
+import type {
+  CharacterDefinition,
+  CombatLogEntry,
+  CombatLogKind,
+  CombatVisualEvent,
+  EnemyRuntimeState,
+  HeroRuntimeState,
+  PassiveEffectId,
+} from '../types/character';
+import type {
+  ElementalReactionResult,
+  EquipmentItem,
+  HeroEquipmentLoadout,
+  HeroSkillLevels,
+} from '../types/equipment';
+import { computeHeroTotalStats, getEffectiveSkillMultipliers } from './statCalculator';
+import { soundEngine } from '../utils/soundEngine';
+
+export interface ActionOrderEntry {
+  id: string;
+  nameTh: string;
+  isHero: boolean;
+  cssColor: string;
+  av: number;
+  isUltimateInterrupt?: boolean;
+}
+
+export type CombatMode = 'campaign' | 'tower' | 'raid';
+
+export interface CombatSnapshot {
+  combatMode: CombatMode;
+  towerLabel: string | null;
+  towerAnomalyTitle: string | null;
+  towerTurnsUsed: number;
+  raidBossName: string | null;
+  raidBossTurnsRemaining: number;
+  raidTotalDamage: number;
+  wave: number;
+  stageIndex: number;
+  stageCode: string;
+  chapter: 1 | 2 | 3 | 4;
+  isBossChallenge: boolean;
+  energySuppressTurns: number;
+  turn: number;
+  sp: number;
+  maxSp: number;
+  autoUltimate: boolean;
+  cutinEnabled: boolean;
+  activeUltimateCutin: { heroId: string; startedAt: number } | null;
+  activeActorName: string;
+  activeActorIsHero: boolean;
+  activeActorIsUltimate: boolean;
+  actionOrder: ActionOrderEntry[];
+  paused: boolean;
+  heroes: HeroRuntimeState[];
+  enemies: EnemyRuntimeState[];
+  logs: CombatLogEntry[];
+}
+
+export interface CombatCallbacks {
+  onGoldEarned?: (amount: number) => void;
+  onBossDefeated?: (stageIndex: number) => void;
+  onEnemiesEncountered?: (enemyDefIds: string[]) => void;
+  onTowerCleared?: (payload: { towerId: 'main' | FactionId; floor: number; stars: number }) => void;
+  onRaidFinished?: (payload: { bossIndex: number; difficultyLevel: number; totalDamage: number }) => void;
+}
+
+type StateListener = () => void;
+type VisualListener = (event: CombatVisualEvent) => void;
+
+const MAX_SP = 5;
+const INITIAL_SP = 3;
+const ACTION_THRESHOLD = 10000;
+const MAX_LOGS = 65;
+
+export function isPassiveUnlocked(heroLevel: number, unlockLevel: number): boolean {
+  return heroLevel >= unlockLevel;
+}
+
+function hasPassive(hero: HeroRuntimeState, effectId: PassiveEffectId): boolean {
+  const def = CHARACTER_MAP[hero.id];
+  if (!def) return false;
+  const passive = def.passives.find((p) => p.effectId === effectId);
+  return passive ? hero.level >= passive.unlockLevel : false;
+}
+
+function resolveElementalReaction(aura: ElementId, trigger: ElementId): ElementalReactionResult | null {
+  if (aura === trigger) return null;
+  const pair = new Set<ElementId>([aura, trigger]);
+
+  if (pair.has('fire') && pair.has('water')) {
+    return { nameTh: 'ระเหย (Vaporize x1.5)', damageMultiplier: 1.5 };
+  }
+  if (pair.has('fire') && pair.has('lightning')) {
+    return { nameTh: 'โอเวอร์โหลด (Overload AoE)', damageMultiplier: 1.0, aoeBonusMultiplier: 0.85 };
+  }
+  if (pair.has('water') && pair.has('lightning')) {
+    return { nameTh: 'ช็อตไฟฟ้า (Electro-Charged)', damageMultiplier: 1.15, appliesShock: true };
+  }
+  if (pair.has('light') && pair.has('dark')) {
+    return { nameTh: 'สุริยคราส (Eclipse True DMG)', damageMultiplier: 1.0, trueDamageMultiplier: 1.35 };
+  }
+  if (pair.has('wind')) {
+    const other = aura === 'wind' ? trigger : aura;
+    return {
+      nameTh: `กระจายธาตุ${ELEMENTS[other].nameTh} (Swirl AoE)`,
+      damageMultiplier: 1.0,
+      aoeBonusMultiplier: 0.65,
+      swirlElement: other,
+    };
+  }
+  if (pair.has('fire') && pair.has('earth')) {
+    return { nameTh: 'เผาผลาญพฤกษา (Burning Bloom)', damageMultiplier: 1.35, aoeBonusMultiplier: 0.5 };
+  }
+  if (pair.has('water') && pair.has('earth')) {
+    return { nameTh: 'งอกงาม (Bloom AoE)', damageMultiplier: 1.1, aoeBonusMultiplier: 0.75 };
+  }
+  if (pair.has('lightning') && pair.has('earth')) {
+    return { nameTh: 'เร่งปฏิกิริยา (Quicken x1.35)', damageMultiplier: 1.35 };
+  }
+  if (pair.has('dark')) {
+    return { nameTh: 'สุริยคราสเงา (Void True DMG)', damageMultiplier: 1.0, trueDamageMultiplier: 0.9 };
+  }
+  return null;
+}
+
+function createRuntimeHero(
+  def: CharacterDefinition,
+  level: number,
+  loadout: HeroEquipmentLoadout | undefined,
+  equipmentBag: EquipmentItem[],
+  eidolonLevel = 0,
+): HeroRuntimeState {
+  const stats = computeHeroTotalStats(def, level, loadout, equipmentBag, eidolonLevel);
+  const startStacks = def.id === 'mordred' && level >= 20 ? 2 : 0;
+  const startGauge = def.id === 'fenris' && level >= 20 ? 9500 : 0;
+  const deathSaveReady = def.id === 'caleb' && level >= 20;
+
+  return {
+    id: def.id,
+    level,
+    hp: stats.hp,
+    maxHp: stats.hp,
+    atk: stats.atk,
+    def: stats.def,
+    speed: stats.speed,
+    critRate: stats.critRate,
+    critDmg: stats.critDmg,
+    breakEffect: stats.breakEffect,
+    energyRegen: stats.energyRegen,
+    energy: 30,
+    maxEnergy: def.ultimate.maxEnergy,
+    talentStacks: startStacks,
+    maxTalentStacks: def.talent.maxStacks,
+    atkBuffPct: 0,
+    atkBuffTurns: 0,
+    critBuffPct: 0,
+    nextUltDmgBonusPct: 0,
+    shieldHp: 0,
+    deathSaveReady,
+    berserkTurns: 0,
+    stunnedTurns: 0,
+    actionGauge: startGauge,
+    alive: true,
+  };
+}
+
+function createRuntimeEnemy(
+  def: EnemyDefinition,
+  uid: string,
+  scale: number,
+  displayName?: string,
+  initialGauge = 0,
+): EnemyRuntimeState {
+  const maxHp = Math.round(280 * def.hpMult * scale);
+  return {
+    id: uid,
+    nameTh: displayName ?? def.nameTh,
+    element: def.element,
+    weaknesses: [...def.weaknesses],
+    colorHex: def.colorHex,
+    eyeHex: def.eyeHex,
+    size: def.size,
+    pixelSprite: def.pixelSprite,
+    isBoss: Boolean(def.isBoss),
+    bossMechanicId: def.bossMechanicId,
+    hp: maxHp,
+    maxHp,
+    shieldHp: 0,
+    toughness: def.toughness,
+    maxToughness: def.toughness,
+    isBroken: false,
+    stunnedTurns: 0,
+    elementalAura: null,
+    chargingUltimate: false,
+    chargeWarningTh: null,
+    damageReductionPct: 0,
+    reflectMode: false,
+    lockedTargetHeroId: null,
+    sinStacks: 0,
+    bossTurnCounter: 0,
+    atk: Math.round(35 * def.atkMult * Math.sqrt(scale)),
+    def: Math.round(18 * def.defMult * Math.sqrt(scale)),
+    speed: def.speed,
+    actionGauge: initialGauge,
+    dots: [],
+    alive: true,
+  };
+}
+
+class CombatEngine {
+  private listeners = new Set<StateListener>();
+  private visualListeners = new Set<VisualListener>();
+  private callbacks: CombatCallbacks = {};
+
+  private wave = 1;
+  private stageIndex = 0;
+  private isBossChallenge = false;
+  private combatMode: CombatMode = 'campaign';
+  private activeTowerId: 'main' | FactionId = 'main';
+  private activeTowerFloor = 1;
+  private activeTowerAnomaly: TowerAnomalyId | null = null;
+  private activeTowerAnomalyTitle: string | null = null;
+  private towerTurnsUsed = 0;
+  private towerAnyHeroDied = false;
+  private activeRaidBossIndex = 0;
+  private activeRaidDifficulty = 30;
+  private raidScoreMult = 1.0;
+  private raidBossTurnsRemaining = 15;
+  private raidTotalDamage = 0;
+  private energySuppressTurns = 0;
+  private reactionAmpTurns = 0;
+  private turn = 0;
+  private sp = INITIAL_SP;
+  private autoUltimate = true;
+  private cutinEnabled = true;
+  private activeUltimateCutin: { heroId: string; startedAt: number } | null = null;
+  private pendingCutinHeroId: string | null = null;
+  private cutinTimerMs = 0;
+  private activeActorName = 'ลูเซียนา';
+  private activeActorIsHero = true;
+  private activeActorIsUltimate = false;
+  private paused = false;
+
+  private heroLevels: Record<string, number> = Object.fromEntries(PLAYABLE_CHARACTERS.map((c) => [c.id, 1]));
+  private heroEidolons: Record<string, number> = Object.fromEntries(PLAYABLE_CHARACTERS.map((c) => [c.id, 0]));
+  private heroSkillLevels: Record<string, HeroSkillLevels> = Object.fromEntries(
+    PLAYABLE_CHARACTERS.map((c) => [c.id, createDefaultSkillLevels()]),
+  );
+  private heroEquipment: Record<string, HeroEquipmentLoadout> = {};
+  private equipmentBag: EquipmentItem[] = [];
+  private activeFormationIds: string[] = ['luciana', 'caleb', 'electra', 'sylphia'];
+
+  private heroes: HeroRuntimeState[] = [];
+  private enemies: EnemyRuntimeState[] = [];
+  private logs: CombatLogEntry[] = [];
+
+  private ultimateQueue: string[] = [];
+  private followUpQueue: string[] = [];
+
+  private actionTimerMs = 0;
+  private nextLogId = 1;
+  private nextVisualId = 1;
+  private summonCounter = 1;
+  private snapshot: CombatSnapshot;
+
+  constructor() {
+    this.rebuildActiveHeroes(true);
+    this.spawnWave(1, false);
+    this.pushLog('system', 'เริ่มการต่อสู้ บทที่ 1 ด่าน 1-1! (ทีม 5★ จาก 4 ฝ่ายพร้อมรบ)');
+    this.snapshot = this.buildSnapshot();
+  }
+
+  setCallbacks(callbacks: CombatCallbacks): void {
+    this.callbacks = callbacks;
+  }
+
+  subscribe = (listener: StateListener): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  subscribeVisuals = (listener: VisualListener): (() => void) => {
+    this.visualListeners.add(listener);
+    return () => this.visualListeners.delete(listener);
+  };
+
+  getSnapshot = (): CombatSnapshot => {
+    return this.snapshot;
+  };
+
+  private buildActionOrder(): ActionOrderEntry[] {
+    const entries: ActionOrderEntry[] = [];
+
+    this.getAliveHeroes().forEach((h) => {
+      const def = CHARACTER_MAP[h.id];
+      if (!def) return;
+      entries.push({
+        id: h.id,
+        nameTh: def.name,
+        isHero: true,
+        cssColor: def.cssColor,
+        av: Math.max(0, Math.ceil((ACTION_THRESHOLD - h.actionGauge) / Math.max(1, h.speed))),
+      });
+    });
+
+    this.getAliveEnemies().forEach((e) => {
+      entries.push({
+        id: e.id,
+        nameTh: e.nameTh.replace('[BOSS] ', ''),
+        isHero: false,
+        cssColor: `#${e.colorHex.toString(16).padStart(6, '0')}`,
+        av: Math.max(0, Math.ceil((ACTION_THRESHOLD - e.actionGauge) / Math.max(1, e.speed))),
+      });
+    });
+
+    entries.sort((a, b) => (a.av !== b.av ? a.av - b.av : a.isHero ? -1 : 1));
+
+    // If an Ultimate Cut-in is active or queued, insert that hero at the very top with ULTIMATE badge!
+    const ultHeroId = this.activeUltimateCutin?.heroId ?? this.ultimateQueue[0];
+    if (ultHeroId && CHARACTER_MAP[ultHeroId]) {
+      const def = CHARACTER_MAP[ultHeroId];
+      const filtered = entries.filter((e) => e.id !== ultHeroId);
+      filtered.unshift({
+        id: ultHeroId,
+        nameTh: def.name,
+        isHero: true,
+        cssColor: def.cssColor,
+        av: 0,
+        isUltimateInterrupt: true,
+      });
+      return filtered.slice(0, 6);
+    }
+
+    return entries.slice(0, 6);
+  }
+
+  private buildSnapshot(): CombatSnapshot {
+    const stage = CAMPAIGN_STAGES[this.stageIndex] ?? CAMPAIGN_STAGES[0];
+    const raidBoss = WEEKLY_RAID_BOSSES[this.activeRaidBossIndex] ?? WEEKLY_RAID_BOSSES[0];
+    return {
+      combatMode: this.combatMode,
+      towerLabel:
+        this.combatMode === 'tower'
+          ? `${this.activeTowerId === 'main' ? 'หอคอยแกนกลาง' : 'หอคอยฝ่าย'} ชั้น ${this.activeTowerFloor}`
+          : null,
+      towerAnomalyTitle: this.combatMode === 'tower' ? this.activeTowerAnomalyTitle : null,
+      towerTurnsUsed: this.towerTurnsUsed,
+      raidBossName: this.combatMode === 'raid' ? `${raidBoss.nameTh} (Lv.${this.activeRaidDifficulty})` : null,
+      raidBossTurnsRemaining: this.raidBossTurnsRemaining,
+      raidTotalDamage: this.raidTotalDamage,
+      wave: this.wave,
+      stageIndex: this.stageIndex,
+      stageCode: stage.code,
+      chapter: stage.chapter,
+      isBossChallenge: this.isBossChallenge,
+      energySuppressTurns: this.energySuppressTurns,
+      turn: this.turn,
+      sp: this.sp,
+      maxSp: MAX_SP,
+      autoUltimate: this.autoUltimate,
+      cutinEnabled: this.cutinEnabled,
+      activeUltimateCutin: this.activeUltimateCutin ? { ...this.activeUltimateCutin } : null,
+      activeActorName: this.activeActorName,
+      activeActorIsHero: this.activeActorIsHero,
+      activeActorIsUltimate: this.activeActorIsUltimate,
+      actionOrder: this.buildActionOrder(),
+      paused: this.paused,
+      heroes: this.heroes.map((h) => ({ ...h })),
+      enemies: this.enemies.map((e) => ({
+        ...e,
+        weaknesses: [...e.weaknesses],
+        dots: e.dots.map((d) => ({ ...d })),
+      })),
+      logs: [...this.logs],
+    };
+  }
+
+  private emit(): void {
+    this.snapshot = this.buildSnapshot();
+    this.listeners.forEach((l) => l());
+  }
+
+  private emitVisual(event: Omit<CombatVisualEvent, 'id'>): void {
+    const fullEvent: CombatVisualEvent = { ...event, id: this.nextVisualId++ };
+    this.visualListeners.forEach((l) => l(fullEvent));
+  }
+
+  private pushLog(kind: CombatLogKind, message: string): void {
+    this.logs.unshift({ id: this.nextLogId++, turn: this.turn, kind, message });
+    if (this.logs.length > MAX_LOGS) this.logs.length = MAX_LOGS;
+  }
+
+  syncFromStore(params: {
+    stageIndex: number;
+    heroLevels: Record<string, number>;
+    heroEidolons: Record<string, number>;
+    heroSkillLevels: Record<string, HeroSkillLevels>;
+    heroEquipment: Record<string, HeroEquipmentLoadout>;
+    equipmentBag: EquipmentItem[];
+    formation: (string | null)[];
+  }): void {
+    this.heroLevels = { ...this.heroLevels, ...params.heroLevels };
+    this.heroEidolons = { ...this.heroEidolons, ...params.heroEidolons };
+    this.heroSkillLevels = { ...this.heroSkillLevels, ...params.heroSkillLevels };
+    this.heroEquipment = params.heroEquipment;
+    this.equipmentBag = params.equipmentBag;
+
+    const validIds = params.formation.filter((id): id is string => Boolean(id && CHARACTER_MAP[id]));
+    const nextFormation = validIds.length > 0 ? validIds : ['luciana'];
+    const formationChanged =
+      nextFormation.length !== this.activeFormationIds.length ||
+      nextFormation.some((id, i) => id !== this.activeFormationIds[i]);
+
+    this.activeFormationIds = nextFormation;
+    this.rebuildActiveHeroes(formationChanged);
+
+    if (params.stageIndex !== this.stageIndex && !this.isBossChallenge) {
+      this.stageIndex = Math.max(0, Math.min(CAMPAIGN_STAGES.length - 1, params.stageIndex));
+      this.wave = 1;
+      this.energySuppressTurns = 0;
+      this.spawnWave(1, false);
+      const st = CAMPAIGN_STAGES[this.stageIndex];
+      this.pushLog('system', `ย้ายสนามรบไปยัง บทที่ ${st.chapter} ด่าน ${st.code}: ${st.nameTh}`);
+    }
+
+    this.emit();
+  }
+
+  startBossChallenge(stageIndex: number): void {
+    const clamped = Math.max(0, Math.min(CAMPAIGN_STAGES.length - 1, stageIndex));
+    this.stageIndex = clamped;
+    this.combatMode = 'campaign';
+    this.isBossChallenge = true;
+    soundEngine.setBossMode(true);
+    this.energySuppressTurns = 0;
+    this.reactionAmpTurns = 0;
+    this.wave = 1;
+    this.ultimateQueue = [];
+    this.followUpQueue = [];
+    this.rebuildActiveHeroes(true);
+    const hasVulcanStart4Sp = this.heroes.some((h) => hasPassive(h, 'vulcan_p1_start_4sp'));
+    this.sp = hasVulcanStart4Sp ? 4 : INITIAL_SP;
+    this.spawnWave(1, true);
+    const stage = CAMPAIGN_STAGES[this.stageIndex];
+    this.pushLog('system', `⚔️ ท้าทายบอสด่าน ${stage.code}: ${stage.bossNameTh}! (SP ${this.sp}/${MAX_SP})`);
+    this.emit();
+  }
+
+  startTowerBattle(towerId: 'main' | FactionId, floor: number): void {
+    const floorInfo = getMainTowerFloor(floor);
+    this.combatMode = 'tower';
+    this.activeTowerId = towerId;
+    this.activeTowerFloor = floor;
+    this.activeTowerAnomaly = floorInfo.anomalyId;
+    this.activeTowerAnomalyTitle = `${floorInfo.anomalyTitleTh}: ${floorInfo.anomalyDescTh}`;
+    this.towerTurnsUsed = 0;
+    this.towerAnyHeroDied = false;
+    this.isBossChallenge = floorInfo.isBoss;
+    this.energySuppressTurns = 0;
+    this.ultimateQueue = [];
+    this.followUpQueue = [];
+    this.rebuildActiveHeroes(true);
+    const hasVulcanStart4Sp = this.heroes.some((h) => hasPassive(h, 'vulcan_p1_start_4sp'));
+    this.sp = hasVulcanStart4Sp ? 4 : INITIAL_SP;
+    soundEngine.setBossMode(floorInfo.isBoss);
+
+    const chapterKey = (((floor - 1) % 4) + 1) as 1 | 2 | 3 | 4;
+    const pool = CHAPTER_ENEMIES[chapterKey];
+    if (floorInfo.isBoss) {
+      const bossDef = CHAPTER_BOSSES[chapterKey];
+      const boss = createRuntimeEnemy(bossDef, `tower_boss_${floor}`, floorInfo.enemyScale, `[BOSS ชั้น ${floor}] ${bossDef.nameTh}`, 0);
+      const guard = createRuntimeEnemy(pool[0], `tower_guard_${floor}`, floorInfo.enemyScale * 0.8, pool[0].nameTh, 1400);
+      this.enemies = [boss, guard];
+    } else {
+      this.enemies = pool.map((def, idx) =>
+        createRuntimeEnemy(def, `tower_${floor}_${idx}`, floorInfo.enemyScale, `${def.nameTh} (ชั้น ${floor})`, idx * 1200),
+      );
+    }
+
+    this.pushLog('system', `🗼 เข้าสู่${towerId === 'main' ? 'หอคอยแกนกลาง' : 'หอคอยฝ่าย'} ชั้น ${floor} (${floorInfo.anomalyTitleTh})`);
+    this.emit();
+  }
+
+  startRaidBattle(bossIndex: number, difficultyLevel: 30 | 50 | 70 | 80): void {
+    const bossDef = WEEKLY_RAID_BOSSES[bossIndex % WEEKLY_RAID_BOSSES.length] ?? WEEKLY_RAID_BOSSES[0];
+    const diff = RAID_DIFFICULTIES.find((d) => d.level === difficultyLevel) ?? RAID_DIFFICULTIES[0];
+
+    this.combatMode = 'raid';
+    this.activeRaidBossIndex = bossIndex % WEEKLY_RAID_BOSSES.length;
+    this.activeRaidDifficulty = difficultyLevel;
+    this.raidScoreMult = diff.scoreMultiplier;
+    this.raidBossTurnsRemaining = 15;
+    this.raidTotalDamage = 0;
+    this.isBossChallenge = true;
+    this.energySuppressTurns = 0;
+    this.ultimateQueue = [];
+    this.followUpQueue = [];
+    this.rebuildActiveHeroes(true);
+    const hasVulcanStart4Sp = this.heroes.some((h) => hasPassive(h, 'vulcan_p1_start_4sp'));
+    this.sp = hasVulcanStart4Sp ? 4 : INITIAL_SP;
+    soundEngine.setBossMode(true);
+
+    // Infinite HP Weekly Raid Boss!
+    const INFINITE_HP = 999_999_999;
+    this.enemies = [
+      {
+        id: bossDef.id,
+        nameTh: `[RAID] ${bossDef.nameTh}`,
+        element: bossDef.element,
+        weaknesses: [...bossDef.weaknesses],
+        colorHex: bossDef.colorHex,
+        eyeHex: bossDef.eyeHex,
+        size: 27,
+        isBoss: true,
+        hp: INFINITE_HP,
+        maxHp: INFINITE_HP,
+        shieldHp: 0,
+        toughness: bossDef.toughness,
+        maxToughness: bossDef.toughness,
+        isBroken: false,
+        stunnedTurns: 0,
+        elementalAura: null,
+        chargingUltimate: false,
+        chargeWarningTh: null,
+        damageReductionPct: 0,
+        reflectMode: false,
+        lockedTargetHeroId: null,
+        sinStacks: 0,
+        bossTurnCounter: 0,
+        atk: Math.round(46 * diff.enemyAtkScale),
+        def: Math.round(24 * diff.enemyAtkScale),
+        speed: 98,
+        actionGauge: 0,
+        dots: [],
+        alive: true,
+      },
+    ];
+
+    this.pushLog('system', `🌌 เริ่มศึกบอสเรดรายสัปดาห์: ${bossDef.nameTh} (Lv.${difficultyLevel} · 15 เทิร์นบอส)`);
+    this.emit();
+  }
+
+  finishRaidEarly(): void {
+    if (this.combatMode !== 'raid') return;
+    this.completeRaidAndReturn();
+  }
+
+  private completeRaidAndReturn(): void {
+    const finalScore = Math.round(this.raidTotalDamage * this.raidScoreMult);
+    const bossIdx = this.activeRaidBossIndex;
+    const diffLv = this.activeRaidDifficulty;
+    this.combatMode = 'campaign';
+    this.isBossChallenge = false;
+    soundEngine.setBossMode(false);
+    this.pushLog('system', `🏆 จบศึกบอสเรด! คะแนนความเสียหายรวม: ${finalScore.toLocaleString()} แต้ม`);
+    this.callbacks.onRaidFinished?.({ bossIndex: bossIdx, difficultyLevel: diffLv, totalDamage: finalScore });
+    this.rebuildActiveHeroes(true);
+    this.spawnWave(1, false);
+    this.emit();
+  }
+
+  reset(stageIndex = 0): void {
+    this.stageIndex = stageIndex;
+    this.combatMode = 'campaign';
+    this.isBossChallenge = false;
+    soundEngine.setBossMode(false);
+    this.energySuppressTurns = 0;
+    this.reactionAmpTurns = 0;
+    this.wave = 1;
+    this.turn = 0;
+    this.sp = INITIAL_SP;
+    this.autoUltimate = true;
+    this.paused = false;
+    this.ultimateQueue = [];
+    this.followUpQueue = [];
+    this.logs = [];
+    this.heroLevels = Object.fromEntries(PLAYABLE_CHARACTERS.map((c) => [c.id, 1]));
+    this.heroSkillLevels = Object.fromEntries(PLAYABLE_CHARACTERS.map((c) => [c.id, createDefaultSkillLevels()]));
+    this.heroEquipment = {};
+    this.equipmentBag = [];
+    this.activeFormationIds = ['luciana', 'caleb', 'electra', 'sylphia'];
+    this.rebuildActiveHeroes(true);
+    this.spawnWave(1, false);
+    this.pushLog('system', 'รีเซ็ตเซฟเรียบร้อย! เริ่มต้นใหม่ที่ด่าน 1-1');
+    this.emit();
+  }
+
+  private rebuildActiveHeroes(resetHpAndGauges: boolean): void {
+    const prevMap = new Map(this.heroes.map((h) => [h.id, h]));
+    this.heroes = this.activeFormationIds.map((id) => {
+      const def = CHARACTER_MAP[id];
+      const lv = this.heroLevels[id] ?? 1;
+      const eidolon = this.heroEidolons[id] ?? 0;
+      const loadout = this.heroEquipment[id];
+      const existing = prevMap.get(id);
+      if (existing && !resetHpAndGauges) {
+        const prevMaxHp = existing.maxHp;
+        const stats = computeHeroTotalStats(def, lv, loadout, this.equipmentBag, eidolon);
+        return {
+          ...existing,
+          level: lv,
+          maxHp: stats.hp,
+          atk: stats.atk,
+          def: stats.def,
+          speed: stats.speed,
+          critRate: stats.critRate,
+          critDmg: stats.critDmg,
+          breakEffect: stats.breakEffect,
+          energyRegen: stats.energyRegen,
+          hp: Math.min(stats.hp, existing.hp + Math.max(0, stats.hp - prevMaxHp)),
+        };
+      }
+      return createRuntimeHero(def, lv, loadout, this.equipmentBag, eidolon);
+    });
+  }
+
+  toggleAutoUltimate(): void {
+    this.autoUltimate = !this.autoUltimate;
+    this.pushLog('system', `สลับโหมด Ultimate เป็น: ${this.autoUltimate ? 'AUTO' : 'MANUAL'}`);
+    if (this.autoUltimate) {
+      this.heroes.forEach((h) => {
+        if (h.alive && h.energy >= h.maxEnergy && !this.ultimateQueue.includes(h.id)) {
+          this.ultimateQueue.push(h.id);
+        }
+      });
+    }
+    this.emit();
+  }
+
+  togglePause(): void {
+    this.paused = !this.paused;
+    this.emit();
+  }
+
+  toggleCutin(): void {
+    this.cutinEnabled = !this.cutinEnabled;
+    if (!this.cutinEnabled && this.pendingCutinHeroId) {
+      const hero = this.heroes.find((h) => h.id === this.pendingCutinHeroId);
+      this.pendingCutinHeroId = null;
+      this.activeUltimateCutin = null;
+      this.cutinTimerMs = 0;
+      if (hero && hero.alive && hero.energy >= hero.maxEnergy) {
+        this.performUltimate(hero);
+      }
+    }
+    this.pushLog('system', `อนิเมชั่นอัลติเมท 2D Cut-in: ${this.cutinEnabled ? 'ON (เปิด)' : 'OFF (ฟาร์มไว)'}`);
+    this.emit();
+  }
+
+  triggerManualUltimate(heroId: string): void {
+    const hero = this.heroes.find((h) => h.id === heroId);
+    if (!hero || !hero.alive || hero.energy < hero.maxEnergy) return;
+    if (!this.ultimateQueue.includes(hero.id)) {
+      this.ultimateQueue.push(hero.id);
+      this.actionTimerMs = Math.max(this.actionTimerMs, 420);
+      this.emit();
+    }
+  }
+
+  private spawnWave(waveNum: number, bossMode: boolean): void {
+    this.wave = waveNum;
+    const stage = CAMPAIGN_STAGES[this.stageIndex] ?? CAMPAIGN_STAGES[0];
+    const chapterPool = CHAPTER_ENEMIES[stage.chapter];
+    const scale = stage.enemyScale * (1 + (waveNum - 1) * 0.1);
+
+    if (bossMode) {
+      const bossDef = CHAPTER_BOSSES[stage.chapter];
+      const boss = createRuntimeEnemy(bossDef, `boss_${stage.code}_${Date.now()}`, stage.enemyScale, `[BOSS] ${bossDef.nameTh}`, 0);
+      if (!stage.isChapterBoss) {
+        boss.maxHp = Math.round(boss.maxHp * 0.72);
+        boss.hp = boss.maxHp;
+      }
+      const guardDef = chapterPool[0];
+      const guard = createRuntimeEnemy(guardDef, `guard_${stage.code}_1`, stage.enemyScale * 0.85, `องครักษ์${guardDef.nameTh}`, 1400);
+      this.enemies = [boss, guard];
+      this.callbacks.onEnemiesEncountered?.([bossDef.id, guardDef.id]);
+    } else {
+      this.enemies = chapterPool.map((def, idx) =>
+        createRuntimeEnemy(def, `enemy_${stage.code}_${waveNum}_${idx}`, scale, def.nameTh, idx * 1300),
+      );
+      this.callbacks.onEnemiesEncountered?.(chapterPool.map((d) => d.id));
+    }
+
+    // Apply start-of-battle passives (Lv.20)
+    const luciana = this.heroes.find((h) => h.alive && hasPassive(h, 'luciana_p1_start_shield'));
+    if (luciana) {
+      this.getAliveHeroes().forEach((a) => {
+        a.shieldHp = Math.max(a.shieldHp, Math.round(a.maxHp * 0.2));
+      });
+    }
+    const electra = this.heroes.find((h) => h.alive && hasPassive(h, 'electra_p1_start_charge'));
+    if (electra) {
+      this.enemies.forEach((e) => {
+        e.elementalAura = 'lightning';
+      });
+    }
+    const serena = this.heroes.find((h) => h.alive && hasPassive(h, 'serena_p1_start_debuff'));
+    if (serena) {
+      this.enemies.forEach((e) => {
+        e.elementalAura = 'water';
+        e.def = Math.round(e.def * 0.85);
+      });
+    }
+  }
+
+  step(deltaMs: number): void {
+    if (this.paused) return;
+
+    // If a 1.2s 2D Ultimate Cut-in is currently playing, hold combat until it finishes, then deal real damage!
+    if (this.pendingCutinHeroId) {
+      this.cutinTimerMs -= deltaMs;
+      if (this.cutinTimerMs <= 0) {
+        const hero = this.heroes.find((h) => h.id === this.pendingCutinHeroId);
+        this.pendingCutinHeroId = null;
+        this.activeUltimateCutin = null;
+        this.cutinTimerMs = 0;
+        if (hero && hero.alive && hero.energy >= hero.maxEnergy) {
+          this.performUltimate(hero);
+        }
+        this.emit();
+      }
+      return;
+    }
+
+    this.actionTimerMs += deltaMs;
+    const hasInterrupt = this.ultimateQueue.length > 0 || this.followUpQueue.length > 0;
+    const requiredInterval = hasInterrupt ? 500 : 850;
+    if (this.actionTimerMs < requiredInterval) return;
+
+    this.actionTimerMs = 0;
+    this.executeNextStep();
+  }
+
+  private executeNextStep(): void {
+    if (this.getAliveEnemies().length === 0) {
+      if (this.combatMode === 'tower') {
+        const stars = 1 + (this.towerTurnsUsed <= 12 ? 1 : 0) + (!this.towerAnyHeroDied ? 1 : 0);
+        const clearedTowerId = this.activeTowerId;
+        const clearedFloor = this.activeTowerFloor;
+        this.combatMode = 'campaign';
+        this.activeTowerAnomaly = null;
+        this.activeTowerAnomalyTitle = null;
+        this.isBossChallenge = false;
+        soundEngine.setBossMode(false);
+        this.pushLog('system', `🗼 ผ่านหอคอยชั้น ${clearedFloor} สำเร็จ! ได้รับ ${stars}★ (${this.towerTurnsUsed} เทิร์น)`);
+        this.callbacks.onTowerCleared?.({ towerId: clearedTowerId, floor: clearedFloor, stars });
+        this.rebuildActiveHeroes(true);
+        this.spawnWave(1, false);
+        this.emit();
+        return;
+      }
+
+      if (this.isBossChallenge) {
+        const clearedIdx = this.stageIndex;
+        const stage = CAMPAIGN_STAGES[clearedIdx];
+        this.isBossChallenge = false;
+        soundEngine.setBossMode(false);
+        this.energySuppressTurns = 0;
+        this.pushLog('system', `🏆 พิชิตบอสด่าน ${stage.code} (${stage.bossNameTh}) สำเร็จ!`);
+        this.callbacks.onBossDefeated?.(clearedIdx);
+        this.spawnWave(1, false);
+        this.emit();
+        return;
+      }
+
+      const stage = CAMPAIGN_STAGES[this.stageIndex] ?? CAMPAIGN_STAGES[0];
+      const reward = Math.round(18 * stage.enemyScale);
+      this.callbacks.onGoldEarned?.(reward);
+      this.pushLog('system', `เคลียร์เวฟ ${this.wave} (ด่าน ${stage.code}) รับ +${reward} ทอง`);
+      this.spawnWave(this.wave + 1, false);
+      this.emit();
+      return;
+    }
+
+    if (this.getAliveHeroes().length === 0) {
+      if (this.combatMode === 'raid') {
+        this.completeRaidAndReturn();
+        return;
+      }
+      if (this.combatMode === 'tower') {
+        this.combatMode = 'campaign';
+        this.activeTowerAnomaly = null;
+        this.activeTowerAnomalyTitle = null;
+        this.isBossChallenge = false;
+        soundEngine.setBossMode(false);
+        this.rebuildActiveHeroes(true);
+        this.spawnWave(1, false);
+        this.pushLog('system', 'พ่ายแพ้ในหอคอยดาราจักร! กลับสู่การฟาร์มด่านเนื้อเรื่อง');
+        this.emit();
+        return;
+      }
+      const wasBoss = this.isBossChallenge;
+      this.isBossChallenge = false;
+      this.energySuppressTurns = 0;
+      this.rebuildActiveHeroes(true);
+      this.spawnWave(1, false);
+      this.pushLog('system', wasBoss ? 'พ่ายแพ้ต่อบอส! อัปเกรดตัวละครแล้วลองใหม่' : 'ทีมฟื้นคืนชีพและกลับเข้าสู่การฟาร์มอัตโนมัติ');
+      this.emit();
+      return;
+    }
+
+    if (this.ultimateQueue.length > 0) {
+      const heroId = this.ultimateQueue.shift()!;
+      const hero = this.heroes.find((h) => h.id === heroId);
+      const def = CHARACTER_MAP[heroId];
+      if (hero && def && hero.alive && hero.energy >= hero.maxEnergy) {
+        this.activeActorName = def.name;
+        this.activeActorIsHero = true;
+        this.activeActorIsUltimate = true;
+
+        // If 5★ hero & Cut-in ON -> delay damage 1.2s while 2D Cut-in overlay plays!
+        if (this.cutinEnabled && def.rarity === 5) {
+          this.pendingCutinHeroId = hero.id;
+          this.cutinTimerMs = 1200;
+          this.activeUltimateCutin = { heroId: hero.id, startedAt: Date.now() };
+          soundEngine.playUltimate5Star();
+          this.emit();
+          return;
+        }
+
+        soundEngine.playUltimate5Star();
+        this.performUltimate(hero);
+        this.emit();
+        return;
+      }
+    }
+
+    if (this.followUpQueue.length > 0) {
+      const heroId = this.followUpQueue.shift()!;
+      const hero = this.heroes.find((h) => h.id === heroId);
+      if (hero && hero.alive && this.getAliveEnemies().length > 0) {
+        this.activeActorName = CHARACTER_MAP[hero.id]?.name ?? hero.id;
+        this.activeActorIsHero = true;
+        this.activeActorIsUltimate = false;
+        this.performFollowUp(hero);
+        this.emit();
+        return;
+      }
+    }
+
+    const actor = this.pickNextActor();
+    if (!actor) return;
+
+    this.turn += 1;
+    if (this.combatMode === 'tower') this.towerTurnsUsed += 1;
+    this.activeActorIsUltimate = false;
+    if (actor.type === 'hero') {
+      this.activeActorName = CHARACTER_MAP[actor.hero.id]?.name ?? actor.hero.id;
+      this.activeActorIsHero = true;
+      this.performHeroTurn(actor.hero);
+    } else {
+      this.activeActorName = actor.enemy.nameTh;
+      this.activeActorIsHero = false;
+      this.performEnemyTurn(actor.enemy);
+    }
+    this.emit();
+  }
+
+  private pickNextActor():
+    | { type: 'hero'; hero: HeroRuntimeState }
+    | { type: 'enemy'; enemy: EnemyRuntimeState }
+    | null {
+    const aliveHeroes = this.getAliveHeroes();
+    const aliveEnemies = this.getAliveEnemies();
+    if (aliveHeroes.length === 0 || aliveEnemies.length === 0) return null;
+
+    let minTicks = Infinity;
+    aliveHeroes.forEach((h) => {
+      minTicks = Math.min(minTicks, Math.max(0, ACTION_THRESHOLD - h.actionGauge) / h.speed);
+    });
+    aliveEnemies.forEach((e) => {
+      minTicks = Math.min(minTicks, Math.max(0, ACTION_THRESHOLD - e.actionGauge) / e.speed);
+    });
+
+    aliveHeroes.forEach((h) => (h.actionGauge += h.speed * minTicks));
+    aliveEnemies.forEach((e) => (e.actionGauge += e.speed * minTicks));
+
+    let bestHero: HeroRuntimeState | null = null;
+    for (const h of aliveHeroes) {
+      if (h.actionGauge >= ACTION_THRESHOLD - 0.01 && (!bestHero || h.actionGauge > bestHero.actionGauge)) {
+        bestHero = h;
+      }
+    }
+    if (bestHero) {
+      bestHero.actionGauge -= ACTION_THRESHOLD;
+      return { type: 'hero', hero: bestHero };
+    }
+
+    let bestEnemy: EnemyRuntimeState | null = null;
+    for (const e of aliveEnemies) {
+      if (e.actionGauge >= ACTION_THRESHOLD - 0.01 && (!bestEnemy || e.actionGauge > bestEnemy.actionGauge)) {
+        bestEnemy = e;
+      }
+    }
+    if (bestEnemy) {
+      bestEnemy.actionGauge -= ACTION_THRESHOLD;
+      return { type: 'enemy', enemy: bestEnemy };
+    }
+    return null;
+  }
+
+  private shouldUseSkill(hero: HeroRuntimeState, def: CharacterDefinition): boolean {
+    if (this.sp < def.skill.spCost) return false;
+    // Caleb in Berserk mode uses free enhanced Basic ATK!
+    if (def.id === 'caleb' && hero.berserkTurns > 0) return false;
+
+    const aliveHeroes = this.getAliveHeroes();
+    const lowestHpRatio = Math.min(...aliveHeroes.map((h) => h.hp / h.maxHp));
+    const teamNeedsHeal = lowestHpRatio < 0.78;
+    const teamNeedsShield = aliveHeroes.some((h) => h.shieldHp <= 0);
+
+    if (def.roleArchetype === 'abundance_support') return teamNeedsHeal;
+    if (def.roleArchetype === 'shield_tank') return teamNeedsShield && this.sp >= 2;
+    if (def.roleArchetype === 'harmony_buffer') return this.sp >= 2;
+    if (lowestHpRatio < 0.5 && this.sp === 1) return false;
+    return true;
+  }
+
+  private performHeroTurn(hero: HeroRuntimeState): void {
+    const def = CHARACTER_MAP[hero.id];
+    if (hero.stunnedTurns > 0) {
+      hero.stunnedTurns -= 1;
+      this.pushLog('enemy', `🌿 ${def.name} ถูกพันธนาการ! ข้ามเทิร์นนี้`);
+      return;
+    }
+
+    if (this.shouldUseSkill(hero, def)) {
+      this.executeSkill(hero, def);
+    } else {
+      this.executeBasicAtk(hero, def);
+    }
+
+    if (hero.berserkTurns > 0) hero.berserkTurns -= 1;
+    if (hero.atkBuffTurns > 0) {
+      hero.atkBuffTurns -= 1;
+      if (hero.atkBuffTurns === 0) {
+        hero.atkBuffPct = 0;
+        hero.critBuffPct = 0;
+      }
+    }
+  }
+
+  private getMultipliers(def: CharacterDefinition) {
+    const levels = this.heroSkillLevels[def.id] ?? createDefaultSkillLevels();
+    const eidolon = this.heroEidolons[def.id] ?? 0;
+    return getEffectiveSkillMultipliers(def, levels, eidolon);
+  }
+
+  private executeBasicAtk(hero: HeroRuntimeState, def: CharacterDefinition): void {
+    const mults = this.getMultipliers(def);
+    this.sp = Math.min(MAX_SP, this.sp + def.basicAtk.spGain);
+
+    // Caleb Enhanced Basic ATK during Berserk Mode (AoE splash, 0 SP cost!)
+    if (def.id === 'caleb' && hero.berserkTurns > 0) {
+      const targets = this.getAliveEnemies();
+      let total = 0;
+      targets.forEach((e) => {
+        total += this.strikeEnemy(hero, def, e, mults.basic * 1.65, 25).damage;
+      });
+      this.pushLog('basic', `🔥 ${def.name} [โหมดเพลิงคลั่ง] ตีกระจาย ${total} ดาเมจ (ไม่เสีย SP | +1 SP)`);
+      this.emitVisual({ kind: 'hero_skill', actorId: hero.id, targetIds: targets.map((t) => t.id), value: total });
+      this.gainEnergy(hero, def.basicAtk.energyGain);
+      this.addTalentStack(hero, 1);
+      return;
+    }
+
+    const target = this.getPrimaryEnemy();
+    if (!target) return;
+
+    const { damage, isCrit } = this.strikeEnemy(hero, def, target, mults.basic, 20);
+    this.pushLog(
+      'basic',
+      `${def.name} Basic ATK [${def.basicAtk.nameTh}] → ${target.nameTh} ${damage}${isCrit ? ' CRIT!' : ''} | +1 SP (${this.sp}/${MAX_SP})`,
+    );
+    this.emitVisual({ kind: 'hero_attack', actorId: hero.id, targetIds: [target.id], value: damage, isCrit });
+
+    this.gainEnergy(hero, def.basicAtk.energyGain);
+    if (def.id === 'caleb') this.addTalentStack(hero, 1);
+  }
+
+  private executeSkill(hero: HeroRuntimeState, def: CharacterDefinition): void {
+    this.sp = Math.max(0, this.sp - def.skill.spCost);
+    soundEngine.playMagicSkill(def.element);
+    const mults = this.getMultipliers(def);
+
+    // Luciana: Team DEF Shield + Cleanse
+    if (def.id === 'luciana') {
+      const shieldAmt = Math.round(hero.def * mults.skill * 10);
+      const alive = this.getAliveHeroes();
+      alive.forEach((a) => {
+        a.shieldHp = Math.max(a.shieldHp, shieldAmt);
+        a.stunnedTurns = 0;
+      });
+      this.pushLog('skill', `🛡️ ${def.name} [${def.skill.nameTh}] กางโล่ทีม +${shieldAmt} & ลบดีบัฟ | -1 SP (${this.sp}/${MAX_SP})`);
+      this.emitVisual({ kind: 'hero_heal', actorId: hero.id, targetIds: alive.map((a) => a.id), value: shieldAmt });
+      this.gainEnergy(hero, def.skill.energyGain);
+      this.addTalentStack(hero, 1);
+      this.onAnyAllyUsedSkill(hero.id);
+      return;
+    }
+
+    // Vulcan: Action Advance 100% + ATK Buff to strongest DPS
+    if (def.id === 'vulcan') {
+      const allies = this.getAliveHeroes().filter((a) => a.id !== hero.id);
+      const bestDps = allies.sort((a, b) => b.atk - a.atk)[0] ?? hero;
+      bestDps.actionGauge = ACTION_THRESHOLD;
+      bestDps.atkBuffPct = Math.max(bestDps.atkBuffPct, 0.32);
+      bestDps.atkBuffTurns = 2;
+      this.pushLog('skill', `⚙️ ${def.name} [${def.skill.nameTh}] เร่งแอ็กชัน ${CHARACTER_MAP[bestDps.id].name} 100% & ATK +32% | -1 SP`);
+      this.emitVisual({ kind: 'hero_heal', actorId: hero.id, targetIds: [bestDps.id], value: 100 });
+      this.gainEnergy(hero, def.skill.energyGain);
+      this.onAnyAllyUsedSkill(hero.id);
+      return;
+    }
+
+    // Sylphia: Team Heal + Overheal -> Pollen Shield
+    if (def.skill.kind === 'heal_buff') {
+      const alive = this.getAliveHeroes();
+      const healAmt = Math.round(hero.maxHp * mults.skill);
+      alive.forEach((ally) => {
+        const overflow = Math.max(0, ally.hp + healAmt - ally.maxHp);
+        this.healHero(ally, healAmt);
+        if (overflow > 0) ally.shieldHp = Math.min(Math.round(ally.maxHp * 0.4), ally.shieldHp + overflow);
+        if (def.skill.teamAtkBuff) {
+          ally.atkBuffPct = Math.max(ally.atkBuffPct, def.skill.teamAtkBuff.bonusPct);
+          ally.atkBuffTurns = Math.max(ally.atkBuffTurns, def.skill.teamAtkBuff.durationTurns);
+        }
+      });
+      this.pushLog('skill', `🌿 ${def.name} [${def.skill.nameTh}] ฮีลหมู่ +${healAmt} HP (ฮีลเกินเป็นโล่เกสร) | -1 SP`);
+      this.emitVisual({ kind: 'hero_heal', actorId: hero.id, targetIds: alive.map((a) => a.id), value: healAmt });
+      this.gainEnergy(hero, def.skill.energyGain);
+      this.addTalentStack(hero, 1);
+      this.onAnyAllyUsedSkill(hero.id);
+      return;
+    }
+
+    // Caleb Skill: Spend 15% HP to enter Berserk Mode
+    if (def.id === 'caleb') {
+      const hpCost = Math.round(hero.maxHp * 0.15);
+      hero.hp = Math.max(1, hero.hp - hpCost);
+      hero.berserkTurns = 3;
+      this.addTalentStack(hero, 2);
+    }
+
+    const targets =
+      def.skill.target === 'all_enemies'
+        ? this.getAliveEnemies()
+        : ([this.getPrimaryEnemy()].filter(Boolean) as EnemyRuntimeState[]);
+    if (targets.length === 0) return;
+
+    let totalDmg = 0;
+    let anyCrit = false;
+    const targetIds: string[] = [];
+
+    targets.forEach((enemy) => {
+      const { damage, isCrit } = this.strikeEnemy(hero, def, enemy, mults.skill, 30);
+      totalDmg += damage;
+      if (isCrit) anyCrit = true;
+      targetIds.push(enemy.id);
+      if (enemy.alive && def.skill.dotEffect) this.applyDot(enemy, hero, def.skill.dotEffect);
+      // Serena Skill: -30% DEF + Freeze chance
+      if (def.id === 'serena' && enemy.alive) {
+        enemy.def = Math.max(5, Math.round(enemy.def * 0.7));
+        if (Math.random() < 0.3) enemy.stunnedTurns = Math.max(enemy.stunnedTurns, 1);
+      }
+    });
+
+    this.pushLog(
+      'skill',
+      `${def.name} Skill [${def.skill.nameTh}] ทำดาเมจ ${totalDmg}${anyCrit ? ' CRIT!' : ''} | -1 SP (${this.sp}/${MAX_SP})`,
+    );
+    this.emitVisual({ kind: 'hero_skill', actorId: hero.id, targetIds, value: totalDmg, isCrit: anyCrit, label: def.skill.nameTh });
+
+    this.gainEnergy(hero, def.skill.energyGain);
+    this.onAnyAllyUsedSkill(hero.id);
+  }
+
+  private performUltimate(hero: HeroRuntimeState): void {
+    const def = CHARACTER_MAP[hero.id];
+    const mults = this.getMultipliers(def);
+    hero.energy = 0;
+
+    // Sylphia Ult: Heal all + apply Earth/Nature aura to all enemies
+    if (def.id === 'sylphia') {
+      const alive = this.getAliveHeroes();
+      const healAmt = Math.round(hero.maxHp * mults.ultimate);
+      alive.forEach((a) => this.healHero(a, healAmt));
+      this.getAliveEnemies().forEach((e) => {
+        if (!e.elementalAura) e.elementalAura = 'earth';
+      });
+      this.pushLog('ultimate', `★ ULTIMATE! ${def.name} [${def.ultimate.nameTh}] ฮีลทั้งทีม +${healAmt} HP & แปะธาตุพฤกษาหมู่!`);
+      this.emitVisual({ kind: 'hero_ultimate', actorId: hero.id, targetIds: alive.map((a) => a.id), value: healAmt, label: `ULT: ${def.ultimate.nameTh}` });
+      this.addTalentStack(hero, 1);
+      return;
+    }
+
+    // Vulcan Ult: Crystal Shield + +2 SP + Team Speed/ATK Buff
+    if (def.id === 'vulcan') {
+      const shieldBonus = hasPassive(hero, 'vulcan_p2_crystal_shield_up') ? 1.3 : 1.0;
+      const shieldAmt = Math.round(hero.maxHp * mults.ultimate * shieldBonus);
+      this.sp = Math.min(MAX_SP, this.sp + 2);
+      const alive = this.getAliveHeroes();
+      alive.forEach((a) => {
+        a.shieldHp += shieldAmt;
+        a.atkBuffPct = Math.max(a.atkBuffPct, 0.25);
+        a.atkBuffTurns = 2;
+      });
+      this.pushLog('ultimate', `★ ULTIMATE! ${def.name} [${def.ultimate.nameTh}] โล่ผลึก +${shieldAmt} & ฟื้น +2 SP (${this.sp}/${MAX_SP})`);
+      this.emitVisual({ kind: 'hero_ultimate', actorId: hero.id, targetIds: alive.map((a) => a.id), value: shieldAmt, label: `ULT: ${def.ultimate.nameTh}` });
+      return;
+    }
+
+    const targets =
+      def.ultimate.target === 'all_enemies'
+        ? this.getAliveEnemies()
+        : ([this.getPrimaryEnemy()].filter(Boolean) as EnemyRuntimeState[]);
+    if (targets.length === 0) return;
+
+    // Luciana Ult grants Death-Save to all allies!
+    if (def.id === 'luciana') {
+      this.getAliveHeroes().forEach((a) => (a.deathSaveReady = true));
+    }
+
+    // Serena Ult amplifies Elemental Reactions by +35%
+    if (def.id === 'serena') {
+      this.reactionAmpTurns = 3;
+    }
+
+    let totalDmg = 0;
+    let anyCrit = false;
+    let killsByUlt = 0;
+    const targetIds: string[] = [];
+
+    targets.forEach((enemy) => {
+      const wasAlive = enemy.alive;
+      let bonusMult = 1.0;
+      let defIgnore = 0;
+
+      if (def.id === 'caleb') {
+        const missingHpPct = 1 - hero.hp / hero.maxHp;
+        bonusMult += Math.min(0.6, missingHpPct * 0.8);
+      } else if (def.id === 'fenris') {
+        defIgnore = 0.3;
+      } else if (def.id === 'mordred') {
+        defIgnore = 1.0; // True Damage!
+        bonusMult += (1 - enemy.hp / enemy.maxHp) * 0.5;
+      }
+
+      const { damage, isCrit } = this.strikeEnemy(hero, def, enemy, mults.ultimate * bonusMult, 40, 0, defIgnore);
+      totalDmg += damage;
+      if (isCrit) anyCrit = true;
+      targetIds.push(enemy.id);
+
+      if (def.id === 'electra' && enemy.alive && enemy.dots.length > 0) {
+        const burst = enemy.dots.reduce((sum, d) => sum + d.damagePerTick, 0);
+        totalDmg += burst;
+        this.applyDamageToEnemy(enemy, burst, hero);
+      }
+      if (wasAlive && !enemy.alive) killsByUlt += 1;
+    });
+
+    if (def.id === 'caleb') {
+      this.healHero(hero, Math.round(hero.maxHp * 0.25));
+    }
+    if (def.id === 'mordred' && killsByUlt > 0 && hasPassive(hero, 'mordred_p3_ult_kill_refund_40')) {
+      this.gainEnergy(hero, 40);
+    }
+
+    this.pushLog('ultimate', `★ ULTIMATE! ${def.name} [${def.ultimate.nameTh}] ดาเมจ ${totalDmg}${anyCrit ? ' CRIT!' : ''}`);
+    this.emitVisual({ kind: 'hero_ultimate', actorId: hero.id, targetIds, value: totalDmg, isCrit: anyCrit, label: `ULT: ${def.ultimate.nameTh}` });
+  }
+
+  private performFollowUp(hero: HeroRuntimeState): void {
+    const def = CHARACTER_MAP[hero.id];
+    const mults = this.getMultipliers(def);
+    const talent = def.talent;
+
+    if (talent.followUpKind === 'heal_and_damage') {
+      const alive = this.getAliveHeroes();
+      const healAmt = Math.round(hero.maxHp * (talent.followUpHealHpRatio ?? 0.12));
+      alive.forEach((a) => this.healHero(a, healAmt));
+      const target = this.getPrimaryEnemy();
+      const dmg = target ? this.strikeEnemy(hero, def, target, mults.talent, 15).damage : 0;
+      this.pushLog('talent', `⚡ FOLLOW-UP! ${def.name} [${talent.followUpName}] ฮีล +${healAmt} & ดาเมจ ${dmg}`);
+      this.emitVisual({ kind: 'hero_fua', actorId: hero.id, targetIds: target ? [target.id] : [], value: dmg, label: `FUA: ${talent.followUpName}` });
+      this.gainEnergy(hero, talent.followUpEnergyGain);
+      return;
+    }
+
+    const targets =
+      talent.followUpKind === 'aoe_damage'
+        ? this.getAliveEnemies()
+        : ([this.getPrimaryEnemy()].filter(Boolean) as EnemyRuntimeState[]);
+    if (targets.length === 0) return;
+
+    let totalDmg = 0;
+    let anyCrit = false;
+    const targetIds: string[] = [];
+    const fuaAnomalyMult = this.combatMode === 'tower' && this.activeTowerAnomaly === 'fua_boost' ? 1.4 : 1.0;
+
+    targets.forEach((enemy) => {
+      const { damage, isCrit } = this.strikeEnemy(hero, def, enemy, mults.talent * fuaAnomalyMult, 15);
+      totalDmg += damage;
+      if (isCrit) anyCrit = true;
+      targetIds.push(enemy.id);
+      if (def.id === 'caleb' && enemy.alive && def.skill.dotEffect) this.applyDot(enemy, hero, def.skill.dotEffect);
+    });
+
+    if (def.id === 'vulcan') {
+      this.getAliveHeroes().forEach((a) => this.gainEnergy(a, 10));
+    }
+
+    this.pushLog('talent', `⚡ FOLLOW-UP! ${def.name} [${talent.followUpName}] ดาเมจ ${totalDmg}${anyCrit ? ' CRIT!' : ''}`);
+    this.emitVisual({ kind: 'hero_fua', actorId: hero.id, targetIds, value: totalDmg, isCrit: anyCrit, label: `FUA: ${talent.followUpName}` });
+    this.gainEnergy(hero, talent.followUpEnergyGain);
+  }
+
+  private strikeEnemy(
+    hero: HeroRuntimeState,
+    def: CharacterDefinition,
+    enemy: EnemyRuntimeState,
+    multiplier: number,
+    toughnessDamage: number,
+    extraCritRate = 0,
+    defIgnore = 0,
+  ): { damage: number; isCrit: boolean } {
+    if (!enemy.alive) return { damage: 0, isCrit: false };
+
+    let reactionMult = 1.0;
+    let reaction: ElementalReactionResult | null = null;
+
+    if (enemy.elementalAura && enemy.elementalAura !== def.element) {
+      reaction = resolveElementalReaction(enemy.elementalAura, def.element);
+      if (reaction) {
+        reactionMult = reaction.damageMultiplier;
+        enemy.elementalAura = null;
+      }
+    } else if (!enemy.elementalAura) {
+      enemy.elementalAura = def.element;
+    }
+
+    let passiveDmgBonus = 1.0;
+    if (hasPassive(hero, 'luciana_p2_void_break_dmg') && (enemy.element === 'dark' || enemy.isBroken)) {
+      passiveDmgBonus += 0.3;
+    }
+    if (hasPassive(hero, 'fenris_p2_boss_slayer') && enemy.isBoss) {
+      passiveDmgBonus += 0.3;
+    }
+    if (hasPassive(hero, 'serena_p2_unfreeze_bonus') && (enemy.dots.length > 0 || enemy.stunnedTurns > 0)) {
+      passiveDmgBonus += 0.25;
+    }
+    if (hasPassive(hero, 'serena_p3_debuff_def_ignore')) {
+      defIgnore = Math.min(1, defIgnore + Math.min(0.3, enemy.dots.length * 0.1));
+    }
+
+    const breakVulnerability = enemy.isBroken ? 1.25 : 1.0;
+    const shieldReduction = enemy.damageReductionPct > 0 ? 1 - enemy.damageReductionPct : 1.0;
+    const { damage, isCrit } = this.calculateDamage(
+      hero,
+      enemy,
+      multiplier * reactionMult * breakVulnerability * shieldReduction * passiveDmgBonus,
+      extraCritRate,
+      defIgnore,
+    );
+
+    this.applyDamageToEnemy(enemy, damage, hero);
+    soundEngine.playAttack(def.element);
+
+    if (enemy.reflectMode && hero.alive && damage > 0) {
+      const reflected = Math.max(6, Math.round(damage * 0.2));
+      hero.hp = Math.max(1, hero.hp - reflected);
+      this.pushLog('enemy', `🪞 [สะท้อนดาเมจ] ${enemy.nameTh} สะท้อน ${reflected} ดาเมจใส่ ${def.name}!`);
+    }
+
+    if (reaction) {
+      let reactBonus = this.reactionAmpTurns > 0 ? 1.35 : 1.0;
+      if (this.combatMode === 'tower' && this.activeTowerAnomaly === 'reaction_boost') reactBonus += 0.45;
+      if (hasPassive(hero, 'caleb_p2_crit_fire_reaction') && def.element === 'fire') reactBonus += 0.35;
+      if (hasPassive(hero, 'electra_p2_overload_shock_40')) reactBonus += 0.4;
+      if (hasPassive(hero, 'mordred_p2_eclipse_50') && reaction.trueDamageMultiplier) reactBonus += 0.5;
+
+      let extraText = '';
+      if (reaction.aoeBonusMultiplier) {
+        const aoeDmg = Math.max(10, Math.round(hero.atk * reaction.aoeBonusMultiplier * (1 + hero.breakEffect) * reactBonus));
+        this.getAliveEnemies().forEach((e) => {
+          this.applyDamageToEnemy(e, aoeDmg, hero);
+          if (reaction?.swirlElement && e.alive && !e.elementalAura) e.elementalAura = reaction.swirlElement;
+        });
+        extraText = ` (+${aoeDmg} AoE)`;
+      }
+      if (reaction.trueDamageMultiplier && enemy.alive) {
+        const trueDmg = Math.max(12, Math.round(hero.atk * reaction.trueDamageMultiplier * (1 + hero.breakEffect) * reactBonus));
+        this.applyDamageToEnemy(enemy, trueDmg, hero);
+        extraText = ` (+${trueDmg} True DMG)`;
+      }
+      if (reaction.appliesShock && enemy.alive) {
+        this.applyDot(enemy, hero, { type: 'shock', nameTh: 'ช็อตไฟฟ้า', multiplier: 0.45, durationTurns: 2 });
+      }
+
+      // Trigger reaction-based hero talents/passives (Electra, Serena, Sylphia, Fenris)
+      this.heroes.forEach((h) => {
+        if (!h.alive) return;
+        if (h.id === 'electra' || h.id === 'serena') this.addTalentStack(h, 1);
+        if (hasPassive(h, 'sylphia_p2_reaction_def_shred') && enemy.alive) {
+          enemy.def = Math.max(5, Math.round(enemy.def * 0.92));
+        }
+        if (hasPassive(h, 'fenris_p3_swirl_energy_spd') && reaction?.swirlElement) {
+          this.gainEnergy(h, 15);
+        }
+      });
+
+      soundEngine.playMagicSkill(def.element);
+      this.pushLog('reaction', `✨ [ปฏิกิริยา: ${reaction.nameTh}] บน ${enemy.nameTh}${extraText}`);
+      this.emitVisual({ kind: 'elemental_reaction', actorId: hero.id, targetIds: [enemy.id], label: reaction.nameTh.split(' ')[0] });
+    }
+
+    if (enemy.alive && !enemy.isBroken && enemy.weaknesses.includes(def.element)) {
+      enemy.toughness = Math.max(0, enemy.toughness - toughnessDamage);
+      if (enemy.toughness === 0) {
+        this.triggerWeaknessBreak(hero, def, enemy);
+      }
+    }
+
+    return { damage, isCrit };
+  }
+
+  private triggerWeaknessBreak(hero: HeroRuntimeState, def: CharacterDefinition, enemy: EnemyRuntimeState): void {
+    enemy.isBroken = true;
+    enemy.stunnedTurns = 1;
+    enemy.damageReductionPct = 0;
+    enemy.reflectMode = false;
+
+    let cancelNote = '';
+    if (enemy.chargingUltimate) {
+      enemy.chargingUltimate = false;
+      enemy.chargeWarningTh = null;
+      enemy.lockedTargetHeroId = null;
+      cancelNote = ' · ขัดจังหวะท่าไม้ตายสำเร็จ!';
+    }
+
+    const breakAnomalyMult = this.combatMode === 'tower' && this.activeTowerAnomaly === 'break_surge' ? 1.5 : 1.0;
+    const breakDmg = Math.max(20, Math.round(hero.atk * 1.35 * (1 + hero.breakEffect) * breakAnomalyMult));
+    this.applyDamageToEnemy(enemy, breakDmg, hero);
+
+    if (enemy.alive) {
+      this.applyDot(enemy, hero, {
+        type: def.element === 'lightning' ? 'shock' : 'burn',
+        nameTh: `Break (${def.elementLabelTh})`,
+        multiplier: 0.4 * (1 + hero.breakEffect),
+        durationTurns: 2,
+      });
+    }
+
+    // Trigger Break passives/talents (Fenris Extra Turn, Caleb Advance, Mordred Black Hole stack)
+    if (hero.id === 'fenris') {
+      hero.actionGauge = ACTION_THRESHOLD;
+      this.addTalentStack(hero, 1);
+    }
+    if (hasPassive(hero, 'caleb_p3_kill_break_advance')) {
+      hero.actionGauge = Math.min(ACTION_THRESHOLD, hero.actionGauge + 5000);
+    }
+    const mordred = this.heroes.find((h) => h.id === 'mordred' && h.alive);
+    if (mordred) this.addTalentStack(mordred, 1);
+
+    this.pushLog(
+      'break',
+      `💥 WEAKNESS BREAK! ${def.name} ทำลายเกราะ ${enemy.nameTh} ดาเมจ ${breakDmg} · มึนงง 1 เทิร์น & โดนแรงขึ้น 25%${cancelNote}`,
+    );
+    soundEngine.playBreak();
+    this.emitVisual({ kind: 'weakness_break', actorId: hero.id, targetIds: [enemy.id], value: breakDmg, label: 'WEAKNESS BREAK!' });
+  }
+
+  private performEnemyTurn(enemy: EnemyRuntimeState): void {
+    if (enemy.dots.length > 0) {
+      for (let i = enemy.dots.length - 1; i >= 0; i--) {
+        const dot = enemy.dots[i];
+        this.applyDamageToEnemy(enemy, dot.damagePerTick);
+        this.pushLog('dot', `[DoT ${dot.nameTh}] ${enemy.nameTh} -${dot.damagePerTick} HP`);
+        this.emitVisual({ kind: 'dot_tick', actorId: dot.sourceHeroId, targetIds: [enemy.id], value: dot.damagePerTick });
+        dot.turnsRemaining -= 1;
+        if (dot.turnsRemaining <= 0) enemy.dots.splice(i, 1);
+        if (!enemy.alive) return;
+      }
+    }
+
+    if (enemy.stunnedTurns > 0) {
+      enemy.stunnedTurns -= 1;
+      if (enemy.stunnedTurns === 0) {
+        enemy.isBroken = false;
+        enemy.toughness = enemy.maxToughness;
+      }
+      this.pushLog('break', `${enemy.nameTh} มึนงงจาก Weakness Break! (ข้ามเทิร์นและฟื้นเกราะขาว)`);
+      if (this.combatMode === 'raid') {
+        this.raidBossTurnsRemaining = Math.max(0, this.raidBossTurnsRemaining - 1);
+        if (this.raidBossTurnsRemaining === 0) this.completeRaidAndReturn();
+      }
+      return;
+    }
+
+    if (this.combatMode === 'raid') {
+      const aliveHeroes = this.getAliveHeroes();
+      aliveHeroes.forEach((h) => this.dealEnemyDamageToHero(enemy, h, 0.95));
+      this.raidBossTurnsRemaining = Math.max(0, this.raidBossTurnsRemaining - 1);
+      this.pushLog('enemy', `🌌 ${enemy.nameTh} โจมตีทั้งทีม! (เหลือ ${this.raidBossTurnsRemaining}/15 เทิร์นบอส)`);
+      if (this.raidBossTurnsRemaining === 0) {
+        this.completeRaidAndReturn();
+      }
+      return;
+    }
+
+    if (enemy.isBoss && enemy.bossMechanicId) {
+      this.performBossAction(enemy);
+      return;
+    }
+
+    if (enemy.nameTh.includes('หน่อไม้พิษ')) {
+      const target = this.pickHeroTarget();
+      if (!target) return;
+      const dmg = this.dealEnemyDamageToHero(enemy, target, 0.9);
+      const boss = this.enemies.find((e) => e.alive && e.bossMechanicId === 'sylvanus');
+      if (boss) {
+        const heal = Math.round(dmg * 1.4);
+        boss.hp = Math.min(boss.maxHp, boss.hp + heal);
+        this.pushLog('enemy', `🌱 หน่อไม้พิษดูดเลือด ${CHARACTER_MAP[target.id].name} -${dmg} HP ฟื้นให้ซิลวานัส +${heal} HP`);
+      }
+      return;
+    }
+
+    const target = this.pickHeroTarget();
+    if (!target) return;
+    const dmg = this.dealEnemyDamageToHero(enemy, target, 1.0);
+    this.pushLog('enemy', `${enemy.nameTh} โจมตี ${CHARACTER_MAP[target.id].name} -${dmg} HP (+10 EN)`);
+  }
+
+  private performBossAction(boss: EnemyRuntimeState): void {
+    boss.bossTurnCounter += 1;
+    const aliveHeroes = this.getAliveHeroes();
+    if (aliveHeroes.length === 0) return;
+
+    if (boss.bossMechanicId === 'valerian') {
+      if (boss.chargingUltimate) {
+        boss.chargingUltimate = false;
+        boss.chargeWarningTh = null;
+        const drainedSp = Math.min(this.sp, 2);
+        this.sp = Math.max(0, this.sp - 2);
+        aliveHeroes.forEach((h) => this.dealEnemyDamageToHero(boss, h, 1.25));
+        this.pushLog('enemy', `☀️ [ท่าไม้ตายบอส] วาเลเรียนปล่อยพิพากษาสุริยันและดูดแต้ม SP -${drainedSp} แต้ม! (เหลือ ${this.sp}/${MAX_SP})`);
+        return;
+      }
+      if (boss.bossTurnCounter % 2 === 1) {
+        boss.damageReductionPct = 0.5;
+        boss.chargingUltimate = true;
+        boss.chargeWarningTh = 'กำลังชาร์จท่าไม้ตายดูด 2 SP! ตีเกราะขาวให้แตกเพื่อขัดจังหวะ!';
+        this.pushLog('enemy', '🛡️ วาเลเรียนตั้งโล่ลดดาเมจ 50% และเริ่มชาร์จท่าไม้ตายดูด 2 SP!');
+      } else {
+        const target = this.pickHeroTarget();
+        if (target) {
+          const dmg = this.dealEnemyDamageToHero(boss, target, 1.1);
+          this.pushLog('enemy', `วาเลเรียนฟัน ${CHARACTER_MAP[target.id].name} -${dmg} HP`);
+        }
+      }
+      return;
+    }
+
+    if (boss.bossMechanicId === 'sylvanus') {
+      if (boss.chargingUltimate) {
+        boss.chargingUltimate = false;
+        boss.chargeWarningTh = null;
+        const target = this.pickHeroTarget();
+        if (target) {
+          const dmg = this.dealEnemyDamageToHero(boss, target, 1.35);
+          target.stunnedTurns = 1;
+          this.pushLog('enemy', `🌿 [ท่าไม้ตายบอส] ซิลวานัสพันธนาการ ${CHARACTER_MAP[target.id].name} -${dmg} HP (มึนงง 1 เทิร์น!)`);
+        }
+        return;
+      }
+      const shootCount = this.enemies.filter((e) => e.alive && e.nameTh.includes('หน่อไม้พิษ')).length;
+      if (shootCount < 2) {
+        const stage = CAMPAIGN_STAGES[this.stageIndex] ?? CAMPAIGN_STAGES[0];
+        const needed = 2 - shootCount;
+        for (let i = 0; i < needed; i++) {
+          this.enemies.push(createRuntimeEnemy(TOXIC_SHOOT_SUMMON, `shoot_${this.summonCounter++}`, stage.enemyScale, `หน่อไม้พิษ #${this.summonCounter - 1}`, 2000));
+        }
+        boss.chargingUltimate = true;
+        boss.chargeWarningTh = 'กำลังชาร์จท่าไม้ตายพันธนาการตัวละคร! ตีเกราะขาวให้แตก!';
+        this.pushLog('enemy', `🌱 ซิลวานัสเสกหน่อไม้พิษ ${needed} ต้นและเริ่มชาร์จท่าไม้ตายพันธนาการ!`);
+      } else {
+        boss.chargingUltimate = true;
+        boss.chargeWarningTh = 'กำลังชาร์จท่าไม้ตายพันธนาการตัวละคร!';
+      }
+      return;
+    }
+
+    if (boss.bossMechanicId === 'omega_prime') {
+      if (boss.chargingUltimate) {
+        boss.chargingUltimate = false;
+        boss.chargeWarningTh = null;
+        const locked = aliveHeroes.find((h) => h.id === boss.lockedTargetHeroId) ?? this.pickHeroTarget();
+        boss.lockedTargetHeroId = null;
+        if (locked) {
+          const dmg = this.dealEnemyDamageToHero(boss, locked, 1.85);
+          this.pushLog('enemy', `🔫 [ปืนใหญ่ล็อกเป้า] โอเมก้า-ไพรม์ยิงใส่ ${CHARACTER_MAP[locked.id].name} -${dmg} HP!`);
+        }
+        return;
+      }
+      boss.reflectMode = !boss.reflectMode;
+      if (boss.reflectMode) {
+        this.pushLog('enemy', '🪞 โอเมก้า-ไพรม์สลับเป็น [โหมดสะท้อนดาเมจ 20%]!');
+      } else {
+        const target = this.pickHeroTarget();
+        if (target) {
+          boss.lockedTargetHeroId = target.id;
+          boss.chargingUltimate = true;
+          boss.chargeWarningTh = `ล็อกเป้า ${CHARACTER_MAP[target.id].name} เตรียมยิงปืนใหญ่แรงสูง!`;
+          this.pushLog('enemy', `🎯 โอเมก้า-ไพรม์ล็อกเป้า ${CHARACTER_MAP[target.id].name} ชาร์จปืนใหญ่!`);
+        }
+      }
+      return;
+    }
+
+    if (boss.bossMechanicId === 'malakor') {
+      if (this.energySuppressTurns > 0) this.energySuppressTurns -= 1;
+      if (boss.chargingUltimate) {
+        boss.chargingUltimate = false;
+        boss.chargeWarningTh = null;
+        this.energySuppressTurns = 2;
+        aliveHeroes.forEach((h) => this.dealEnemyDamageToHero(boss, h, 1.15));
+        this.pushLog('enemy', '🌑 [อาณาเขตเงาจันทรา] มาลากอร์เปิดอาณาเขต ลดฟื้นพลังงานอัลติเมททีม -50% (2 เทิร์น)!');
+        return;
+      }
+      boss.sinStacks += 1;
+      if (boss.sinStacks >= 3) {
+        boss.sinStacks = 0;
+        let totalDrain = 0;
+        aliveHeroes.forEach((h) => (totalDrain += this.dealEnemyDamageToHero(boss, h, 0.95)));
+        boss.shieldHp += Math.round(totalDrain * 1.8);
+        this.pushLog('enemy', `🩸 [ตราบาปครบ 3 ชั้น!] มาลากอร์ดูดเลือดสร้างโล่ ${boss.shieldHp} HP!`);
+      } else {
+        boss.chargingUltimate = true;
+        boss.chargeWarningTh = `กำลังชาร์จอาณาเขตลดฟื้นพลังงาน -50% (ตราบาป ${boss.sinStacks}/3)`;
+        this.pushLog('enemy', `🌙 มาลากอร์สะสมตราบาปจันทรา (${boss.sinStacks}/3) และชาร์จอาณาเขต!`);
+      }
+    }
+  }
+
+  private pickHeroTarget(): HeroRuntimeState | undefined {
+    const aliveHeroes = this.getAliveHeroes();
+    if (aliveHeroes.length === 0) return undefined;
+    const tank = aliveHeroes.find((h) => h.id === 'luciana');
+    if (tank && Math.random() < 0.5) return tank;
+    return aliveHeroes[Math.floor(Math.random() * aliveHeroes.length)];
+  }
+
+  private dealEnemyDamageToHero(enemy: EnemyRuntimeState, target: HeroRuntimeState, mult: number): number {
+    const rawDmg = Math.max(8, Math.round(enemy.atk * mult * (100 / (100 + target.def * 1.4))));
+    let remaining = rawDmg;
+
+    const hadShield = target.shieldHp > 0;
+    if (target.shieldHp > 0) {
+      const absorbed = Math.min(target.shieldHp, remaining);
+      target.shieldHp -= absorbed;
+      remaining -= absorbed;
+    }
+
+    // Luciana Lv.60 Passive: Heal ally when their shield breaks
+    if (hadShield && target.shieldHp === 0) {
+      const luciana = this.heroes.find((h) => h.alive && hasPassive(h, 'luciana_p3_shield_break_heal'));
+      if (luciana) this.healHero(target, Math.round(target.maxHp * 0.14));
+    }
+
+    if (remaining >= target.hp && target.deathSaveReady) {
+      target.hp = 1;
+      target.deathSaveReady = false;
+      this.pushLog('heal', `✨ [กันตายทำงาน!] ${CHARACTER_MAP[target.id].name} รอดชีวิตเหลือ 1 HP!`);
+    } else {
+      target.hp = Math.max(0, target.hp - remaining);
+      if (target.hp === 0) {
+        target.alive = false;
+        if (this.combatMode === 'tower') this.towerAnyHeroDied = true;
+      }
+    }
+
+    this.emitVisual({ kind: 'enemy_attack', actorId: enemy.id, targetIds: [target.id], value: rawDmg });
+
+    if (target.alive) {
+      this.gainEnergy(target, 10);
+      if (target.id === 'caleb') this.addTalentStack(target, 1);
+
+      // Sylphia Lv.20 Emergency Heal when ally < 50% HP
+      if (target.hp / target.maxHp < 0.5) {
+        const sylphia = this.heroes.find((h) => h.alive && hasPassive(h, 'sylphia_p1_emergency_heal'));
+        if (sylphia) {
+          const heal = Math.round(sylphia.maxHp * 0.18);
+          this.healHero(target, heal);
+          this.pushLog('heal', `🌿 [Passive Lv.20] ซิลเฟียฮีลฉุกเฉินให้ ${CHARACTER_MAP[target.id].name} +${heal} HP!`);
+        }
+      }
+    }
+
+    // Luciana & Sylphia gain Talent Stack when allies are hit
+    this.heroes.forEach((h) => {
+      if (h.alive && (h.id === 'luciana' || h.id === 'sylphia')) this.addTalentStack(h, 1);
+    });
+
+    return rawDmg;
+  }
+
+  private calculateDamage(
+    hero: HeroRuntimeState,
+    enemy: EnemyRuntimeState,
+    multiplier: number,
+    extraCritRate = 0,
+    defIgnore = 0,
+  ): { damage: number; isCrit: boolean } {
+    const effectiveAtk = hero.atk * (1 + hero.atkBuffPct);
+    const effectiveDef = enemy.def * (1 - defIgnore);
+    const defMult = 120 / (120 + effectiveDef);
+    const isCrit = Math.random() < Math.min(1, hero.critRate + hero.critBuffPct + extraCritRate);
+    const critMult = isCrit ? 1 + hero.critDmg : 1;
+    const damage = Math.max(1, Math.round(effectiveAtk * multiplier * defMult * critMult * (0.96 + Math.random() * 0.08)));
+    return { damage, isCrit };
+  }
+
+  private applyDamageToEnemy(enemy: EnemyRuntimeState, damage: number, killer?: HeroRuntimeState): void {
+    if (!enemy.alive) return;
+    if (this.combatMode === 'raid') {
+      this.raidTotalDamage += damage;
+      return; // Infinite HP boss in Weekly Raid!
+    }
+    let remaining = damage;
+    if (enemy.shieldHp > 0) {
+      const absorbed = Math.min(enemy.shieldHp, remaining);
+      enemy.shieldHp -= absorbed;
+      remaining -= absorbed;
+    }
+    enemy.hp = Math.max(0, enemy.hp - remaining);
+    if (enemy.hp <= 0) {
+      enemy.alive = false;
+      const coinBonus = enemy.isBoss ? 35 : 8;
+      this.callbacks.onGoldEarned?.(coinBonus);
+      this.emitVisual({ kind: 'enemy_defeated', actorId: enemy.id, targetIds: [enemy.id], value: coinBonus });
+
+      // On-kill triggers (+15 Kill Energy, Fenris Extra Turn, Caleb Advance, Mordred Black Hole)
+      if (killer && killer.alive) {
+        this.gainEnergy(killer, 15);
+        if (killer.id === 'fenris') {
+          killer.actionGauge = ACTION_THRESHOLD;
+          this.pushLog('talent', '💨 [Extra Turn!] เฟนริสสังหารศัตรูและได้รับเทิร์นเสริมทันที!');
+        }
+        if (hasPassive(killer, 'caleb_p3_kill_break_advance')) {
+          killer.actionGauge = Math.min(ACTION_THRESHOLD, killer.actionGauge + 5000);
+        }
+      }
+      const mordred = this.heroes.find((h) => h.id === 'mordred' && h.alive);
+      if (mordred) this.addTalentStack(mordred, 1);
+    }
+  }
+
+  private applyDot(
+    enemy: EnemyRuntimeState,
+    source: HeroRuntimeState,
+    dotSpec: NonNullable<CharacterDefinition['skill']['dotEffect']>,
+  ): void {
+    const damagePerTick = Math.max(5, Math.round(source.atk * (1 + source.atkBuffPct) * dotSpec.multiplier));
+    const existing = enemy.dots.find((d) => d.type === dotSpec.type);
+    if (existing) {
+      existing.turnsRemaining = dotSpec.durationTurns;
+      existing.damagePerTick = Math.max(existing.damagePerTick, damagePerTick);
+    } else {
+      enemy.dots.push({ type: dotSpec.type, nameTh: dotSpec.nameTh, sourceHeroId: source.id, damagePerTick, turnsRemaining: dotSpec.durationTurns });
+    }
+  }
+
+  private healHero(hero: HeroRuntimeState, amount: number): void {
+    if (hero.alive) hero.hp = Math.min(hero.maxHp, hero.hp + amount);
+  }
+
+  private gainEnergy(hero: HeroRuntimeState, baseAmount: number): void {
+    if (!hero.alive) return;
+    const domainPenalty = this.energySuppressTurns > 0 ? 0.5 : 1.0;
+    const towerEnergyBoost = this.combatMode === 'tower' && this.activeTowerAnomaly === 'ult_energy' ? 1.3 : 1.0;
+    const sylphiaTeamBonus = this.heroes.some((h) => h.alive && hasPassive(h, 'sylphia_p3_team_energy_regen')) ? 1.15 : 1.0;
+    const scaled = Math.max(1, Math.round(baseAmount * hero.energyRegen * domainPenalty * sylphiaTeamBonus * towerEnergyBoost));
+    hero.energy = Math.min(hero.maxEnergy, hero.energy + scaled);
+    if (hero.energy >= hero.maxEnergy && this.autoUltimate && !this.ultimateQueue.includes(hero.id)) {
+      this.ultimateQueue.push(hero.id);
+    }
+  }
+
+  private addTalentStack(hero: HeroRuntimeState, amount: number): void {
+    if (!hero.alive) return;
+    hero.talentStacks += amount;
+    if (hero.talentStacks >= hero.maxTalentStacks) {
+      hero.talentStacks -= hero.maxTalentStacks;
+      if (!this.followUpQueue.includes(hero.id)) this.followUpQueue.push(hero.id);
+    }
+  }
+
+  private onAnyAllyUsedSkill(casterId: string): void {
+    const vulcan = this.heroes.find((h) => h.id === 'vulcan' && h.alive);
+    if (vulcan && casterId !== 'vulcan') this.addTalentStack(vulcan, 1);
+  }
+
+  private getAliveHeroes(): HeroRuntimeState[] {
+    return this.heroes.filter((h) => h.alive);
+  }
+
+  private getAliveEnemies(): EnemyRuntimeState[] {
+    return this.enemies.filter((e) => e.alive);
+  }
+
+  private getPrimaryEnemy(): EnemyRuntimeState | undefined {
+    return this.enemies.find((e) => e.alive);
+  }
+}
+
+export const combatEngine = new CombatEngine();

@@ -1,0 +1,166 @@
+import { EQUIPMENT_SETS } from '../data/equipment';
+import type { CharacterDefinition } from '../types/character';
+import type {
+  ComputedHeroStats,
+  EquipmentItem,
+  EquipmentSetId,
+  HeroEquipmentLoadout,
+  HeroSkillLevels,
+  StatKey,
+  StatModifier,
+} from '../types/equipment';
+
+/**
+ * Core RPG Stat Formula:
+ *   Total = Base * (1 + %Bonus) + Flat Bonus
+ */
+export function computeStatFormula(base: number, pctBonus: number, flatBonus: number): number {
+  return base * (1 + pctBonus) + flatBonus;
+}
+
+export function getSkillMultiplier(baseMultiplier: number, skillLevel: number, isBasic = false): number {
+  const step = isBasic ? 0.1 : 0.12;
+  return Number((baseMultiplier * (1 + Math.max(0, skillLevel - 1) * step)).toFixed(3));
+}
+
+export function getEffectiveSkillLevelsWithEidolon(levels: HeroSkillLevels, eidolonLevel = 0): HeroSkillLevels {
+  return {
+    basic: levels.basic + (eidolonLevel >= 3 ? 1 : 0),
+    skill: levels.skill + (eidolonLevel >= 3 ? 2 : 0),
+    ultimate: levels.ultimate + (eidolonLevel >= 5 ? 2 : 0),
+    talent: levels.talent + (eidolonLevel >= 5 ? 2 : 0),
+  };
+}
+
+export function getEffectiveSkillMultipliers(
+  def: CharacterDefinition,
+  levels: HeroSkillLevels,
+  eidolonLevel = 0,
+) {
+  const eff = getEffectiveSkillLevelsWithEidolon(levels, eidolonLevel);
+  return {
+    basic: getSkillMultiplier(def.basicAtk.multiplier, eff.basic, true),
+    skill: getSkillMultiplier(def.skill.multiplier, eff.skill, false),
+    ultimate: getSkillMultiplier(def.ultimate.multiplier, eff.ultimate, false),
+    talent: getSkillMultiplier(def.talent.followUpMultiplier, eff.talent, false),
+  };
+}
+
+export function computeHeroTotalStats(
+  def: CharacterDefinition,
+  level: number,
+  loadout: HeroEquipmentLoadout | undefined,
+  equipmentBag: EquipmentItem[],
+  eidolonLevel = 0,
+): ComputedHeroStats {
+  const lvOffset = Math.max(0, level - 1);
+
+  const base: Record<StatKey, number> = {
+    hp: def.baseStats.hp + def.baseStats.hpPerLevel * lvOffset,
+    atk: def.baseStats.atk + def.baseStats.atkPerLevel * lvOffset,
+    def: def.baseStats.def + def.baseStats.defPerLevel * lvOffset,
+    speed: def.baseStats.speed,
+    critRate: def.baseStats.critRate,
+    critDmg: def.baseStats.critDmg,
+    breakEffect: 0,
+    energyRegen: 1.0,
+  };
+
+  const pctBonus: Record<StatKey, number> = {
+    hp: 0,
+    atk: 0,
+    def: 0,
+    speed: 0,
+    critRate: 0,
+    critDmg: 0,
+    breakEffect: 0,
+    energyRegen: 0,
+  };
+
+  const flatBonus: Record<StatKey, number> = {
+    hp: 0,
+    atk: 0,
+    def: 0,
+    speed: 0,
+    critRate: 0,
+    critDmg: 0,
+    breakEffect: 0,
+    energyRegen: 0,
+  };
+
+  const applyMods = (mods: StatModifier[], scale = 1) => {
+    mods.forEach((m) => {
+      const v = m.value * scale;
+      if (m.mode === 'pct') {
+        pctBonus[m.stat] += v;
+      } else {
+        flatBonus[m.stat] += v;
+      }
+    });
+  };
+
+  // 1. Unlocked Stat Passives (Lv.20 / 40 / 60)
+  if (def.id === 'caleb' && level >= 40) flatBonus.critDmg += 0.3;
+  if (def.id === 'sylphia' && level >= 60) flatBonus.energyRegen += 0.15;
+  if (def.id === 'vulcan' && level >= 60) flatBonus.critDmg += 0.25;
+  if (def.id === 'electra' && level >= 60) flatBonus.critRate += 0.2;
+
+  // 2. Eidolon E1-E6 Stat Bonuses (E3 & E5 boost Skill/Ult/Talent levels in getEffectiveSkillMultipliers!)
+  if (eidolonLevel >= 1) {
+    pctBonus.atk += 0.12;
+    pctBonus.hp += 0.1;
+  }
+  if (eidolonLevel >= 2) {
+    flatBonus.energyRegen += 0.12;
+    flatBonus.breakEffect += 0.15;
+  }
+  if (eidolonLevel >= 4) {
+    flatBonus.critRate += 0.1;
+    flatBonus.critDmg += 0.18;
+  }
+  if (eidolonLevel >= 6) {
+    pctBonus.atk += 0.18;
+    flatBonus.critDmg += 0.25;
+    flatBonus.energyRegen += 0.1;
+  }
+
+  // 3. Equipped 6-slot items (with Weapon Refinement R1-R5: +25% per rank!)
+  const setCounts: Partial<Record<EquipmentSetId, number>> = {};
+  if (loadout) {
+    const bagMap = new Map(equipmentBag.map((item) => [item.uid, item]));
+    Object.values(loadout).forEach((uid) => {
+      if (!uid) return;
+      const item = bagMap.get(uid);
+      if (!item) return;
+      const refineScale = 1 + Math.max(0, (item.refinement ?? 1) - 1) * 0.25;
+      applyMods(item.bonuses, refineScale);
+      setCounts[item.setId] = (setCounts[item.setId] ?? 0) + 1;
+    });
+  }
+
+  // 4. Active 2-piece & 4-piece Set Bonuses
+  const activeSetBonuses: { setId: EquipmentSetId; nameTh: string; pieces: number }[] = [];
+  (Object.entries(setCounts) as [EquipmentSetId, number][]).forEach(([setId, count]) => {
+    const setDef = EQUIPMENT_SETS[setId];
+    if (!setDef) return;
+    if (count >= 2) {
+      applyMods(setDef.twoPieceBonuses);
+      activeSetBonuses.push({ setId, nameTh: setDef.nameTh, pieces: count >= 4 ? 4 : 2 });
+    }
+    if (count >= 4) {
+      applyMods(setDef.fourPieceBonuses);
+    }
+  });
+
+  return {
+    hp: Math.round(computeStatFormula(base.hp, pctBonus.hp, flatBonus.hp)),
+    atk: Math.round(computeStatFormula(base.atk, pctBonus.atk, flatBonus.atk)),
+    def: Math.round(computeStatFormula(base.def, pctBonus.def, flatBonus.def)),
+    speed: Math.round(computeStatFormula(base.speed, pctBonus.speed, flatBonus.speed)),
+    critRate: Math.min(1, Number(computeStatFormula(base.critRate, pctBonus.critRate, flatBonus.critRate).toFixed(3))),
+    critDmg: Number(computeStatFormula(base.critDmg, pctBonus.critDmg, flatBonus.critDmg).toFixed(3)),
+    breakEffect: Number(computeStatFormula(base.breakEffect, pctBonus.breakEffect, flatBonus.breakEffect).toFixed(3)),
+    energyRegen: Number(computeStatFormula(base.energyRegen, pctBonus.energyRegen, flatBonus.energyRegen).toFixed(3)),
+    activeSetBonuses,
+  };
+}

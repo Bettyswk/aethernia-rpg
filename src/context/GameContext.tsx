@@ -1,0 +1,1878 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { CHARACTER_MAP, PLAYABLE_CHARACTERS } from '../data/characters';
+import type { CodexCategoryId } from '../data/codex';
+import { CONQUEROR_PATH_MILESTONES } from '../data/conquerorPath';
+import type { CutsceneId } from '../data/cutscenes';
+import {
+  getMainTowerFloor,
+  RAID_SCORE_MILESTONES,
+  UNIVERSAL_REFINEMENT_CORE_COST,
+  WEEKLY_RAID_BOSSES,
+} from '../data/endgame';
+import { CHAPTER_ENEMIES } from '../data/enemies';
+import type { FactionId } from '../data/lore';
+import {
+  createDefaultSkillLevels,
+  createEmptyLoadout,
+  createStarterEquipmentBag,
+  EQUIPMENT_TEMPLATES,
+} from '../data/equipment';
+import { GACHA_WEAPONS_5STAR, PULL_COST_GEMS } from '../data/gacha';
+import {
+  CAMPAIGN_STAGES,
+  RESOURCE_DUNGEONS,
+  STARTER_INVENTORY,
+  type DungeonDefinition,
+  type InventoryItem,
+} from '../data/world';
+import { combatEngine } from '../game/combatEngine';
+import {
+  getActiveAccount,
+  getSaveKeyForUid,
+  listAccounts,
+  loginAccount,
+  logoutAccount,
+  quickSwitchAccount,
+  registerAccount,
+  type AccountRecord,
+} from '../utils/authStorage';
+import { soundEngine } from '../utils/soundEngine';
+import { createInitialGachaState, executeGachaPulls } from '../game/gachaEngine';
+import {
+  calculateIdleRewards,
+  CHECK_IN_7_DAYS,
+  createFreshDailyQuests,
+  DAILY_MILESTONES,
+  getChroniclerExpNeeded,
+  getEffectiveDateString,
+  getQuickDispatchCostGems,
+} from '../game/progressionCalculator';
+import type {
+  EquipSlot,
+  EquipmentItem,
+  HeroEquipmentLoadout,
+  HeroSkillLevels,
+} from '../types/equipment';
+import type { BannerType, GachaState, SummonPullOutcome } from '../types/gacha';
+import type {
+  CheckInState,
+  DailyQuestId,
+  DailyQuestsState,
+  OfflineRewardSummary,
+} from '../types/progression';
+
+export type NavTab = 'battle' | 'adventure' | 'summon' | 'characters' | 'formation' | 'inventory';
+
+export interface ResourcesState {
+  gold: number;
+  soulShards: number;
+  skillTomes: number;
+  astralGems: number;
+  summonTickets: number;
+  astralSeals: number;
+  universalRefinementCores: number;
+}
+
+export interface EndgameState {
+  mainTowerClearedFloor: number;
+  mainTowerStars: Record<number, number>;
+  claimedTowerStarMilestones: number[];
+  factionTowerCleared: Record<FactionId, number>;
+  raidBossIndex: number;
+  raidTickets: number;
+  raidBestScore: number;
+  raidClaimedScoreMilestones: number[];
+}
+
+export interface PersistedGameState {
+  version: number;
+  chroniclerLevel: number;
+  chroniclerExp: number;
+  resources: ResourcesState;
+  currentStageIndex: number;
+  highestUnlockedStageIndex: number;
+  clearedStageCodes: string[];
+  ownedHeroIds: string[];
+  heroLevels: Record<string, number>;
+  heroEidolons: Record<string, number>;
+  heroSkillLevels: Record<string, HeroSkillLevels>;
+  heroEquipment: Record<string, HeroEquipmentLoadout>;
+  equipmentBag: EquipmentItem[];
+  formation: (string | null)[];
+  inventory: InventoryItem[];
+  dungeonEntries: Record<DungeonDefinition['id'], number>;
+  gacha: GachaState;
+  dailyQuests: DailyQuestsState;
+  checkIn: CheckInState;
+  endgame: EndgameState;
+  codexDiscoveredEnemyIds: string[];
+  codexClaimedEnemyIds: string[];
+  seenCutscenes: string[];
+  free5StarSelectors: number;
+  claimedConquerorSteps: string[];
+  quickDispatchUsedToday: number;
+  simulatedDayOffset: number;
+  idleStartedAt: number;
+  lastActiveAt: number;
+  lastSavedAt: number;
+}
+
+export interface IdleChestPreview {
+  elapsedSeconds: number;
+  maxCapMinutes: number;
+  gold: number;
+  soulShards: number;
+  skillTomes: number;
+  equipmentBoxes: number;
+}
+
+interface GameContextValue {
+  state: PersistedGameState;
+  effectiveDateStr: string;
+  hasExistingSave: boolean;
+  inGame: boolean;
+  activeTab: NavTab;
+  idleChest: IdleChestPreview;
+  pendingOfflinePopup: OfflineRewardSummary | null;
+  codexOpen: boolean;
+  codexCategory: CodexCategoryId;
+  unclaimedCodexCount: number;
+  toastMessage: string | null;
+  openCodex: (category?: CodexCategoryId) => void;
+  closeCodex: () => void;
+  claimCodexEntryReward: (enemyId: string) => void;
+  startGame: () => void;
+  setActiveTab: (tab: NavTab) => void;
+  resetSave: () => void;
+  claimIdleChest: () => void;
+  claimOfflineRewards: () => void;
+  dismissOfflinePopup: () => void;
+  runQuickDispatch: () => void;
+  claimDailyQuest: (questId: DailyQuestId) => void;
+  claimDailyMilestone: (points: number) => void;
+  canClaimCheckInToday: boolean;
+  nextCheckInDay: number | null;
+  claimCheckInDay: (day: number, selectedHeroIdForDay7?: string) => void;
+  simulateOffline4Hours: () => void;
+  simulateNextDay: () => void;
+  selectStage: (stageIndex: number) => void;
+  challengeStageBoss: (stageIndex: number) => void;
+  unlockAllChaptersForTest: () => void;
+  runDungeon: (dungeonId: DungeonDefinition['id']) => void;
+  refillDungeons: () => void;
+  upgradeHeroLevel: (heroId: string, delta: number, freeDebug?: boolean) => void;
+  upgradeHeroSkill: (heroId: string, skillKey: keyof HeroSkillLevels) => void;
+  equipItem: (heroId: string, slot: EquipSlot, itemUid: string) => void;
+  unequipItem: (heroId: string, slot: EquipSlot) => void;
+  setFormationSlot: (slotIndex: number, heroId: string | null) => void;
+  toggleHeroInFormation: (heroId: string) => void;
+  setFeaturedCharacter: (heroId: string) => void;
+  setFeaturedWeapon: (templateId: string) => void;
+  performSummon: (banner: BannerType, count: 1 | 10) => SummonPullOutcome[] | null;
+  claimStandard300Selector: (heroId: string) => void;
+  exchangeStardustForGems: (stardustCost: number, gemsGain: number) => void;
+  exchangeStardustForWeapon: (templateId: string, stardustCost: number) => void;
+  addTestGems: (amount: number) => void;
+  // Endgame: Astral Tower & Weekly Raid
+  startTowerFloor: (towerId: 'main' | FactionId, floor: number) => void;
+  claimTowerStarMilestone: (starThreshold: number) => void;
+  startWeeklyRaid: (difficultyLevel: 30 | 50 | 70 | 80) => void;
+  claimRaidScoreMilestone: (scoreThreshold: number) => void;
+  buyUniversalRefinementCore: () => void;
+  useUniversalRefinementCore: (weaponUid: string) => void;
+  debugResetRaidAndNextBoss: () => void;
+  // Visual Novel Cutscenes
+  activeCutsceneId: CutsceneId | null;
+  playCutscene: (id: CutsceneId, onComplete?: () => void) => void;
+  finishActiveCutscene: () => void;
+  // Multi-Account Auth & Per-UID Saves
+  accounts: AccountRecord[];
+  activeAccount: AccountRecord | null;
+  registerAccountAction: (
+    username: string,
+    password: string,
+    displayName: string,
+  ) => { ok: boolean; error?: string };
+  loginAccountAction: (username: string, password: string) => { ok: boolean; error?: string };
+  quickSwitchAccountAction: (uid: string) => void;
+  logoutAction: () => void;
+  // Starter Pack 5★ Selector & Conqueror Path
+  claimFree5StarSelector: (heroId: string) => { heroName: string; isEidolon: boolean; eidolonRank?: number } | null;
+  claimConquerorMilestone: (stageCode: string) => { title: string; summary: string } | null;
+  conquerorClaimableCount: number;
+}
+
+const SAVE_KEY = 'aethernia_rpg_save_v5';
+
+function applyChroniclerExp(level: number, exp: number, gain: number): { level: number; exp: number } {
+  let lv = level;
+  let curExp = exp + gain;
+  while (curExp >= getChroniclerExpNeeded(lv)) {
+    curExp -= getChroniclerExpNeeded(lv);
+    lv += 1;
+  }
+  return { level: lv, exp: curExp };
+}
+
+function incrementDailyQuest(dq: DailyQuestsState, id: DailyQuestId, delta = 1): DailyQuestsState {
+  const q = dq.quests[id];
+  if (!q || q.progress >= q.target) return dq;
+  return {
+    ...dq,
+    quests: {
+      ...dq.quests,
+      [id]: { ...q, progress: Math.min(q.target, q.progress + delta) },
+    },
+  };
+}
+
+function rollRandomEquipmentBoxes(count: number): EquipmentItem[] {
+  const items: EquipmentItem[] = [];
+  for (let i = 0; i < count; i++) {
+    const tpl = EQUIPMENT_TEMPLATES[Math.floor(Math.random() * EQUIPMENT_TEMPLATES.length)];
+    items.push({ ...tpl, uid: `eq_box_${Date.now()}_${i}_${Math.floor(Math.random() * 10000)}` });
+  }
+  return items;
+}
+
+function createDawnKnightStarterSet(): EquipmentItem[] {
+  const ts = Date.now();
+  return [
+    {
+      uid: `starter_dawn_head_${ts}`,
+      templateId: 'dawn_knight_head_4',
+      nameTh: 'หมวกเกราะอัศวินรุ่งอรุณ (4★)',
+      slot: 'head',
+      setId: 'solarion_flame',
+      rarity: 'epic',
+      rarityStar: 4,
+      bonuses: [
+        { stat: 'hp', mode: 'flat', value: 260 },
+        { stat: 'critRate', mode: 'pct', value: 6 },
+      ],
+    },
+    {
+      uid: `starter_dawn_hands_${ts}`,
+      templateId: 'dawn_knight_hands_4',
+      nameTh: 'ปลอกแขนอัศวินรุ่งอรุณ (4★)',
+      slot: 'hands',
+      setId: 'solarion_flame',
+      rarity: 'epic',
+      rarityStar: 4,
+      bonuses: [
+        { stat: 'atk', mode: 'flat', value: 75 },
+        { stat: 'critDmg', mode: 'pct', value: 12 },
+      ],
+    },
+    {
+      uid: `starter_dawn_body_${ts}`,
+      templateId: 'dawn_knight_body_4',
+      nameTh: 'เกราะอกอัศวินรุ่งอรุณ (4★)',
+      slot: 'body',
+      setId: 'solarion_flame',
+      rarity: 'epic',
+      rarityStar: 4,
+      bonuses: [
+        { stat: 'def', mode: 'flat', value: 65 },
+        { stat: 'hp', mode: 'pct', value: 12 },
+      ],
+    },
+    {
+      uid: `starter_dawn_feet_${ts}`,
+      templateId: 'dawn_knight_feet_4',
+      nameTh: 'รองเท้าศึกอัศวินรุ่งอรุณ (4★)',
+      slot: 'feet',
+      setId: 'solarion_flame',
+      rarity: 'epic',
+      rarityStar: 4,
+      bonuses: [
+        { stat: 'speed', mode: 'flat', value: 8 },
+        { stat: 'atk', mode: 'pct', value: 10 },
+      ],
+    },
+  ];
+}
+
+function createDefaultState(): PersistedGameState {
+  const now = Date.now();
+  const today = getEffectiveDateString(0);
+  return {
+    version: 5,
+    chroniclerLevel: 1,
+    chroniclerExp: 0,
+    resources: {
+      gold: 25000,
+      soulShards: 15000,
+      skillTomes: 10,
+      astralGems: 3200,
+      summonTickets: 10,
+      astralSeals: 60,
+      universalRefinementCores: 0,
+    },
+    currentStageIndex: 0,
+    highestUnlockedStageIndex: 0,
+    clearedStageCodes: [],
+    ownedHeroIds: PLAYABLE_CHARACTERS.map((c) => c.id),
+    heroLevels: Object.fromEntries(PLAYABLE_CHARACTERS.map((c) => [c.id, 1])),
+    heroEidolons: Object.fromEntries(PLAYABLE_CHARACTERS.map((c) => [c.id, 0])),
+    heroSkillLevels: Object.fromEntries(PLAYABLE_CHARACTERS.map((c) => [c.id, createDefaultSkillLevels()])),
+    heroEquipment: Object.fromEntries(PLAYABLE_CHARACTERS.map((c) => [c.id, createEmptyLoadout()])),
+    equipmentBag: [...createDawnKnightStarterSet(), ...createStarterEquipmentBag()],
+    formation: ['luciana', 'caleb', 'electra', 'sylphia'],
+    inventory: STARTER_INVENTORY.map((item) => ({ ...item })),
+    dungeonEntries: { shard_mine: 5, tome_tower: 5, relic_ruins: 5 },
+    gacha: createInitialGachaState(),
+    dailyQuests: createFreshDailyQuests(today),
+    checkIn: { claimedDays: [], lastClaimDateStr: null },
+    endgame: {
+      mainTowerClearedFloor: 0,
+      mainTowerStars: {},
+      claimedTowerStarMilestones: [],
+      factionTowerCleared: { solarion: 0, sylvan: 0, astral: 0, umbral: 0 },
+      raidBossIndex: 0,
+      raidTickets: 3,
+      raidBestScore: 0,
+      raidClaimedScoreMilestones: [],
+    },
+    codexDiscoveredEnemyIds: CHAPTER_ENEMIES[1].map((e) => e.id),
+    codexClaimedEnemyIds: [],
+    seenCutscenes: [],
+    free5StarSelectors: 1,
+    claimedConquerorSteps: [],
+    quickDispatchUsedToday: 0,
+    simulatedDayOffset: 0,
+    idleStartedAt: now,
+    lastActiveAt: now,
+    lastSavedAt: now,
+  };
+}
+
+function loadSavedState(uid: string | null): { state: PersistedGameState; hasSave: boolean } {
+  try {
+    const key = uid ? getSaveKeyForUid(uid) : SAVE_KEY;
+    const raw = localStorage.getItem(key);
+    if (!raw) return { state: createDefaultState(), hasSave: false };
+    const parsed = JSON.parse(raw) as Partial<PersistedGameState>;
+    const defaults = createDefaultState();
+    const dayOffset = parsed.simulatedDayOffset ?? 0;
+    const today = getEffectiveDateString(dayOffset);
+    const savedDq = parsed.dailyQuests;
+    const dq = savedDq && savedDq.dateStr === today ? savedDq : createFreshDailyQuests(today);
+    const quickDispatchUsedToday = savedDq && savedDq.dateStr === today ? (parsed.quickDispatchUsedToday ?? 0) : 0;
+
+    return {
+      hasSave: true,
+      state: {
+        ...defaults,
+        ...parsed,
+        resources: { ...defaults.resources, ...(parsed.resources ?? {}) },
+        ownedHeroIds: Array.isArray(parsed.ownedHeroIds) ? parsed.ownedHeroIds : defaults.ownedHeroIds,
+        heroLevels: { ...defaults.heroLevels, ...(parsed.heroLevels ?? {}) },
+        heroEidolons: { ...defaults.heroEidolons, ...(parsed.heroEidolons ?? {}) },
+        heroSkillLevels: { ...defaults.heroSkillLevels, ...(parsed.heroSkillLevels ?? {}) },
+        heroEquipment: { ...defaults.heroEquipment, ...(parsed.heroEquipment ?? {}) },
+        equipmentBag:
+          Array.isArray(parsed.equipmentBag) && parsed.equipmentBag.length > 0
+            ? parsed.equipmentBag
+            : defaults.equipmentBag,
+        dungeonEntries: { ...defaults.dungeonEntries, ...(parsed.dungeonEntries ?? {}) },
+        formation:
+          Array.isArray(parsed.formation) && parsed.formation.length === 4
+            ? parsed.formation
+            : defaults.formation,
+        inventory: Array.isArray(parsed.inventory) ? parsed.inventory : defaults.inventory,
+        gacha: parsed.gacha
+          ? {
+              ...defaults.gacha,
+              ...parsed.gacha,
+              banners: { ...defaults.gacha.banners, ...(parsed.gacha.banners ?? {}) },
+            }
+          : defaults.gacha,
+        dailyQuests: dq,
+        checkIn: parsed.checkIn ?? defaults.checkIn,
+        endgame: parsed.endgame
+          ? {
+              ...defaults.endgame,
+              ...parsed.endgame,
+              factionTowerCleared: {
+                ...defaults.endgame.factionTowerCleared,
+                ...(parsed.endgame.factionTowerCleared ?? {}),
+              },
+            }
+          : defaults.endgame,
+        codexDiscoveredEnemyIds: Array.isArray(parsed.codexDiscoveredEnemyIds)
+          ? parsed.codexDiscoveredEnemyIds
+          : defaults.codexDiscoveredEnemyIds,
+        codexClaimedEnemyIds: Array.isArray(parsed.codexClaimedEnemyIds)
+          ? parsed.codexClaimedEnemyIds
+          : defaults.codexClaimedEnemyIds,
+        seenCutscenes: Array.isArray(parsed.seenCutscenes) ? parsed.seenCutscenes : [],
+        free5StarSelectors:
+          typeof parsed.free5StarSelectors === 'number' ? parsed.free5StarSelectors : 1,
+        claimedConquerorSteps: Array.isArray(parsed.claimedConquerorSteps)
+          ? parsed.claimedConquerorSteps
+          : [],
+        quickDispatchUsedToday,
+      },
+    };
+  } catch {
+    return { state: createDefaultState(), hasSave: false };
+  }
+}
+
+const GameContext = createContext<GameContextValue | null>(null);
+
+export function GameProvider({ children }: { children: ReactNode }) {
+  const [accounts, setAccounts] = useState<AccountRecord[]>(() => listAccounts());
+  const [activeAccount, setActiveAccount] = useState<AccountRecord | null>(() => getActiveAccount());
+  const initial = useMemo(() => loadSavedState(getActiveAccount()?.uid ?? null), []);
+  const [state, setState] = useState<PersistedGameState>(initial.state);
+  const [hasExistingSave, setHasExistingSave] = useState<boolean>(initial.hasSave);
+  const [inGame, setInGame] = useState<boolean>(false);
+  const [activeTab, setActiveTab] = useState<NavTab>('battle');
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [pendingOfflinePopup, setPendingOfflinePopup] = useState<OfflineRewardSummary | null>(null);
+  const [codexOpen, setCodexOpen] = useState<boolean>(false);
+  const [codexCategory, setCodexCategory] = useState<CodexCategoryId>('elements');
+  const [activeCutsceneId, setActiveCutsceneId] = useState<CutsceneId | null>(null);
+  const cutsceneCallbackRef = useRef<(() => void) | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const playCutscene = useCallback((id: CutsceneId, onComplete?: () => void) => {
+    cutsceneCallbackRef.current = onComplete ?? null;
+    setActiveCutsceneId(id);
+  }, []);
+
+  const finishActiveCutscene = useCallback(() => {
+    const finishedId = activeCutsceneId;
+    setActiveCutsceneId(null);
+    if (finishedId) {
+      setState((prev) =>
+        prev.seenCutscenes.includes(finishedId)
+          ? prev
+          : { ...prev, seenCutscenes: [...prev.seenCutscenes, finishedId] },
+      );
+    }
+    const cb = cutsceneCallbackRef.current;
+    cutsceneCallbackRef.current = null;
+    if (cb) cb();
+  }, [activeCutsceneId]);
+
+  const effectiveDateStr = getEffectiveDateString(state.simulatedDayOffset);
+  const showToast = useCallback((msg: string) => setToastMessage(msg), []);
+
+  const openCodex = useCallback((category?: CodexCategoryId) => {
+    if (category) setCodexCategory(category);
+    setCodexOpen(true);
+  }, []);
+
+  const closeCodex = useCallback(() => setCodexOpen(false), []);
+
+  const claimCodexEntryReward = useCallback(
+    (enemyId: string) => {
+      setState((prev) => {
+        if (!prev.codexDiscoveredEnemyIds.includes(enemyId)) return prev;
+        if (prev.codexClaimedEnemyIds.includes(enemyId)) return prev;
+        return {
+          ...prev,
+          resources: { ...prev.resources, astralGems: prev.resources.astralGems + 10 },
+          codexClaimedEnemyIds: [...prev.codexClaimedEnemyIds, enemyId],
+        };
+      });
+      showToast('รับรางวัลบันทึกคัมภีร์ใหม่ +10 Astral Gems!');
+      soundEngine.playReward();
+    },
+    [showToast],
+  );
+
+  const unclaimedCodexCount = useMemo(
+    () => state.codexDiscoveredEnemyIds.filter((id) => !state.codexClaimedEnemyIds.includes(id)).length,
+    [state.codexDiscoveredEnemyIds, state.codexClaimedEnemyIds],
+  );
+
+  useEffect(() => {
+    if (!toastMessage) return;
+    const t = window.setTimeout(() => setToastMessage(null), 2800);
+    return () => window.clearTimeout(t);
+  }, [toastMessage]);
+
+  // Auto-save to per-UID localStorage key (aethernia_save_{uid})
+  useEffect(() => {
+    try {
+      const saveKey = activeAccount ? getSaveKeyForUid(activeAccount.uid) : SAVE_KEY;
+      const payload: PersistedGameState = { ...state, lastSavedAt: Date.now() };
+      localStorage.setItem(saveKey, JSON.stringify(payload));
+      setHasExistingSave(true);
+    } catch {
+      // ignore quota errors
+    }
+  }, [state, activeAccount]);
+
+  // Sync central store into CombatEngine
+  useEffect(() => {
+    combatEngine.syncFromStore({
+      stageIndex: state.currentStageIndex,
+      heroLevels: state.heroLevels,
+      heroEidolons: state.heroEidolons,
+      heroSkillLevels: state.heroSkillLevels,
+      heroEquipment: state.heroEquipment,
+      equipmentBag: state.equipmentBag,
+      formation: state.formation,
+    });
+  }, [
+    state.currentStageIndex,
+    state.heroLevels,
+    state.heroEidolons,
+    state.heroSkillLevels,
+    state.heroEquipment,
+    state.equipmentBag,
+    state.formation,
+  ]);
+
+  // Connect CombatEngine callbacks
+  useEffect(() => {
+    combatEngine.setCallbacks({
+      onEnemiesEncountered: (enemyDefIds) => {
+        setState((prev) => {
+          const unseen = enemyDefIds.filter((id) => !prev.codexDiscoveredEnemyIds.includes(id));
+          if (unseen.length === 0) return prev;
+          return {
+            ...prev,
+            codexDiscoveredEnemyIds: [...prev.codexDiscoveredEnemyIds, ...unseen],
+          };
+        });
+      },
+      onTowerCleared: ({ towerId, floor, stars }) => {
+        const info = getMainTowerFloor(floor);
+        setState((prev) => {
+          const nextEg = { ...prev.endgame };
+          let firstClear = false;
+          if (towerId === 'main') {
+            firstClear = floor > nextEg.mainTowerClearedFloor;
+            nextEg.mainTowerClearedFloor = Math.max(nextEg.mainTowerClearedFloor, floor);
+            const prevStars = nextEg.mainTowerStars[floor] ?? 0;
+            nextEg.mainTowerStars = { ...nextEg.mainTowerStars, [floor]: Math.max(prevStars, stars) };
+          } else {
+            firstClear = floor > (nextEg.factionTowerCleared[towerId] ?? 0);
+            nextEg.factionTowerCleared = {
+              ...nextEg.factionTowerCleared,
+              [towerId]: Math.max(nextEg.factionTowerCleared[towerId] ?? 0, floor),
+            };
+          }
+          const rewardMult = firstClear ? 1 : 0.3;
+          return {
+            ...prev,
+            endgame: nextEg,
+            resources: {
+              ...prev.resources,
+              gold: prev.resources.gold + Math.round(info.rewardGold * rewardMult),
+              astralGems: prev.resources.astralGems + (firstClear ? info.rewardGems : 0),
+              astralSeals: prev.resources.astralSeals + Math.round(info.rewardSeals * rewardMult),
+            },
+          };
+        });
+        soundEngine.playReward();
+        showToast(`ผ่านหอคอยชั้น ${floor} (${stars}★)! รับ +${info.rewardSeals} Astral Seals`);
+      },
+      onRaidFinished: ({ totalDamage }) => {
+        setState((prev) => ({
+          ...prev,
+          endgame: {
+            ...prev.endgame,
+            raidBestScore: Math.max(prev.endgame.raidBestScore, totalDamage),
+          },
+        }));
+        soundEngine.playReward();
+        showToast(`จบศึกบอสเรด! ทำคะแนนรวม ${totalDamage.toLocaleString()} แต้ม`);
+      },
+      onGoldEarned: (amount) => {
+        setState((prev) => ({
+          ...prev,
+          resources: { ...prev.resources, gold: prev.resources.gold + amount },
+        }));
+      },
+      onBossDefeated: (clearedIdx) => {
+        const stage = CAMPAIGN_STAGES[clearedIdx];
+        if (!stage) return;
+        setState((prev) => {
+          const isFirstClear = !prev.clearedStageCodes.includes(stage.code);
+          const nextUnlocked = Math.min(
+            CAMPAIGN_STAGES.length - 1,
+            Math.max(prev.highestUnlockedStageIndex, clearedIdx + 1),
+          );
+          const bonusGold = isFirstClear
+            ? stage.firstClearReward.gold
+            : Math.round(stage.firstClearReward.gold * 0.35);
+          const bonusShards = isFirstClear
+            ? stage.firstClearReward.soulShards
+            : Math.round(stage.firstClearReward.soulShards * 0.35);
+          const bonusGems = isFirstClear ? stage.firstClearReward.astralGems : 0;
+
+          const setByChapter =
+            stage.chapter === 1
+              ? 'solarion_flame'
+              : stage.chapter === 2
+                ? 'sylvan_vitality'
+                : stage.chapter === 3
+                  ? 'astral_storm'
+                  : null;
+          const pool = setByChapter
+            ? EQUIPMENT_TEMPLATES.filter((t) => t.setId === setByChapter)
+            : EQUIPMENT_TEMPLATES.filter((t) => t.rarity === 'epic' || t.rarity === 'legendary');
+          const picked = pool[Math.floor(Math.random() * pool.length)] ?? EQUIPMENT_TEMPLATES[0];
+          const droppedEquip: EquipmentItem = {
+            ...picked,
+            uid: `eq_boss_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+          };
+          const expNext = applyChroniclerExp(prev.chroniclerLevel, prev.chroniclerExp, 45);
+
+          return {
+            ...prev,
+            chroniclerLevel: expNext.level,
+            chroniclerExp: expNext.exp,
+            highestUnlockedStageIndex: nextUnlocked,
+            currentStageIndex: nextUnlocked,
+            clearedStageCodes: isFirstClear ? [...prev.clearedStageCodes, stage.code] : prev.clearedStageCodes,
+            resources: {
+              ...prev.resources,
+              gold: prev.resources.gold + bonusGold,
+              soulShards: prev.resources.soulShards + bonusShards,
+              astralGems: prev.resources.astralGems + bonusGems,
+            },
+            equipmentBag: [droppedEquip, ...prev.equipmentBag],
+            dailyQuests: incrementDailyQuest(prev.dailyQuests, 'win_battles', 1),
+          };
+        });
+        showToast(`พิชิตบอสด่าน ${stage.code} สำเร็จ! รับอุปกรณ์ประจำบทและ +45 Chronicler EXP`);
+      },
+    });
+  }, [showToast]);
+
+  // Persistent Background Loop (Combat + Idle Clock + Date Rollover Check)
+  useEffect(() => {
+    if (!inGame) return;
+    const combatInterval = window.setInterval(() => combatEngine.step(100), 100);
+    const clockInterval = window.setInterval(() => {
+      const now = Date.now();
+      setNowMs(now);
+      setState((prev) => {
+        const today = getEffectiveDateString(prev.simulatedDayOffset);
+        if (prev.dailyQuests.dateStr !== today) {
+          return {
+            ...prev,
+            lastActiveAt: now,
+            dailyQuests: createFreshDailyQuests(today),
+            quickDispatchUsedToday: 0,
+            dungeonEntries: { shard_mine: 5, tome_tower: 5, relic_ruins: 5 },
+          };
+        }
+        return { ...prev, lastActiveAt: now };
+      });
+    }, 1000);
+
+    return () => {
+      window.clearInterval(combatInterval);
+      window.clearInterval(clockInterval);
+    };
+  }, [inGame]);
+
+  // Live Idle Chest preview using the exact Chronicler + Stage formula
+  const idleChest: IdleChestPreview = useMemo(() => {
+    const elapsedSeconds = Math.max(0, Math.floor((nowMs - state.idleStartedAt) / 1000));
+    const summary = calculateIdleRewards(
+      elapsedSeconds / 60,
+      state.highestUnlockedStageIndex,
+      state.chroniclerLevel,
+    );
+    return {
+      elapsedSeconds,
+      maxCapMinutes: summary.maxCapMinutes,
+      gold: summary.gold,
+      soulShards: summary.soulShards,
+      skillTomes: summary.skillTomes,
+      equipmentBoxes: summary.equipmentBoxes,
+    };
+  }, [nowMs, state.idleStartedAt, state.highestUnlockedStageIndex, state.chroniclerLevel]);
+
+  // Enter Game -> play Prologue cutscene on first entry (if not yet seen), or check Offline Rewards
+  const startGame = useCallback(() => {
+    const now = Date.now();
+    setNowMs(now);
+    const offlineMinutes = (now - state.lastActiveAt) / 60000;
+    if (offlineMinutes >= 1 && state.seenCutscenes.includes('prologue')) {
+      const summary = calculateIdleRewards(
+        offlineMinutes,
+        state.highestUnlockedStageIndex,
+        state.chroniclerLevel,
+        'รางวัลฟาร์มตอนออฟไลน์',
+      );
+      setPendingOfflinePopup(summary);
+    }
+    setInGame(true);
+
+    if (!state.seenCutscenes.includes('prologue')) {
+      playCutscene('prologue', () => {
+        setState((prev) => {
+          const owned = Array.from(new Set([...prev.ownedHeroIds, 'luciana', 'caleb']));
+          const nextForm = [...prev.formation];
+          if (!nextForm.includes('luciana')) nextForm[0] = 'luciana';
+          if (!nextForm.includes('caleb')) nextForm[1] = 'caleb';
+          return {
+            ...prev,
+            currentStageIndex: 0,
+            ownedHeroIds: owned,
+            formation: nextForm,
+          };
+        });
+        setActiveTab('battle');
+        soundEngine.playReward();
+        showToast('ลูเซียนา และ เคเลบ เข้าร่วมทีมแล้ว! เริ่มการต่อสู้ด่าน 1-1!');
+      });
+    }
+  }, [
+    state.lastActiveAt,
+    state.highestUnlockedStageIndex,
+    state.chroniclerLevel,
+    state.seenCutscenes,
+    playCutscene,
+    showToast,
+  ]);
+
+  const resetSave = useCallback(() => {
+    const saveKey = activeAccount ? getSaveKeyForUid(activeAccount.uid) : SAVE_KEY;
+    localStorage.removeItem(saveKey);
+    const fresh = createDefaultState();
+    setState(fresh);
+    setHasExistingSave(false);
+    setPendingOfflinePopup(null);
+    setNowMs(Date.now());
+    combatEngine.reset(0);
+    showToast('ล้างข้อมูลเซฟไอดีปัจจุบันเรียบร้อยแล้ว');
+  }, [activeAccount, showToast]);
+
+  // Multi-Account Actions (100% Isolated Per-UID Saves)
+  const applyAccountSwitch = useCallback(
+    (acc: AccountRecord, toastText: string) => {
+      const loaded = loadSavedState(acc.uid);
+      setActiveAccount(acc);
+      setAccounts(listAccounts());
+      setState(loaded.state);
+      setHasExistingSave(loaded.hasSave);
+      setPendingOfflinePopup(null);
+      setActiveCutsceneId(null);
+      setInGame(false);
+      setNowMs(Date.now());
+      combatEngine.reset(loaded.state.currentStageIndex);
+      showToast(toastText);
+    },
+    [showToast],
+  );
+
+  const registerAccountAction = useCallback(
+    (username: string, password: string, displayName: string): { ok: boolean; error?: string } => {
+      const res = registerAccount(username, password, displayName);
+      if (!res.ok) return { ok: false, error: res.error };
+      const fresh = createDefaultState();
+      try {
+        localStorage.setItem(getSaveKeyForUid(res.account.uid), JSON.stringify(fresh));
+      } catch {
+        // ignore
+      }
+      applyAccountSwitch(
+        res.account,
+        `สมัครไอดีสำเร็จ! ยินดีต้อนรับ ${res.account.displayName} (UID: ${res.account.uid}) รับแพ็กต้อนรับ + กล่อง 5★ ฟรี!`,
+      );
+      soundEngine.playReward();
+      return { ok: true };
+    },
+    [applyAccountSwitch],
+  );
+
+  const loginAccountAction = useCallback(
+    (username: string, password: string): { ok: boolean; error?: string } => {
+      const res = loginAccount(username, password);
+      if (!res.ok) return { ok: false, error: res.error };
+      applyAccountSwitch(res.account, `เข้าสู่ระบบสำเร็จ: ${res.account.displayName} (UID: ${res.account.uid})`);
+      soundEngine.playClick();
+      return { ok: true };
+    },
+    [applyAccountSwitch],
+  );
+
+  const quickSwitchAccountAction = useCallback(
+    (uid: string) => {
+      const acc = quickSwitchAccount(uid);
+      if (!acc) return;
+      applyAccountSwitch(acc, `สลับไอดีเป็น ${acc.displayName} (UID: ${acc.uid}) แล้ว`);
+      soundEngine.playClick();
+    },
+    [applyAccountSwitch],
+  );
+
+  const logoutAction = useCallback(() => {
+    logoutAccount();
+    setActiveAccount(null);
+    setInGame(false);
+    setPendingOfflinePopup(null);
+    setActiveCutsceneId(null);
+    soundEngine.playClick();
+    showToast('ออกจากระบบเรียบร้อยแล้ว');
+  }, [showToast]);
+
+  // Starter Pack Free 5★ Character Selector
+  const claimFree5StarSelector = useCallback(
+    (heroId: string): { heroName: string; isEidolon: boolean; eidolonRank?: number } | null => {
+      const hero = CHARACTER_MAP[heroId];
+      if (!hero || state.free5StarSelectors <= 0) return null;
+
+      const alreadyOwned = state.ownedHeroIds.includes(heroId);
+      const nextEidolon = Math.min(6, (state.heroEidolons[heroId] ?? 0) + 1);
+
+      setState((prev) => {
+        if (prev.free5StarSelectors <= 0) return prev;
+        const owned = prev.ownedHeroIds.includes(heroId);
+        return {
+          ...prev,
+          free5StarSelectors: prev.free5StarSelectors - 1,
+          ownedHeroIds: owned ? prev.ownedHeroIds : [...prev.ownedHeroIds, heroId],
+          heroEidolons: owned
+            ? { ...prev.heroEidolons, [heroId]: Math.min(6, (prev.heroEidolons[heroId] ?? 0) + 1) }
+            : prev.heroEidolons,
+        };
+      });
+
+      soundEngine.playGachaPull(5);
+      showToast(
+        alreadyOwned
+          ? `รับกล่องพันธสัญญาดารา: ${hero.name} อัปขั้นเป็น Eidolon E${nextEidolon}!`
+          : `รับกล่องพันธสัญญาดารา: ${hero.name} (5★) เข้าร่วมคลังแล้ว!`,
+      );
+      return { heroName: hero.name, isEidolon: alreadyOwned, eidolonRank: alreadyOwned ? nextEidolon : 0 };
+    },
+    [state.free5StarSelectors, state.ownedHeroIds, state.heroEidolons, showToast],
+  );
+
+  // Conqueror Path Event ("เส้นทางผู้พิชิตเอเธอร์เนีย")
+  const claimConquerorMilestone = useCallback(
+    (stageCode: string): { title: string; summary: string } | null => {
+      const milestone = CONQUEROR_PATH_MILESTONES.find((m) => m.stageCode === stageCode);
+      if (!milestone) return null;
+      if (!state.clearedStageCodes.includes(stageCode)) return null;
+      if (state.claimedConquerorSteps.includes(stageCode)) return null;
+
+      const heroDef = milestone.heroId ? CHARACTER_MAP[milestone.heroId] : null;
+      const alreadyOwnedHero = milestone.heroId ? state.ownedHeroIds.includes(milestone.heroId) : false;
+      const nextEidolon = milestone.heroId ? Math.min(6, (state.heroEidolons[milestone.heroId] ?? 0) + 1) : 0;
+
+      setState((prev) => {
+        if (prev.claimedConquerorSteps.includes(stageCode)) return prev;
+        const nextBag = [...prev.equipmentBag];
+        if (milestone.weapon4StarBox) {
+          nextBag.unshift({
+            uid: `conq_wpn4_${Date.now()}`,
+            templateId: 'conqueror_blade_4',
+            nameTh: 'ศาสตราผู้พิชิตประจำวิถี (4★)',
+            slot: 'weapon',
+            setId: 'solarion_flame',
+            rarity: 'epic',
+            rarityStar: 4,
+            refinement: 1,
+            bonuses: [
+              { stat: 'atk', mode: 'flat', value: 115 },
+              { stat: 'critRate', mode: 'pct', value: 8 },
+            ],
+          });
+        }
+
+        let nextOwned = prev.ownedHeroIds;
+        let nextEidolons = prev.heroEidolons;
+        if (milestone.heroId) {
+          if (prev.ownedHeroIds.includes(milestone.heroId)) {
+            nextEidolons = {
+              ...prev.heroEidolons,
+              [milestone.heroId]: Math.min(6, (prev.heroEidolons[milestone.heroId] ?? 0) + 1),
+            };
+          } else {
+            nextOwned = [...prev.ownedHeroIds, milestone.heroId];
+          }
+        }
+
+        return {
+          ...prev,
+          resources: {
+            ...prev.resources,
+            astralGems: prev.resources.astralGems + milestone.gems,
+            soulShards: prev.resources.soulShards + (milestone.soulShards ?? 0),
+            skillTomes: prev.resources.skillTomes + (milestone.skillTomes ?? 0),
+            summonTickets: prev.resources.summonTickets + (milestone.summonTickets ?? 0),
+          },
+          free5StarSelectors: prev.free5StarSelectors + (milestone.free5StarSelectors ?? 0),
+          ownedHeroIds: nextOwned,
+          heroEidolons: nextEidolons,
+          equipmentBag: nextBag,
+          claimedConquerorSteps: [...prev.claimedConquerorSteps, stageCode],
+        };
+      });
+
+      const heroNote = heroDef
+        ? alreadyOwnedHero
+          ? ` (${heroDef.name} → Eidolon E${nextEidolon}!)`
+          : ` (รับ 5★ ${heroDef.name} ใหม่!)`
+        : '';
+      const summary = `${milestone.rewardSummaryTh}${heroNote}`;
+      if (milestone.heroId || milestone.free5StarSelectors) {
+        soundEngine.playGachaPull(5);
+      } else {
+        soundEngine.playReward();
+      }
+      showToast(`รับรางวัลเส้นทางผู้พิชิต (${stageCode}): ${summary}`);
+      return { title: milestone.titleTh, summary };
+    },
+    [state.clearedStageCodes, state.claimedConquerorSteps, state.ownedHeroIds, state.heroEidolons, showToast],
+  );
+
+  const conquerorClaimableCount = useMemo(
+    () =>
+      CONQUEROR_PATH_MILESTONES.filter(
+        (m) =>
+          state.clearedStageCodes.includes(m.stageCode) &&
+          !state.claimedConquerorSteps.includes(m.stageCode),
+      ).length,
+    [state.clearedStageCodes, state.claimedConquerorSteps],
+  );
+
+  const claimIdleChest = useCallback(() => {
+    if (idleChest.gold <= 0 && idleChest.soulShards <= 0) {
+      showToast('ยังไม่มีรางวัลสะสม รอสักครู่แล้วกดรับใหม่');
+      return;
+    }
+    const now = Date.now();
+    const newBoxes = rollRandomEquipmentBoxes(idleChest.equipmentBoxes);
+    const expGain = Math.max(5, Math.floor((idleChest.elapsedSeconds / 60) * 2));
+
+    setState((prev) => {
+      const expNext = applyChroniclerExp(prev.chroniclerLevel, prev.chroniclerExp, expGain);
+      return {
+        ...prev,
+        chroniclerLevel: expNext.level,
+        chroniclerExp: expNext.exp,
+        idleStartedAt: now,
+        resources: {
+          ...prev.resources,
+          gold: prev.resources.gold + idleChest.gold,
+          soulShards: prev.resources.soulShards + idleChest.soulShards,
+          skillTomes: prev.resources.skillTomes + idleChest.skillTomes,
+        },
+        equipmentBag: [...newBoxes, ...prev.equipmentBag],
+        dailyQuests: incrementDailyQuest(prev.dailyQuests, 'claim_idle', 1),
+      };
+    });
+    setNowMs(now);
+    soundEngine.playReward();
+    showToast(
+      `รับหีบฟาร์ม: +${idleChest.gold} ทอง, +${idleChest.soulShards} ศิลา${idleChest.skillTomes ? `, +${idleChest.skillTomes} ตำรา` : ''}${newBoxes.length ? `, +${newBoxes.length} อุปกรณ์` : ''}`,
+    );
+  }, [idleChest, showToast]);
+
+  const claimOfflineRewards = useCallback(() => {
+    if (!pendingOfflinePopup) return;
+    const reward = pendingOfflinePopup;
+    const now = Date.now();
+    const newBoxes = rollRandomEquipmentBoxes(reward.equipmentBoxes);
+
+    setState((prev) => {
+      const expNext = applyChroniclerExp(prev.chroniclerLevel, prev.chroniclerExp, reward.chroniclerExp);
+      return {
+        ...prev,
+        chroniclerLevel: expNext.level,
+        chroniclerExp: expNext.exp,
+        idleStartedAt: now,
+        lastActiveAt: now,
+        resources: {
+          ...prev.resources,
+          gold: prev.resources.gold + reward.gold,
+          soulShards: prev.resources.soulShards + reward.soulShards,
+          skillTomes: prev.resources.skillTomes + reward.skillTomes,
+        },
+        equipmentBag: [...newBoxes, ...prev.equipmentBag],
+        dailyQuests: incrementDailyQuest(prev.dailyQuests, 'claim_idle', 1),
+      };
+    });
+    setPendingOfflinePopup(null);
+    setNowMs(now);
+    soundEngine.playReward();
+    showToast(`รับรางวัลออฟไลน์สำเร็จ! (+${reward.gold.toLocaleString()} ทอง, +${reward.chroniclerExp} EXP)`);
+  }, [pendingOfflinePopup, showToast]);
+
+  const dismissOfflinePopup = useCallback(() => setPendingOfflinePopup(null), []);
+
+  // Quick Dispatch: instant 2 hours (120 min) of Idle Rewards
+  const runQuickDispatch = useCallback(() => {
+    const cost = getQuickDispatchCostGems(state.quickDispatchUsedToday);
+    if (state.resources.astralGems < cost) {
+      showToast(`Astral Gems ไม่พอ (ต้องการ ${cost} อัญมณี)`);
+      return;
+    }
+
+    const reward = calculateIdleRewards(
+      120,
+      state.highestUnlockedStageIndex,
+      state.chroniclerLevel,
+      'เร่งเวลาสำรวจ 2 ชั่วโมง',
+      false,
+    );
+    const newBoxes = rollRandomEquipmentBoxes(reward.equipmentBoxes);
+
+    setState((prev) => {
+      const expNext = applyChroniclerExp(prev.chroniclerLevel, prev.chroniclerExp, reward.chroniclerExp);
+      let dq = incrementDailyQuest(prev.dailyQuests, 'summon_or_dispatch', 1);
+      dq = incrementDailyQuest(dq, 'claim_idle', 1);
+      return {
+        ...prev,
+        chroniclerLevel: expNext.level,
+        chroniclerExp: expNext.exp,
+        quickDispatchUsedToday: prev.quickDispatchUsedToday + 1,
+        resources: {
+          ...prev.resources,
+          astralGems: prev.resources.astralGems - cost,
+          gold: prev.resources.gold + reward.gold,
+          soulShards: prev.resources.soulShards + reward.soulShards,
+          skillTomes: prev.resources.skillTomes + reward.skillTomes,
+        },
+        equipmentBag: [...newBoxes, ...prev.equipmentBag],
+        dailyQuests: dq,
+      };
+    });
+
+    soundEngine.playReward();
+    showToast(
+      `เร่งเวลาสำรวจ 2 ชม.! +${reward.gold.toLocaleString()} ทอง, +${reward.soulShards} ศิลา, +${reward.skillTomes} ตำรา, +${newBoxes.length} อุปกรณ์`,
+    );
+  }, [state.quickDispatchUsedToday, state.resources.astralGems, state.highestUnlockedStageIndex, state.chroniclerLevel, showToast]);
+
+  // Daily Quests
+  const claimDailyQuest = useCallback(
+    (questId: DailyQuestId) => {
+      setState((prev) => {
+        const q = prev.dailyQuests.quests[questId];
+        if (!q || q.claimed || q.progress < q.target) return prev;
+        const expNext = applyChroniclerExp(prev.chroniclerLevel, prev.chroniclerExp, 25);
+        return {
+          ...prev,
+          chroniclerLevel: expNext.level,
+          chroniclerExp: expNext.exp,
+          dailyQuests: {
+            ...prev.dailyQuests,
+            activityPoints: prev.dailyQuests.activityPoints + q.points,
+            quests: {
+              ...prev.dailyQuests.quests,
+              [questId]: { ...q, claimed: true },
+            },
+          },
+        };
+      });
+      soundEngine.playReward();
+      showToast('รับแต้มภารกิจรายวัน +20 แต้ม & +25 Chronicler EXP!');
+    },
+    [showToast],
+  );
+
+  const claimDailyMilestone = useCallback(
+    (points: number) => {
+      const m = DAILY_MILESTONES.find((x) => x.points === points);
+      if (!m) return;
+      setState((prev) => {
+        if (prev.dailyQuests.activityPoints < points) return prev;
+        if (prev.dailyQuests.claimedMilestones.includes(points)) return prev;
+        const expNext = applyChroniclerExp(prev.chroniclerLevel, prev.chroniclerExp, m.chroniclerExp);
+        return {
+          ...prev,
+          chroniclerLevel: expNext.level,
+          chroniclerExp: expNext.exp,
+          resources: {
+            ...prev.resources,
+            gold: prev.resources.gold + m.gold,
+            soulShards: prev.resources.soulShards + m.soulShards,
+            skillTomes: prev.resources.skillTomes + m.skillTomes,
+            astralGems: prev.resources.astralGems + m.astralGems,
+            summonTickets: prev.resources.summonTickets + m.summonTickets,
+          },
+          dailyQuests: {
+            ...prev.dailyQuests,
+            claimedMilestones: [...prev.dailyQuests.claimedMilestones, points],
+          },
+        };
+      });
+      soundEngine.playReward();
+      showToast(
+        `รับหีบภารกิจ ${points} แต้ม! +${m.astralGems} อัญมณี${m.summonTickets ? ` +${m.summonTickets} ตั๋วสุ่ม` : ''} +${m.chroniclerExp} EXP`,
+      );
+    },
+    [showToast],
+  );
+
+  // 7-Day Welcome Check-In
+  const nextCheckInDay = useMemo(() => {
+    for (let d = 1; d <= 7; d++) {
+      if (!state.checkIn.claimedDays.includes(d)) return d;
+    }
+    return null;
+  }, [state.checkIn.claimedDays]);
+
+  const canClaimCheckInToday =
+    nextCheckInDay !== null && state.checkIn.lastClaimDateStr !== effectiveDateStr;
+
+  const claimCheckInDay = useCallback(
+    (day: number, selectedHeroIdForDay7?: string) => {
+      const reward = CHECK_IN_7_DAYS.find((r) => r.day === day);
+      if (!reward) return;
+
+      setState((prev) => {
+        const today = getEffectiveDateString(prev.simulatedDayOffset);
+        if (prev.checkIn.claimedDays.includes(day)) return prev;
+        if (prev.checkIn.lastClaimDateStr === today) return prev;
+
+        let nextBag = [...prev.equipmentBag];
+        if (reward.grantsSolarion4Piece) {
+          const solarion4 = ['sol_weapon', 'sol_head', 'sol_hands', 'sol_feet']
+            .map((tplId, idx) => {
+              const tpl = EQUIPMENT_TEMPLATES.find((t) => t.templateId === tplId);
+              return tpl ? { ...tpl, uid: `eq_checkin3_${Date.now()}_${idx}` } : null;
+            })
+            .filter((x): x is EquipmentItem => x !== null);
+          nextBag = [...solarion4, ...nextBag];
+        }
+
+        const nextOwned = [...prev.ownedHeroIds];
+        const nextEidolons = { ...prev.heroEidolons };
+        let extraDust = 0;
+
+        if (reward.grants5StarSelector && selectedHeroIdForDay7 && CHARACTER_MAP[selectedHeroIdForDay7]) {
+          if (!nextOwned.includes(selectedHeroIdForDay7)) {
+            nextOwned.push(selectedHeroIdForDay7);
+          } else {
+            const curE = nextEidolons[selectedHeroIdForDay7] ?? 0;
+            if (curE < 6) {
+              nextEidolons[selectedHeroIdForDay7] = curE + 1;
+              extraDust = 10;
+            } else {
+              extraDust = 40;
+            }
+          }
+        }
+
+        const expNext = applyChroniclerExp(prev.chroniclerLevel, prev.chroniclerExp, 50);
+
+        return {
+          ...prev,
+          chroniclerLevel: expNext.level,
+          chroniclerExp: expNext.exp,
+          ownedHeroIds: nextOwned,
+          heroEidolons: nextEidolons,
+          equipmentBag: nextBag,
+          resources: {
+            ...prev.resources,
+            gold: prev.resources.gold + (reward.gold ?? 0),
+            soulShards: prev.resources.soulShards + (reward.soulShards ?? 0),
+            skillTomes: prev.resources.skillTomes + (reward.skillTomes ?? 0),
+            astralGems: prev.resources.astralGems + (reward.astralGems ?? 0),
+            summonTickets: prev.resources.summonTickets + (reward.summonTickets ?? 0),
+          },
+          gacha: {
+            ...prev.gacha,
+            stardust: prev.gacha.stardust + extraDust,
+          },
+          checkIn: {
+            claimedDays: [...prev.checkIn.claimedDays, day],
+            lastClaimDateStr: today,
+          },
+        };
+      });
+
+      const heroSuffix =
+        selectedHeroIdForDay7 && CHARACTER_MAP[selectedHeroIdForDay7]
+          ? ` (${CHARACTER_MAP[selectedHeroIdForDay7].name}!)`
+          : '';
+      soundEngine.playReward();
+      showToast(`รับรางวัลล็อกอินวันที่ ${day} สำเร็จ!${heroSuffix}`);
+    },
+    [showToast],
+  );
+
+  // Debug Time Simulation Controls
+  const simulateOffline4Hours = useCallback(() => {
+    const fourHoursMs = 4 * 3600 * 1000;
+    const summary = calculateIdleRewards(
+      240,
+      state.highestUnlockedStageIndex,
+      state.chroniclerLevel,
+      'จำลองฟาร์มออฟไลน์ 4 ชั่วโมง',
+    );
+    setState((prev) => ({
+      ...prev,
+      idleStartedAt: prev.idleStartedAt - fourHoursMs,
+      lastActiveAt: Date.now() - fourHoursMs,
+    }));
+    setPendingOfflinePopup(summary);
+  }, [state.highestUnlockedStageIndex, state.chroniclerLevel]);
+
+  const simulateNextDay = useCallback(() => {
+    setState((prev) => {
+      const nextOffset = prev.simulatedDayOffset + 1;
+      const nextDate = getEffectiveDateString(nextOffset);
+      return {
+        ...prev,
+        simulatedDayOffset: nextOffset,
+        dailyQuests: createFreshDailyQuests(nextDate),
+        quickDispatchUsedToday: 0,
+        dungeonEntries: { shard_mine: 5, tome_tower: 5, relic_ruins: 5 },
+      };
+    });
+    showToast('จำลองขึ้นวันใหม่แล้ว! รีเซ็ตภารกิจรายวัน & ปลดล็อกล็อกอินวันถัดไป');
+  }, [showToast]);
+
+  // Stage, Dungeon, Character, Formation, Gacha
+  const selectStage = useCallback(
+    (stageIndex: number) => {
+      if (stageIndex > state.highestUnlockedStageIndex) return;
+      setState((prev) => ({ ...prev, currentStageIndex: stageIndex }));
+      showToast(`เปลี่ยนพื้นที่ฟาร์มเป็นด่าน ${CAMPAIGN_STAGES[stageIndex].code}`);
+    },
+    [state.highestUnlockedStageIndex, showToast],
+  );
+
+  const challengeStageBoss = useCallback(
+    (stageIndex: number) => {
+      if (stageIndex > state.highestUnlockedStageIndex) return;
+      const stage = CAMPAIGN_STAGES[stageIndex];
+      const bossCutsceneMap: Record<string, CutsceneId> = {
+        '1-5': 'boss_1',
+        '2-5': 'boss_2',
+        '3-5': 'boss_3',
+        '4-5': 'boss_4',
+      };
+      const bossCutsceneId = stage ? bossCutsceneMap[stage.code] : undefined;
+
+      const launchBossFight = () => {
+        setState((prev) => ({ ...prev, currentStageIndex: stageIndex }));
+        combatEngine.startBossChallenge(stageIndex);
+        setActiveTab('battle');
+        showToast(`เข้าสู่ศึกท้าทายบอสด่าน ${CAMPAIGN_STAGES[stageIndex].code}!`);
+      };
+
+      if (bossCutsceneId && !state.seenCutscenes.includes(bossCutsceneId)) {
+        playCutscene(bossCutsceneId, launchBossFight);
+      } else {
+        launchBossFight();
+      }
+    },
+    [state.highestUnlockedStageIndex, state.seenCutscenes, playCutscene, showToast],
+  );
+
+  const unlockAllChaptersForTest = useCallback(() => {
+    setState((prev) => ({ ...prev, highestUnlockedStageIndex: CAMPAIGN_STAGES.length - 1 }));
+    showToast('ปลดล็อกครบทั้ง 4 บท (1-1 ถึง 4-5) สำหรับทดสอบแล้ว!');
+  }, [showToast]);
+
+  const runDungeon = useCallback(
+    (dungeonId: DungeonDefinition['id']) => {
+      const dungeon = RESOURCE_DUNGEONS.find((d) => d.id === dungeonId);
+      if (!dungeon) return;
+
+      setState((prev) => {
+        const remaining = prev.dungeonEntries[dungeonId] ?? 0;
+        if (remaining <= 0) return prev;
+
+        const scale = 1 + prev.highestUnlockedStageIndex * 0.25;
+        const goldGain = Math.round(dungeon.baseReward.gold * scale);
+        const shardGain = Math.round(dungeon.baseReward.soulShards * scale);
+        const tomeGain = Math.round(dungeon.baseReward.skillTomes * scale);
+
+        const nextEquipBag = [...prev.equipmentBag];
+        let dropText = '';
+        if (dungeon.baseReward.dropsEquipment) {
+          const tpl = EQUIPMENT_TEMPLATES[Math.floor(Math.random() * EQUIPMENT_TEMPLATES.length)];
+          const newEquip: EquipmentItem = { ...tpl, uid: `eq_drop_${Date.now()}_${Math.floor(Math.random() * 1000)}` };
+          nextEquipBag.unshift(newEquip);
+          dropText = ` + ${newEquip.nameTh}`;
+        }
+
+        const expNext = applyChroniclerExp(prev.chroniclerLevel, prev.chroniclerExp, 20);
+        showToast(`เคลียร์ ${dungeon.nameTh}: +${goldGain} ทอง${shardGain ? ` +${shardGain} ศิลา` : ''}${tomeGain ? ` +${tomeGain} ตำรา` : ''}${dropText}`);
+
+        return {
+          ...prev,
+          chroniclerLevel: expNext.level,
+          chroniclerExp: expNext.exp,
+          dungeonEntries: { ...prev.dungeonEntries, [dungeonId]: remaining - 1 },
+          resources: {
+            ...prev.resources,
+            gold: prev.resources.gold + goldGain,
+            soulShards: prev.resources.soulShards + shardGain,
+            skillTomes: prev.resources.skillTomes + tomeGain,
+          },
+          equipmentBag: nextEquipBag,
+          dailyQuests: incrementDailyQuest(prev.dailyQuests, 'win_battles', 1),
+        };
+      });
+    },
+    [showToast],
+  );
+
+  const refillDungeons = useCallback(() => {
+    setState((prev) => ({ ...prev, dungeonEntries: { shard_mine: 5, tome_tower: 5, relic_ruins: 5 } }));
+    showToast('รีเซ็ตจำนวนรอบดันเจี้ยนเป็น 5/5 ทุกแห่งแล้ว');
+  }, [showToast]);
+
+  const upgradeHeroLevel = useCallback(
+    (heroId: string, delta: number, freeDebug = false) => {
+      setState((prev) => {
+        const currentLv = prev.heroLevels[heroId] ?? 1;
+        const nextLv = Math.min(80, currentLv + delta);
+        if (nextLv === currentLv) return prev;
+
+        if (!freeDebug) {
+          const goldCost = (20 + currentLv * 12) * delta;
+          const shardCost = (10 + currentLv * 5) * delta;
+          if (prev.resources.gold < goldCost || prev.resources.soulShards < shardCost) {
+            showToast(`ทรัพยากรไม่พอ (ต้องการ ${goldCost} ทอง, ${shardCost} ศิลา)`);
+            return prev;
+          }
+          return {
+            ...prev,
+            resources: {
+              ...prev.resources,
+              gold: prev.resources.gold - goldCost,
+              soulShards: prev.resources.soulShards - shardCost,
+            },
+            heroLevels: { ...prev.heroLevels, [heroId]: nextLv },
+            dailyQuests: incrementDailyQuest(prev.dailyQuests, 'upgrade_hero', 1),
+          };
+        }
+        return {
+          ...prev,
+          heroLevels: { ...prev.heroLevels, [heroId]: nextLv },
+          dailyQuests: incrementDailyQuest(prev.dailyQuests, 'upgrade_hero', 1),
+        };
+      });
+    },
+    [showToast],
+  );
+
+  const upgradeHeroSkill = useCallback(
+    (heroId: string, skillKey: keyof HeroSkillLevels) => {
+      setState((prev) => {
+        const currentLevels = prev.heroSkillLevels[heroId] ?? createDefaultSkillLevels();
+        const currentLv = currentLevels[skillKey];
+        const maxLv = skillKey === 'basic' ? 6 : 10;
+        if (currentLv >= maxLv) return prev;
+
+        const goldCost = 40 * currentLv;
+        const tomeCost = 2 * currentLv;
+        if (prev.resources.gold < goldCost || prev.resources.skillTomes < tomeCost) {
+          showToast(`ทรัพยากรไม่พอ (ต้องการ ${goldCost} ทอง, ${tomeCost} ตำราสกิล)`);
+          return prev;
+        }
+
+        showToast(`อัปเกรดสกิลเป็น Lv.${currentLv + 1} สำเร็จ!`);
+        return {
+          ...prev,
+          resources: {
+            ...prev.resources,
+            gold: prev.resources.gold - goldCost,
+            skillTomes: prev.resources.skillTomes - tomeCost,
+          },
+          heroSkillLevels: {
+            ...prev.heroSkillLevels,
+            [heroId]: { ...currentLevels, [skillKey]: currentLv + 1 },
+          },
+          dailyQuests: incrementDailyQuest(prev.dailyQuests, 'upgrade_hero', 1),
+        };
+      });
+    },
+    [showToast],
+  );
+
+  const equipItem = useCallback(
+    (heroId: string, slot: EquipSlot, itemUid: string) => {
+      setState((prev) => {
+        const nextEquip: Record<string, HeroEquipmentLoadout> = {};
+        for (const [hid, loadout] of Object.entries(prev.heroEquipment)) {
+          const copy = { ...loadout };
+          (Object.keys(copy) as EquipSlot[]).forEach((s) => {
+            if (copy[s] === itemUid) copy[s] = null;
+          });
+          nextEquip[hid] = copy;
+        }
+        const targetLoadout = nextEquip[heroId] ?? createEmptyLoadout();
+        nextEquip[heroId] = { ...targetLoadout, [slot]: itemUid };
+        return {
+          ...prev,
+          heroEquipment: nextEquip,
+          dailyQuests: incrementDailyQuest(prev.dailyQuests, 'equip_gear', 1),
+        };
+      });
+      showToast('สวมใส่อุปกรณ์เรียบร้อยแล้ว');
+    },
+    [showToast],
+  );
+
+  const unequipItem = useCallback(
+    (heroId: string, slot: EquipSlot) => {
+      setState((prev) => {
+        const target = prev.heroEquipment[heroId] ?? createEmptyLoadout();
+        return {
+          ...prev,
+          heroEquipment: { ...prev.heroEquipment, [heroId]: { ...target, [slot]: null } },
+        };
+      });
+      showToast('ถอดอุปกรณ์ออกแล้ว');
+    },
+    [showToast],
+  );
+
+  const setFormationSlot = useCallback(
+    (slotIndex: number, heroId: string | null) => {
+      setState((prev) => {
+        const next = [...prev.formation];
+        if (heroId === null) {
+          if (next.filter(Boolean).length <= 1) {
+            showToast('ต้องมีตัวละครในทีมอย่างน้อย 1 ตัว');
+            return prev;
+          }
+          next[slotIndex] = null;
+          return { ...prev, formation: next };
+        }
+        const existingIdx = next.indexOf(heroId);
+        if (existingIdx !== -1) next[existingIdx] = next[slotIndex];
+        next[slotIndex] = heroId;
+        return { ...prev, formation: next };
+      });
+    },
+    [showToast],
+  );
+
+  const toggleHeroInFormation = useCallback(
+    (heroId: string) => {
+      setState((prev) => {
+        const next = [...prev.formation];
+        const existingIdx = next.indexOf(heroId);
+        if (existingIdx !== -1) {
+          if (next.filter(Boolean).length <= 1) {
+            showToast('ต้องมีตัวละครในทีมอย่างน้อย 1 ตัว');
+            return prev;
+          }
+          next[existingIdx] = null;
+          return { ...prev, formation: next };
+        }
+        const emptyIdx = next.indexOf(null);
+        if (emptyIdx === -1) {
+          showToast('ทีมเต็ม 4 ช่องแล้ว กดถอดตัวละครออกก่อน');
+          return prev;
+        }
+        next[emptyIdx] = heroId;
+        return { ...prev, formation: next };
+      });
+    },
+    [showToast],
+  );
+
+  const setFeaturedCharacter = useCallback((heroId: string) => {
+    setState((prev) => ({ ...prev, gacha: { ...prev.gacha, featuredCharacterId: heroId } }));
+  }, []);
+
+  const setFeaturedWeapon = useCallback((templateId: string) => {
+    setState((prev) => ({ ...prev, gacha: { ...prev.gacha, featuredWeaponTemplateId: templateId } }));
+  }, []);
+
+  const performSummon = useCallback(
+    (banner: BannerType, count: 1 | 10): SummonPullOutcome[] | null => {
+      const ticketsUsed = Math.min(state.resources.summonTickets, count);
+      const remainingPulls = count - ticketsUsed;
+      const gemCost = PULL_COST_GEMS * remainingPulls;
+
+      if (state.resources.astralGems < gemCost) {
+        showToast(`Astral Gems ไม่พอ (ต้องการ ${gemCost.toLocaleString()} อัญมณี)`);
+        return null;
+      }
+
+      const result = executeGachaPulls({
+        banner,
+        count,
+        gacha: state.gacha,
+        ownedHeroIds: state.ownedHeroIds,
+        heroEidolons: state.heroEidolons,
+        equipmentBag: state.equipmentBag,
+      });
+
+      setState((prev) => ({
+        ...prev,
+        resources: {
+          ...prev.resources,
+          summonTickets: prev.resources.summonTickets - ticketsUsed,
+          astralGems: prev.resources.astralGems - gemCost,
+        },
+        ownedHeroIds: result.ownedHeroIds,
+        heroEidolons: result.heroEidolons,
+        equipmentBag: result.equipmentBag,
+        gacha: result.gacha,
+        dailyQuests: incrementDailyQuest(prev.dailyQuests, 'summon_or_dispatch', 1),
+      }));
+
+      const highestRarity = result.outcomes.reduce<3 | 4 | 5>(
+        (max, o) => (o.rarity > max ? o.rarity : max),
+        3,
+      );
+      soundEngine.playGachaPull(highestRarity);
+
+      return result.outcomes;
+    },
+    [
+      state.resources.summonTickets,
+      state.resources.astralGems,
+      state.gacha,
+      state.ownedHeroIds,
+      state.heroEidolons,
+      state.equipmentBag,
+      showToast,
+    ],
+  );
+
+  const claimStandard300Selector = useCallback(
+    (heroId: string) => {
+      const def = CHARACTER_MAP[heroId];
+      if (!def) return;
+      setState((prev) => {
+        const availableClaims =
+          Math.floor(prev.gacha.banners.standard.totalPulls / 300) -
+          prev.gacha.standardSelectorClaimedCount;
+        if (availableClaims <= 0) return prev;
+
+        const curE = prev.heroEidolons[heroId] ?? 0;
+        const alreadyOwned = prev.ownedHeroIds.includes(heroId);
+        let nextE = curE;
+        let bonusDust = 0;
+
+        if (alreadyOwned) {
+          if (curE < 6) {
+            nextE = curE + 1;
+            bonusDust = 10;
+          } else {
+            bonusDust = 40;
+          }
+        }
+
+        return {
+          ...prev,
+          ownedHeroIds: alreadyOwned ? prev.ownedHeroIds : [...prev.ownedHeroIds, heroId],
+          heroEidolons: { ...prev.heroEidolons, [heroId]: nextE },
+          gacha: {
+            ...prev.gacha,
+            standardSelectorClaimedCount: prev.gacha.standardSelectorClaimedCount + 1,
+            stardust: prev.gacha.stardust + bonusDust,
+          },
+        };
+      });
+      showToast(`เลือกรับตัวละคร 5★ ฟรี: ${def.name} สำเร็จ!`);
+    },
+    [showToast],
+  );
+
+  const exchangeStardustForGems = useCallback(
+    (stardustCost: number, gemsGain: number) => {
+      setState((prev) => {
+        if (prev.gacha.stardust < stardustCost) {
+          showToast(`ละอองดาวไม่พอ (ต้องการ ${stardustCost})`);
+          return prev;
+        }
+        showToast(`แลก +${gemsGain.toLocaleString()} Astral Gems สำเร็จ!`);
+        return {
+          ...prev,
+          resources: { ...prev.resources, astralGems: prev.resources.astralGems + gemsGain },
+          gacha: { ...prev.gacha, stardust: prev.gacha.stardust - stardustCost },
+        };
+      });
+    },
+    [showToast],
+  );
+
+  const exchangeStardustForWeapon = useCallback(
+    (templateId: string, stardustCost: number) => {
+      const tpl = GACHA_WEAPONS_5STAR.find((w) => w.templateId === templateId);
+      if (!tpl) return;
+      setState((prev) => {
+        if (prev.gacha.stardust < stardustCost) {
+          showToast(`ละอองดาวไม่พอ (ต้องการ ${stardustCost})`);
+          return prev;
+        }
+        const nextBag = prev.equipmentBag.map((i) => ({ ...i }));
+        const existing = nextBag.find((i) => i.templateId === tpl.templateId);
+        if (existing && (existing.refinement ?? 1) < 5) {
+          existing.refinement = (existing.refinement ?? 1) + 1;
+          showToast(`แลก ${tpl.nameTh} สำเร็จ! ขัดเกลาเป็น R${existing.refinement}`);
+        } else {
+          nextBag.unshift({
+            ...tpl,
+            uid: `eq_shop_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+            refinement: 1,
+          });
+          showToast(`แลกอาวุธ 5★ ${tpl.nameTh} สำเร็จ!`);
+        }
+        return {
+          ...prev,
+          equipmentBag: nextBag,
+          gacha: { ...prev.gacha, stardust: prev.gacha.stardust - stardustCost },
+        };
+      });
+    },
+    [showToast],
+  );
+
+  const addTestGems = useCallback(
+    (amount: number) => {
+      setState((prev) => ({
+        ...prev,
+        resources: { ...prev.resources, astralGems: prev.resources.astralGems + amount },
+      }));
+      showToast(`เติม +${amount.toLocaleString()} Astral Gems (Test) เรียบร้อย!`);
+    },
+    [showToast],
+  );
+
+  // --- Endgame: Astral Tower & Weekly Raid ---
+
+  const startTowerFloor = useCallback(
+    (towerId: 'main' | FactionId, floor: number) => {
+      if (towerId !== 'main') {
+        const deployed = state.formation.filter((id): id is string => Boolean(id && CHARACTER_MAP[id]));
+        const invalid = deployed.filter((id) => CHARACTER_MAP[id].faction !== towerId);
+        if (invalid.length > 0) {
+          showToast(`หอคอยฝ่ายนี้ลงได้เฉพาะตัวละครฝ่ายเดียวกัน! (ถอด ${invalid.map((id) => CHARACTER_MAP[id].name).join(', ')} ในหน้าจัดทีม)`);
+          return;
+        }
+      }
+      soundEngine.playClick();
+      combatEngine.startTowerBattle(towerId, floor);
+      setActiveTab('battle');
+    },
+    [state.formation, showToast],
+  );
+
+  const claimTowerStarMilestone = useCallback(
+    (starThreshold: number) => {
+      setState((prev) => {
+        const totalStars = Object.values(prev.endgame.mainTowerStars).reduce((s, v) => s + v, 0);
+        if (totalStars < starThreshold || prev.endgame.claimedTowerStarMilestones.includes(starThreshold)) {
+          return prev;
+        }
+        return {
+          ...prev,
+          resources: {
+            ...prev.resources,
+            astralGems: prev.resources.astralGems + 120,
+            astralSeals: prev.resources.astralSeals + 25,
+            gold: prev.resources.gold + 1000,
+          },
+          endgame: {
+            ...prev.endgame,
+            claimedTowerStarMilestones: [...prev.endgame.claimedTowerStarMilestones, starThreshold],
+          },
+        };
+      });
+      soundEngine.playReward();
+      showToast(`รับหีบโบนัสครบ ${starThreshold} ดาว! +120 อัญมณี, +25 Astral Seals`);
+    },
+    [showToast],
+  );
+
+  const startWeeklyRaid = useCallback(
+    (difficultyLevel: 30 | 50 | 70 | 80) => {
+      if (state.endgame.raidTickets <= 0) {
+        showToast('ตั๋วท้าทายบอสเรดสัปดาห์นี้หมดแล้ว (รีเซ็ตได้ในเมนูตั้งค่า)');
+        return;
+      }
+      setState((prev) => ({
+        ...prev,
+        endgame: { ...prev.endgame, raidTickets: Math.max(0, prev.endgame.raidTickets - 1) },
+      }));
+      soundEngine.playClick();
+      combatEngine.startRaidBattle(state.endgame.raidBossIndex, difficultyLevel);
+      setActiveTab('battle');
+    },
+    [state.endgame.raidTickets, state.endgame.raidBossIndex, showToast],
+  );
+
+  const claimRaidScoreMilestone = useCallback(
+    (scoreThreshold: number) => {
+      const m = RAID_SCORE_MILESTONES.find((x) => x.score === scoreThreshold);
+      if (!m) return;
+      setState((prev) => {
+        if (
+          prev.endgame.raidBestScore < scoreThreshold ||
+          prev.endgame.raidClaimedScoreMilestones.includes(scoreThreshold)
+        ) {
+          return prev;
+        }
+        return {
+          ...prev,
+          resources: {
+            ...prev.resources,
+            astralGems: prev.resources.astralGems + m.gems,
+            astralSeals: prev.resources.astralSeals + m.seals,
+          },
+          endgame: {
+            ...prev.endgame,
+            raidClaimedScoreMilestones: [...prev.endgame.raidClaimedScoreMilestones, scoreThreshold],
+          },
+        };
+      });
+      soundEngine.playReward();
+      showToast(`รับรางวัลเรดเกณฑ์ ${scoreThreshold.toLocaleString()} แต้ม! +${m.gems} อัญมณี, +${m.seals} Seals`);
+    },
+    [showToast],
+  );
+
+  const buyUniversalRefinementCore = useCallback(() => {
+    setState((prev) => {
+      if (prev.resources.astralSeals < UNIVERSAL_REFINEMENT_CORE_COST) {
+        showToast(`Astral Seals ไม่พอ (ต้องการ ${UNIVERSAL_REFINEMENT_CORE_COST} Seals)`);
+        return prev;
+      }
+      return {
+        ...prev,
+        resources: {
+          ...prev.resources,
+          astralSeals: prev.resources.astralSeals - UNIVERSAL_REFINEMENT_CORE_COST,
+          universalRefinementCores: prev.resources.universalRefinementCores + 1,
+        },
+      };
+    });
+    soundEngine.playReward();
+    showToast('แลก ผลึกขัดเกลาสากล (Universal Refinement Core) +1 สำเร็จ!');
+  }, [showToast]);
+
+  const useUniversalRefinementCore = useCallback(
+    (weaponUid: string) => {
+      setState((prev) => {
+        if (prev.resources.universalRefinementCores <= 0) {
+          showToast('ไม่มีผลึกขัดเกลาสากลในคลัง');
+          return prev;
+        }
+        const nextBag = prev.equipmentBag.map((i) => ({ ...i }));
+        const target = nextBag.find((i) => i.uid === weaponUid);
+        if (!target || (target.refinement ?? 1) >= 5) return prev;
+        target.refinement = (target.refinement ?? 1) + 1;
+        showToast(`ขัดเกลา ${target.nameTh} เป็น R${target.refinement} สำเร็จ!`);
+        soundEngine.playReward();
+        return {
+          ...prev,
+          resources: {
+            ...prev.resources,
+            universalRefinementCores: prev.resources.universalRefinementCores - 1,
+          },
+          equipmentBag: nextBag,
+        };
+      });
+    },
+    [showToast],
+  );
+
+  const debugResetRaidAndNextBoss = useCallback(() => {
+    setState((prev) => {
+      const nextIdx = (prev.endgame.raidBossIndex + 1) % WEEKLY_RAID_BOSSES.length;
+      const nextBoss = WEEKLY_RAID_BOSSES[nextIdx];
+      showToast(`รีเซ็ตตั๋วเรด (3/3) และสลับบอสสัปดาห์ใหม่เป็น: ${nextBoss.nameTh}!`);
+      return {
+        ...prev,
+        endgame: {
+          ...prev.endgame,
+          raidBossIndex: nextIdx,
+          raidTickets: 3,
+          raidBestScore: 0,
+          raidClaimedScoreMilestones: [],
+        },
+      };
+    });
+    soundEngine.playClick();
+  }, [showToast]);
+
+  return (
+    <GameContext.Provider
+      value={{
+        state,
+        effectiveDateStr,
+        hasExistingSave,
+        inGame,
+        activeTab,
+        idleChest,
+        pendingOfflinePopup,
+        codexOpen,
+        codexCategory,
+        unclaimedCodexCount,
+        toastMessage,
+        openCodex,
+        closeCodex,
+        claimCodexEntryReward,
+        startGame,
+        setActiveTab,
+        resetSave,
+        claimIdleChest,
+        claimOfflineRewards,
+        dismissOfflinePopup,
+        runQuickDispatch,
+        claimDailyQuest,
+        claimDailyMilestone,
+        canClaimCheckInToday,
+        nextCheckInDay,
+        claimCheckInDay,
+        simulateOffline4Hours,
+        simulateNextDay,
+        selectStage,
+        challengeStageBoss,
+        unlockAllChaptersForTest,
+        runDungeon,
+        refillDungeons,
+        upgradeHeroLevel,
+        upgradeHeroSkill,
+        equipItem,
+        unequipItem,
+        setFormationSlot,
+        toggleHeroInFormation,
+        setFeaturedCharacter,
+        setFeaturedWeapon,
+        performSummon,
+        claimStandard300Selector,
+        exchangeStardustForGems,
+        exchangeStardustForWeapon,
+        addTestGems,
+        startTowerFloor,
+        claimTowerStarMilestone,
+        startWeeklyRaid,
+        claimRaidScoreMilestone,
+        buyUniversalRefinementCore,
+        useUniversalRefinementCore,
+        debugResetRaidAndNextBoss,
+        activeCutsceneId,
+        playCutscene,
+        finishActiveCutscene,
+        accounts,
+        activeAccount,
+        registerAccountAction,
+        loginAccountAction,
+        quickSwitchAccountAction,
+        logoutAction,
+        claimFree5StarSelector,
+        claimConquerorMilestone,
+        conquerorClaimableCount,
+      }}
+    >
+      {children}
+    </GameContext.Provider>
+  );
+}
+
+export function useGame(): GameContextValue {
+  const ctx = useContext(GameContext);
+  if (!ctx) throw new Error('useGame must be used inside GameProvider');
+  return ctx;
+}
