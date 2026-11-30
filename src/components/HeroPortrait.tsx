@@ -70,7 +70,7 @@ export function HeroPortrait({
   return (
     <div className={`relative overflow-hidden ${className}`}>
       <img
-        src={def.cutinImage}
+        src={def.cutinImage.startsWith('/') ? `.${def.cutinImage}` : def.cutinImage}
         alt={def.name}
         loading="lazy"
         onError={() => setFailed(true)}

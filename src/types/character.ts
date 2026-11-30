@@ -29,7 +29,10 @@ export type PassiveEffectId =
   | 'serena_p3_debuff_def_ignore'
   | 'mordred_p1_start_blackhole_2'
   | 'mordred_p2_eclipse_50'
-  | 'mordred_p3_ult_kill_refund_40';
+  | 'mordred_p3_ult_kill_refund_40'
+  | 'standard_p1'
+  | 'standard_p2'
+  | 'standard_p3';
 
 export interface BasicAtkSkill {
   name: string;
@@ -144,6 +147,7 @@ export interface CharacterDefinition {
   titleTh: string;
   bannerTitle: string;
   rarity: 4 | 5;
+  isLimited: boolean;
   roleArchetype: 'destruction_dps' | 'erudition_aoe' | 'abundance_support' | 'shield_tank' | 'harmony_buffer';
   faction: FactionId;
   factionLabelTh: string;

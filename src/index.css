@@ -11,6 +11,17 @@
     overflow: hidden;
     touch-action: manipulation;
     font-family: 'Plus Jakarta Sans', 'Noto Sans Thai', system-ui, -apple-system, sans-serif;
+    line-height: 1.6;
+  }
+
+  button,
+  p,
+  span,
+  h1,
+  h2,
+  h3,
+  h4 {
+    line-height: 1.55;
   }
 }
 
@@ -44,12 +55,50 @@
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
-.pixel-canvas canvas {
+.pixel-canvas canvas,
+.pixel-art-img {
   image-rendering: pixelated;
   image-rendering: crisp-edges;
+}
+
+.pixel-canvas canvas {
   display: block;
   width: 100% !important;
   height: 100% !important;
+}
+
+/* ============================================================================
+   Graphics Quality Modes (Low = Ultra Smooth Mobile / Medium / High)
+   ============================================================================ */
+
+html[data-graphics='low'] .arcane-glass,
+html[data-graphics='low'] .arcane-capsule,
+html[data-graphics='low'] [class*='backdrop-blur'] {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html[data-graphics='low'] .arcane-glass,
+html[data-graphics='low'] .arcane-capsule,
+html[data-graphics='low'] .rpg-panel-ornate {
+  box-shadow: none !important;
+}
+
+html[data-graphics='low'] .perf-particle,
+html[data-graphics='low'] .shimmer-5star::after {
+  display: none !important;
+}
+
+html[data-graphics='low'] .animate-spin-slow,
+html[data-graphics='low'] .animate-spin-reverse-slow,
+html[data-graphics='low'] .animate-arcane-pulse {
+  animation: none !important;
+}
+
+html[data-graphics='medium'] .arcane-glass,
+html[data-graphics='medium'] .arcane-capsule {
+  backdrop-filter: blur(4px) !important;
+  -webkit-backdrop-filter: blur(4px) !important;
 }
 
 /* 5-Star Golden Shimmer */

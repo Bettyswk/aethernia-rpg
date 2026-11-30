@@ -8,6 +8,7 @@ import {
 } from '../data/endgame';
 import { createDefaultSkillLevels } from '../data/equipment';
 import { ELEMENTS, type ElementId, type FactionId } from '../data/lore';
+import type { OwnedWeaponItem } from '../data/weapons';
 import { CAMPAIGN_STAGES } from '../data/world';
 import type {
   CharacterDefinition,
@@ -63,6 +64,11 @@ export interface CombatSnapshot {
   activeActorIsUltimate: boolean;
   actionOrder: ActionOrderEntry[];
   paused: boolean;
+  latestActionBanner: {
+    id: number;
+    text: string;
+    kind: 'skill' | 'ultimate' | 'talent' | 'break' | 'reaction';
+  } | null;
   heroes: HeroRuntimeState[];
   enemies: EnemyRuntimeState[];
   logs: CombatLogEntry[];
@@ -141,8 +147,9 @@ function createRuntimeHero(
   loadout: HeroEquipmentLoadout | undefined,
   equipmentBag: EquipmentItem[],
   eidolonLevel = 0,
+  equippedWeapon?: OwnedWeaponItem | null,
 ): HeroRuntimeState {
-  const stats = computeHeroTotalStats(def, level, loadout, equipmentBag, eidolonLevel);
+  const stats = computeHeroTotalStats(def, level, loadout, equipmentBag, eidolonLevel, equippedWeapon);
   const startStacks = def.id === 'mordred' && level >= 20 ? 2 : 0;
   const startGauge = def.id === 'fenris' && level >= 20 ? 9500 : 0;
   const deathSaveReady = def.id === 'caleb' && level >= 20;
@@ -252,6 +259,9 @@ class CombatEngine {
   private activeActorIsHero = true;
   private activeActorIsUltimate = false;
   private paused = false;
+  private externalPause = false;
+  private latestActionBanner: CombatSnapshot['latestActionBanner'] = null;
+  private bannerIdCounter = 1;
 
   private heroLevels: Record<string, number> = Object.fromEntries(PLAYABLE_CHARACTERS.map((c) => [c.id, 1]));
   private heroEidolons: Record<string, number> = Object.fromEntries(PLAYABLE_CHARACTERS.map((c) => [c.id, 0]));
@@ -260,7 +270,9 @@ class CombatEngine {
   );
   private heroEquipment: Record<string, HeroEquipmentLoadout> = {};
   private equipmentBag: EquipmentItem[] = [];
-  private activeFormationIds: string[] = ['luciana', 'caleb', 'electra', 'sylphia'];
+  private heroEquippedWeapons: Record<string, string | null> = {};
+  private weaponBag: OwnedWeaponItem[] = [];
+  private activeFormationIds: string[] = [];
 
   private heroes: HeroRuntimeState[] = [];
   private enemies: EnemyRuntimeState[] = [];
@@ -284,6 +296,23 @@ class CombatEngine {
 
   setCallbacks(callbacks: CombatCallbacks): void {
     this.callbacks = callbacks;
+  }
+
+  setExternalPause(paused: boolean): void {
+    if (this.externalPause === paused) return;
+    this.externalPause = paused;
+    this.emit();
+  }
+
+  isExternalPaused(): boolean {
+    return this.externalPause;
+  }
+
+  private setActionBanner(
+    kind: 'skill' | 'ultimate' | 'talent' | 'break' | 'reaction',
+    text: string,
+  ): void {
+    this.latestActionBanner = { id: this.bannerIdCounter++, kind, text };
   }
 
   subscribe = (listener: StateListener): (() => void) => {
@@ -377,6 +406,7 @@ class CombatEngine {
       activeActorIsUltimate: this.activeActorIsUltimate,
       actionOrder: this.buildActionOrder(),
       paused: this.paused,
+      latestActionBanner: this.latestActionBanner ? { ...this.latestActionBanner } : null,
       heroes: this.heroes.map((h) => ({ ...h })),
       enemies: this.enemies.map((e) => ({
         ...e,
@@ -409,6 +439,8 @@ class CombatEngine {
     heroSkillLevels: Record<string, HeroSkillLevels>;
     heroEquipment: Record<string, HeroEquipmentLoadout>;
     equipmentBag: EquipmentItem[];
+    heroEquippedWeapons?: Record<string, string | null>;
+    weaponBag?: OwnedWeaponItem[];
     formation: (string | null)[];
   }): void {
     this.heroLevels = { ...this.heroLevels, ...params.heroLevels };
@@ -416,9 +448,15 @@ class CombatEngine {
     this.heroSkillLevels = { ...this.heroSkillLevels, ...params.heroSkillLevels };
     this.heroEquipment = params.heroEquipment;
     this.equipmentBag = params.equipmentBag;
+    if (params.heroEquippedWeapons) {
+      this.heroEquippedWeapons = params.heroEquippedWeapons;
+    }
+    if (params.weaponBag) {
+      this.weaponBag = params.weaponBag;
+    }
 
     const validIds = params.formation.filter((id): id is string => Boolean(id && CHARACTER_MAP[id]));
-    const nextFormation = validIds.length > 0 ? validIds : ['luciana'];
+    const nextFormation = validIds;
     const formationChanged =
       nextFormation.length !== this.activeFormationIds.length ||
       nextFormation.some((id, i) => id !== this.activeFormationIds[i]);
@@ -571,8 +609,8 @@ class CombatEngine {
     this.emit();
   }
 
-  reset(stageIndex = 0): void {
-    this.stageIndex = stageIndex;
+  reset(stageIndex = 0, formationIds: string[] = []): void {
+    this.stageIndex = Math.max(0, Math.min(CAMPAIGN_STAGES.length - 1, stageIndex));
     this.combatMode = 'campaign';
     this.isBossChallenge = false;
     soundEngine.setBossMode(false);
@@ -583,6 +621,10 @@ class CombatEngine {
     this.sp = INITIAL_SP;
     this.autoUltimate = true;
     this.paused = false;
+    this.latestActionBanner = null;
+    this.activeUltimateCutin = null;
+    this.pendingCutinHeroId = null;
+    this.cutinTimerMs = 0;
     this.ultimateQueue = [];
     this.followUpQueue = [];
     this.logs = [];
@@ -590,7 +632,7 @@ class CombatEngine {
     this.heroSkillLevels = Object.fromEntries(PLAYABLE_CHARACTERS.map((c) => [c.id, createDefaultSkillLevels()]));
     this.heroEquipment = {};
     this.equipmentBag = [];
-    this.activeFormationIds = ['luciana', 'caleb', 'electra', 'sylphia'];
+    this.activeFormationIds = formationIds.filter((id) => Boolean(CHARACTER_MAP[id]));
     this.rebuildActiveHeroes(true);
     this.spawnWave(1, false);
     this.pushLog('system', 'รีเซ็ตเซฟเรียบร้อย! เริ่มต้นใหม่ที่ด่าน 1-1');
@@ -599,15 +641,18 @@ class CombatEngine {
 
   private rebuildActiveHeroes(resetHpAndGauges: boolean): void {
     const prevMap = new Map(this.heroes.map((h) => [h.id, h]));
+    const weaponMap = new Map(this.weaponBag.map((w) => [w.uid, w]));
     this.heroes = this.activeFormationIds.map((id) => {
       const def = CHARACTER_MAP[id];
       const lv = this.heroLevels[id] ?? 1;
       const eidolon = this.heroEidolons[id] ?? 0;
       const loadout = this.heroEquipment[id];
+      const equippedWpnUid = this.heroEquippedWeapons[id] ?? null;
+      const equippedWeapon = equippedWpnUid ? (weaponMap.get(equippedWpnUid) ?? null) : null;
       const existing = prevMap.get(id);
       if (existing && !resetHpAndGauges) {
         const prevMaxHp = existing.maxHp;
-        const stats = computeHeroTotalStats(def, lv, loadout, this.equipmentBag, eidolon);
+        const stats = computeHeroTotalStats(def, lv, loadout, this.equipmentBag, eidolon, equippedWeapon);
         return {
           ...existing,
           level: lv,
@@ -622,7 +667,7 @@ class CombatEngine {
           hp: Math.min(stats.hp, existing.hp + Math.max(0, stats.hp - prevMaxHp)),
         };
       }
-      return createRuntimeHero(def, lv, loadout, this.equipmentBag, eidolon);
+      return createRuntimeHero(def, lv, loadout, this.equipmentBag, eidolon, equippedWeapon);
     });
   }
 
@@ -716,7 +761,7 @@ class CombatEngine {
   }
 
   step(deltaMs: number): void {
-    if (this.paused) return;
+    if (this.paused || this.externalPause || this.heroes.length === 0) return;
 
     // If a 1.2s 2D Ultimate Cut-in is currently playing, hold combat until it finishes, then deal real damage!
     if (this.pendingCutinHeroId) {
@@ -820,8 +865,8 @@ class CombatEngine {
         this.activeActorIsHero = true;
         this.activeActorIsUltimate = true;
 
-        // If 5★ hero & Cut-in ON -> delay damage 1.2s while 2D Cut-in overlay plays!
-        if (this.cutinEnabled && def.rarity === 5) {
+        // Only Limited 5★ heroes (isLimited: true) trigger the full-screen 2D Ultimate Cut-in!
+        if (this.cutinEnabled && def.rarity === 5 && def.isLimited) {
           this.pendingCutinHeroId = hero.id;
           this.cutinTimerMs = 1200;
           this.activeUltimateCutin = { heroId: hero.id, startedAt: Date.now() };
@@ -830,7 +875,11 @@ class CombatEngine {
           return;
         }
 
-        soundEngine.playUltimate5Star();
+        if (def.rarity === 5) {
+          soundEngine.playUltimate5Star();
+        } else {
+          soundEngine.playMagicSkill(def.element);
+        }
         this.performUltimate(hero);
         this.emit();
         return;
@@ -993,6 +1042,7 @@ class CombatEngine {
   private executeSkill(hero: HeroRuntimeState, def: CharacterDefinition): void {
     this.sp = Math.max(0, this.sp - def.skill.spCost);
     soundEngine.playMagicSkill(def.element);
+    this.setActionBanner('skill', `${def.name} ใช้สกิล: ${def.skill.nameTh}`);
     const mults = this.getMultipliers(def);
 
     // Luciana: Team DEF Shield + Cleanse
@@ -1021,6 +1071,67 @@ class CombatEngine {
       this.pushLog('skill', `⚙️ ${def.name} [${def.skill.nameTh}] เร่งแอ็กชัน ${CHARACTER_MAP[bestDps.id].name} 100% & ATK +32% | -1 SP`);
       this.emitVisual({ kind: 'hero_heal', actorId: hero.id, targetIds: [bestDps.id], value: 100 });
       this.gainEnergy(hero, def.skill.energyGain);
+      this.onAnyAllyUsedSkill(hero.id);
+      return;
+    }
+
+    // Gustav (Standard 5★): Team DEF Shield
+    if (def.id === 'gustav') {
+      const shieldAmt = Math.round(hero.def * mults.skill + 120);
+      const alive = this.getAliveHeroes();
+      alive.forEach((a) => {
+        a.shieldHp = Math.max(a.shieldHp, shieldAmt);
+      });
+      this.pushLog('skill', `🛡️ ${def.name} [${def.skill.nameTh}] กางโล่ทีม +${shieldAmt} (ลดดาเมจ 15% เมื่อมีโล่)`);
+      this.emitVisual({ kind: 'hero_heal', actorId: hero.id, targetIds: alive.map((a) => a.id), value: shieldAmt });
+      this.gainEnergy(hero, def.skill.energyGain);
+      this.addTalentStack(hero, 1);
+      this.onAnyAllyUsedSkill(hero.id);
+      return;
+    }
+
+    // Aurelia (Standard 5★): Team ATK +25% & Break Effect +30%
+    if (def.id === 'aurelia') {
+      const alive = this.getAliveHeroes();
+      alive.forEach((ally) => {
+        ally.atkBuffPct = Math.max(ally.atkBuffPct, 0.25);
+        ally.atkBuffTurns = Math.max(ally.atkBuffTurns, 2);
+        ally.breakEffect = Math.max(ally.breakEffect, 0.3);
+      });
+      this.pushLog('skill', `🔥 ${def.name} [${def.skill.nameTh}] เพิ่ม ATK +25% & Break +30% ทั้งทีม`);
+      this.emitVisual({ kind: 'hero_heal', actorId: hero.id, targetIds: alive.map((a) => a.id), value: 25 });
+      this.gainEnergy(hero, def.skill.energyGain);
+      this.addTalentStack(hero, 1);
+      this.onAnyAllyUsedSkill(hero.id);
+      return;
+    }
+
+    // Lilith (Standard 5★): Single-Ally Heal + Cleanse 1 Debuff
+    if (def.id === 'lilith') {
+      const alive = this.getAliveHeroes();
+      const lowest = [...alive].sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0] ?? hero;
+      const healAmt = Math.round(hero.maxHp * mults.skill);
+      this.healHero(lowest, healAmt);
+      lowest.stunnedTurns = 0;
+      this.pushLog('skill', `💧 ${def.name} [${def.skill.nameTh}] ฟื้นฟู ${CHARACTER_MAP[lowest.id]?.name ?? lowest.id} +${healAmt} HP & ลบดีบัฟ`);
+      this.emitVisual({ kind: 'hero_heal', actorId: hero.id, targetIds: [lowest.id], value: healAmt });
+      this.gainEnergy(hero, def.skill.energyGain);
+      this.addTalentStack(hero, 1);
+      this.onAnyAllyUsedSkill(hero.id);
+      return;
+    }
+
+    // Vesper (4★): +15 SPD & +12% Crit Rate to 1 strongest ally
+    if (def.id === 'vesper') {
+      const allies = this.getAliveHeroes().filter((a) => a.id !== hero.id);
+      const bestDps = allies.sort((a, b) => b.atk - a.atk)[0] ?? hero;
+      bestDps.speed = Math.min(200, bestDps.speed + 15);
+      bestDps.critBuffPct = Math.max(bestDps.critBuffPct, 0.12);
+      bestDps.atkBuffTurns = Math.max(bestDps.atkBuffTurns, 2);
+      this.pushLog('skill', `⏳ ${def.name} [${def.skill.nameTh}] เพิ่ม +15 SPD & +12% Crit ให้ ${CHARACTER_MAP[bestDps.id]?.name ?? bestDps.id}`);
+      this.emitVisual({ kind: 'hero_heal', actorId: hero.id, targetIds: [bestDps.id], value: 15 });
+      this.gainEnergy(hero, def.skill.energyGain);
+      this.addTalentStack(hero, 1);
       this.onAnyAllyUsedSkill(hero.id);
       return;
     }
@@ -1091,6 +1202,45 @@ class CombatEngine {
     const def = CHARACTER_MAP[hero.id];
     const mults = this.getMultipliers(def);
     hero.energy = 0;
+    this.setActionBanner('ultimate', `${def.name} ปลดปล่อยอัลติเมท: ${def.ultimate.nameTh}`);
+
+    // Aurelia Ult: Restore Energy +15 to all allies & Team ATK/DMG buff
+    if (def.id === 'aurelia') {
+      const alive = this.getAliveHeroes();
+      alive.forEach((a) => {
+        if (a.id !== hero.id) this.gainEnergy(a, 15);
+        a.atkBuffPct = Math.max(a.atkBuffPct, 0.3);
+        a.atkBuffTurns = Math.max(a.atkBuffTurns, 2);
+      });
+      this.pushLog('ultimate', `★ ${def.name} ULTIMATE [${def.ultimate.nameTh}] ฟื้นพลังงานทีม +15 & บัฟดาเมจทั้งทีม!`);
+      this.emitVisual({ kind: 'hero_heal', actorId: hero.id, targetIds: alive.map((a) => a.id), value: 15 });
+      return;
+    }
+
+    // Gustav Ult: Heavy Team DEF Shield
+    if (def.id === 'gustav') {
+      const shieldAmt = Math.round(hero.def * mults.ultimate + 180);
+      const alive = this.getAliveHeroes();
+      alive.forEach((a) => {
+        a.shieldHp = Math.max(a.shieldHp, shieldAmt);
+      });
+      this.pushLog('ultimate', `★ ${def.name} ULTIMATE [${def.ultimate.nameTh}] กางโล่ปฐพีทั้งทีม +${shieldAmt}!`);
+      this.emitVisual({ kind: 'hero_heal', actorId: hero.id, targetIds: alive.map((a) => a.id), value: shieldAmt });
+      return;
+    }
+
+    // Lilith Ult: Full-Team Heal + Cleanse
+    if (def.id === 'lilith') {
+      const alive = this.getAliveHeroes();
+      const healAmt = Math.round(hero.maxHp * mults.ultimate);
+      alive.forEach((a) => {
+        this.healHero(a, healAmt);
+        a.stunnedTurns = 0;
+      });
+      this.pushLog('ultimate', `★ ${def.name} ULTIMATE [${def.ultimate.nameTh}] ฟื้นฟู HP ทั้งทีม +${healAmt}!`);
+      this.emitVisual({ kind: 'hero_heal', actorId: hero.id, targetIds: alive.map((a) => a.id), value: healAmt });
+      return;
+    }
 
     // Sylphia Ult: Heal all + apply Earth/Nature aura to all enemies
     if (def.id === 'sylphia') {
@@ -1322,6 +1472,7 @@ class CombatEngine {
       });
 
       soundEngine.playMagicSkill(def.element);
+      this.setActionBanner('reaction', `ปฏิกิริยาธาตุ: ${reaction.nameTh.split(' (')[0]}!`);
       this.pushLog('reaction', `✨ [ปฏิกิริยา: ${reaction.nameTh}] บน ${enemy.nameTh}${extraText}`);
       this.emitVisual({ kind: 'elemental_reaction', actorId: hero.id, targetIds: [enemy.id], label: reaction.nameTh.split(' ')[0] });
     }

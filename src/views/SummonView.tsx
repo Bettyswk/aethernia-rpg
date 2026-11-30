@@ -3,9 +3,16 @@ import { Gem, Gift, History, ShoppingBag, Sparkles, Star, Sword, X } from 'lucid
 import { FantasyIcon } from '../components/FantasyIcon';
 import { HeroPortrait } from '../components/HeroPortrait';
 import { useGame } from '../context/GameContext';
-import { CHARACTER_MAP, PLAYABLE_CHARACTERS } from '../data/characters';
+import {
+  CHARACTER_MAP,
+  LIMITED_5STAR_CHARACTERS,
+  PLAYABLE_CHARACTERS,
+  STANDARD_5STAR_CHARACTERS,
+} from '../data/characters';
 import { formatModifierLabel } from '../data/equipment';
 import { GACHA_WEAPONS_5STAR, PULL_COST_GEMS } from '../data/gacha';
+import { PATHS } from '../data/lore';
+import { SIGNATURE_WEAPONS_5STAR } from '../data/weapons';
 import { getBannerPityConfig } from '../game/gachaEngine';
 import type { BannerType, SummonPullOutcome } from '../types/gacha';
 
@@ -34,8 +41,11 @@ export function SummonView() {
   const featuredChar =
     CHARACTER_MAP[state.gacha.featuredCharacterId] ?? PLAYABLE_CHARACTERS[0];
   const featuredWpn =
-    GACHA_WEAPONS_5STAR.find((w) => w.templateId === state.gacha.featuredWeaponTemplateId) ??
-    GACHA_WEAPONS_5STAR[0];
+    SIGNATURE_WEAPONS_5STAR.find((w) => w.id === state.gacha.featuredWeaponTemplateId) ??
+    SIGNATURE_WEAPONS_5STAR[0];
+  const featuredWpnOwner = featuredWpn.signatureCharacterId
+    ? CHARACTER_MAP[featuredWpn.signatureCharacterId]
+    : null;
 
   const standardPulls = state.gacha.banners.standard.totalPulls;
   const available300Claims =
@@ -223,13 +233,13 @@ export function SummonView() {
                     />
                   </div>
 
-                  {/* Rate-up Character Selector (all 8 main heroes) */}
+                  {/* Rate-up Character Selector (8 Limited 5★ Heroes) */}
                   <div className="mt-3">
                     <p className="mb-1 text-[10px] font-semibold text-slate-400">
-                      เลือกเปลี่ยนตัวละครหน้าตู้ (Rate-up):
+                      เลือกเปลี่ยนตัวละครลิมิเต็ดหน้าตู้ (Rate-up 50/50 · หลุดเรทออก 5★ ถาวร 4 ตัว):
                     </p>
                     <div className="flex flex-wrap gap-1">
-                      {PLAYABLE_CHARACTERS.map((char) => (
+                      {LIMITED_5STAR_CHARACTERS.map((char) => (
                         <button
                           key={char.id}
                           type="button"
@@ -259,35 +269,51 @@ export function SummonView() {
                     </p>
                   </div>
                   <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <span className="rounded bg-cyan-500/20 px-1.5 py-0.5 text-[9px] font-bold text-cyan-300">
-                        ตู้อาวุธประจำวิถี · 75/25
-                      </span>
-                      <h2 className="mt-1 text-sm font-black text-amber-200">{featuredWpn.nameTh}</h2>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span className="rounded bg-cyan-500/20 px-1.5 py-0.5 text-[9px] font-bold text-cyan-300">
+                          อาวุธประจำตัว 5★ · 75/25
+                        </span>
+                        <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[9px] font-bold text-amber-200">
+                          {PATHS[featuredWpn.path].nameTh}
+                        </span>
+                      </div>
+                      <h2 className="font-display mt-1 text-sm font-black text-amber-200">
+                        {featuredWpn.name}
+                      </h2>
                       <p className="mt-0.5 font-mono text-[10px] text-emerald-300">
-                        {featuredWpn.bonuses.map(formatModifierLabel).join(' · ')}
+                        Base ATK +{featuredWpn.baseAtk} · Base HP +{featuredWpn.baseHp}
+                        {featuredWpnOwner ? ` · ประจำตัว: ${featuredWpnOwner.name}` : ''}
                       </p>
+                      <p className="mt-1 text-[9px] text-slate-300">{featuredWpn.passiveDesc}</p>
+                      {featuredWpn.signatureBonusDesc && (
+                        <p className="mt-0.5 text-[9px] font-semibold text-amber-300">
+                          ★ {featuredWpn.signatureBonusDesc}
+                        </p>
+                      )}
                     </div>
-                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-amber-400/50 bg-amber-500/20 text-amber-300">
-                      <Sword className="h-5 w-5" />
+                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-amber-400/50 bg-amber-500/20 text-amber-300">
+                      <Sword className="h-6 w-6" />
                     </div>
                   </div>
 
                   <div className="mt-3">
-                    <p className="mb-1 text-[10px] font-semibold text-slate-400">เลือกอาวุธหน้าตู้:</p>
+                    <p className="mb-1 text-[10px] font-semibold text-slate-400">
+                      เลือกกำหนดเป้าหมายอาวุธประจำตัว 5★ (8 ชิ้น):
+                    </p>
                     <div className="flex flex-wrap gap-1">
-                      {GACHA_WEAPONS_5STAR.map((w) => (
+                      {SIGNATURE_WEAPONS_5STAR.map((w) => (
                         <button
-                          key={w.templateId}
+                          key={w.id}
                           type="button"
-                          onClick={() => setFeaturedWeapon(w.templateId)}
+                          onClick={() => setFeaturedWeapon(w.id)}
                           className={`cursor-pointer rounded-lg border px-2 py-1 text-[9px] font-bold ${
-                            w.templateId === featuredWpn.templateId
+                            w.id === featuredWpn.id
                               ? 'border-amber-300 bg-amber-400 text-slate-950'
                               : 'border-slate-700 bg-slate-900 text-slate-300'
                           }`}
                         >
-                          {w.nameTh.replace(' (5★)', '')}
+                          {w.name}
                         </button>
                       ))}
                     </div>
@@ -373,14 +399,14 @@ export function SummonView() {
               </div>
             </div>
 
-            {/* Pull x1 (Arcane) / x10 (Gold) Buttons with Fantasy Ticket Icon */}
-            <div className="grid grid-cols-2 gap-2">
+            {/* Bottom-Anchored Pull x1 / x10 Buttons (min-h-48px) */}
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
               <button
                 type="button"
                 onClick={() => handlePull(1)}
-                className="rpg-btn-arcane cursor-pointer rounded-2xl py-3 text-center"
+                className="rpg-btn-arcane min-h-[50px] cursor-pointer rounded-2xl py-2.5 text-center"
               >
-                <p className="flex items-center justify-center gap-1 text-xs font-black text-white">
+                <p className="flex items-center justify-center gap-1.5 text-xs font-black text-white">
                   <FantasyIcon
                     src="/assets/ui/icon_summon_ticket.png"
                     alt="Ticket"
@@ -403,9 +429,9 @@ export function SummonView() {
               <button
                 type="button"
                 onClick={() => handlePull(10)}
-                className="rpg-btn-gold cursor-pointer rounded-2xl py-3 text-center"
+                className="rpg-btn-gold min-h-[50px] cursor-pointer rounded-2xl py-2.5 text-center"
               >
-                <p className="flex items-center justify-center gap-1 text-xs font-black">
+                <p className="flex items-center justify-center gap-1.5 text-xs font-black">
                   <FantasyIcon
                     src="/assets/ui/icon_summon_ticket.png"
                     alt="Ticket"
@@ -581,7 +607,7 @@ export function SummonView() {
             </button>
           </div>
           <div className="grid min-h-0 flex-1 grid-cols-2 gap-2 overflow-y-auto">
-            {PLAYABLE_CHARACTERS.map((char) => (
+            {STANDARD_5STAR_CHARACTERS.map((char) => (
               <button
                 key={char.id}
                 type="button"

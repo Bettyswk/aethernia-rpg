@@ -26,7 +26,8 @@ import {
   formatModifierLabel,
 } from '../data/equipment';
 import { EIDOLON_TRACK } from '../data/gacha';
-import { FACTIONS, type ElementId } from '../data/lore';
+import { FACTIONS, PATHS, type ElementId } from '../data/lore';
+import { computeWeaponBaseStats, WEAPON_MAP } from '../data/weapons';
 import { isPassiveUnlocked } from '../game/combatEngine';
 import {
   computeHeroTotalStats,
@@ -53,9 +54,23 @@ const RARITY_BORDER = {
 };
 
 export function CharactersView() {
-  const { state, upgradeHeroLevel, upgradeHeroSkill, equipItem, unequipItem, openCodex } = useGame();
+  const {
+    state,
+    upgradeHeroLevel,
+    upgradeHeroSkill,
+    equipItem,
+    unequipItem,
+    enhanceArtifact,
+    equipWeapon,
+    unequipWeapon,
+    upgradeWeaponLevel,
+    refineWeapon,
+    openCodex,
+  } = useGame();
   const [selectedId, setSelectedId] = useState<string>(PLAYABLE_CHARACTERS[0].id);
-  const [detailTab, setDetailTab] = useState<'overview' | 'skills' | 'equipment' | 'eidolon' | 'chronicle'>('overview');
+  const [detailTab, setDetailTab] = useState<
+    'overview' | 'skills' | 'weapon' | 'equipment' | 'chronicle'
+  >('overview');
   const [selectedSkillKey, setSelectedSkillKey] = useState<keyof HeroSkillLevels>('skill');
   const [activeSlot, setActiveSlot] = useState<EquipSlot | null>(null);
   const [imgError, setImgError] = useState(false);
@@ -70,7 +85,19 @@ export function CharactersView() {
   const skillLevels = state.heroSkillLevels[def.id] ?? createDefaultSkillLevels();
   const effectiveSkillLevels = getEffectiveSkillLevelsWithEidolon(skillLevels, eidolonLevel);
   const loadout = state.heroEquipment[def.id] ?? createEmptyLoadout();
-  const stats = computeHeroTotalStats(def, level, loadout, state.equipmentBag, eidolonLevel);
+  const equippedWeaponUid = state.heroEquippedWeapons[def.id] ?? null;
+  const equippedWeapon = equippedWeaponUid
+    ? state.weaponBag.find((w) => w.uid === equippedWeaponUid) ?? null
+    : null;
+  const equippedWeaponDef = equippedWeapon ? WEAPON_MAP[equippedWeapon.weaponId] ?? null : null;
+  const stats = computeHeroTotalStats(
+    def,
+    level,
+    loadout,
+    state.equipmentBag,
+    eidolonLevel,
+    equippedWeapon,
+  );
   const mults = getEffectiveSkillMultipliers(def, skillLevels, eidolonLevel);
 
   const lvGoldCost = 20 + level * 12;
@@ -199,20 +226,35 @@ export function CharactersView() {
 
       {/* Scrollable Body */}
       <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-3">
-        {/* 2D Gacha Hero Showcase Stage with Ornate Frame */}
+        {/* Centered 2D Hero Showcase Stage */}
         <div
-          className={`rpg-panel-ornate relative overflow-hidden rounded-2xl bg-gradient-to-br p-3.5 shadow-xl ${ELEMENT_AURA_BG[def.element]}`}
+          className={`rpg-panel-ornate relative overflow-hidden rounded-2xl bg-gradient-to-br p-4 shadow-xl ${ELEMENT_AURA_BG[def.element]}`}
         >
-          {/* Faction Crest Watermark */}
           <Crown className="pointer-events-none absolute -right-4 -bottom-4 h-28 w-28 text-amber-300/10" />
 
-          <div className="relative z-10 flex items-center gap-3">
-            {/* Large 2D Character Portrait (Full 3:4 object-contain + Aura Glow & 5★/4★ Card Frame) */}
+          <button
+            type="button"
+            onClick={() => openCodex(detailTab === 'equipment' ? 'stats' : 'paths')}
+            className="absolute top-3 right-3 z-20 cursor-pointer rounded-lg border border-amber-400/35 bg-slate-950/75 px-2.5 py-1 font-mono text-[10px] font-black text-amber-300 hover:border-amber-300"
+            title="คู่มือตัวละครและอุปกรณ์"
+          >
+            ?
+          </button>
+
+          <div className="relative z-10 flex flex-col items-center text-center">
+            {/* Prominent Centered 2D Character Portrait */}
             <div
-              className={`shimmer-5star relative flex h-32 w-24 shrink-0 flex-col items-center justify-between overflow-hidden rounded-2xl shadow-[0_0_22px_rgba(251,191,36,0.4)] ${
-                def.rarity === 5 ? 'rpg-card-frame-5star' : 'rpg-card-frame-4star'
+              className={`relative flex h-40 w-30 shrink-0 flex-col items-center justify-between overflow-hidden rounded-2xl ${
+                def.rarity === 5
+                  ? 'rpg-card-frame-5star shimmer-5star shadow-[0_0_26px_rgba(251,191,36,0.45)]'
+                  : 'rpg-card-frame-4star border border-violet-400/70 shadow-[0_0_20px_rgba(167,139,250,0.4)]'
               }`}
-              style={{ background: `radial-gradient(circle at 50% 40%, ${def.cssColor}99 0%, #090d16f2 82%)` }}
+              style={{
+                background:
+                  def.rarity === 5
+                    ? `radial-gradient(circle at 50% 40%, ${def.cssColor}99 0%, #090d16f2 82%)`
+                    : `linear-gradient(155deg, rgba(139,92,246,0.55) 0%, ${def.cssColor}88 45%, #090d16f2 90%)`,
+              }}
             >
               <div
                 className="pointer-events-none absolute inset-0 opacity-45 blur-md"
@@ -226,86 +268,87 @@ export function CharactersView() {
                   className="relative z-10 h-full w-full object-contain drop-shadow-[0_10px_14px_rgba(0,0,0,0.85)]"
                 />
               ) : (
-                <div className="relative z-10 flex h-full w-full flex-col items-center justify-between p-1.5">
+                <div className="relative z-10 flex h-full w-full flex-col items-center justify-between p-2">
                   <div className="flex w-full justify-center gap-0.5">
                     {Array.from({ length: def.rarity }, (_, i) => (
-                      <Star key={i} className="h-2.5 w-2.5 fill-amber-300 text-amber-300" />
+                      <Star key={i} className="h-3 w-3 fill-amber-300 text-amber-300" />
                     ))}
                   </div>
-                  <div className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-white/70 bg-slate-950/60">
-                    <Sparkles className="h-5 w-5 text-amber-200" />
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full border-2 border-white/70 bg-slate-950/60">
+                    <Sparkles className="h-6 w-6 text-amber-200" />
                   </div>
-                  <span className="rounded bg-black/60 px-1.5 py-0.2 text-[8px] font-bold text-amber-200">
+                  <span className="rounded bg-black/60 px-2 py-0.5 text-[9px] font-bold text-amber-200">
                     {def.elementLabelTh}
                   </span>
                 </div>
               )}
             </div>
 
-            {/* Hero Title, Faction, Path & Quick Level Buttons */}
-            <div className="min-w-0 flex-1">
-              <div className="flex items-start justify-between gap-1">
-                <div>
-                  <div className="flex flex-wrap items-center gap-1">
-                    <h2 className="font-display text-base font-black text-white">{def.name}</h2>
-                    <span className="rounded bg-amber-400/20 px-1.5 py-0.5 font-mono text-[9px] font-black text-amber-300">
-                      {def.rarity}★
-                    </span>
-                    <span className="tabular-nums rounded bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[9px] font-bold text-emerald-300">
-                      Lv.{level}
-                    </span>
-                    <span className="rounded bg-fuchsia-500/25 px-1.5 py-0.5 font-mono text-[9px] font-bold text-fuchsia-200">
-                      E{eidolonLevel}
-                    </span>
-                  </div>
-                  <p className="text-[11px] font-medium text-amber-100/90">{def.titleTh}</p>
-                  <p className="mt-0.5 text-[10px] text-slate-300">
-                    <span className={FACTIONS[def.faction].color}>{def.factionLabelTh}</span> · {def.pathLabelTh}
-                  </p>
-                </div>
+            {/* Name, Badges & Pills */}
+            <div className="mt-2.5 flex flex-wrap items-center justify-center gap-1.5">
+              <h2 className="font-display text-lg font-black text-white">{def.name}</h2>
+              <span
+                className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] font-black ${
+                  def.rarity === 5
+                    ? 'bg-amber-400/20 text-amber-300'
+                    : 'bg-violet-500/25 text-violet-200'
+                }`}
+              >
+                {def.rarity}★{def.rarity === 5 && !def.isLimited ? ' ถาวร' : ''}
+              </span>
+              <span className="tabular-nums rounded-md bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
+                Lv.{level}
+              </span>
+              <span className="rounded-md bg-fuchsia-500/25 px-1.5 py-0.5 font-mono text-[10px] font-bold text-fuchsia-200">
+                E{eidolonLevel}
+              </span>
+            </div>
 
-                <button
-                  type="button"
-                  onClick={() => openCodex(detailTab === 'equipment' ? 'stats' : 'paths')}
-                  className="cursor-pointer rounded-lg border border-amber-400/35 bg-slate-950/70 px-2 py-1 font-mono text-[10px] font-black text-amber-300 hover:border-amber-300"
-                  title="คู่มือตัวละครและอุปกรณ์"
-                >
-                  ?
-                </button>
-              </div>
+            <p className="mt-0.5 text-xs font-medium text-amber-100/90">{def.titleTh}</p>
+            <div className="mt-1.5 flex flex-wrap items-center justify-center gap-1.5 text-[10px]">
+              <span className="rounded-full border border-slate-700 bg-slate-950/80 px-2.5 py-0.5 font-bold text-amber-200">
+                {def.elementLabelTh}
+              </span>
+              <span className="rounded-full border border-slate-700 bg-slate-950/80 px-2.5 py-0.5 font-bold text-sky-200">
+                {def.pathLabelTh}
+              </span>
+              <span className={`rounded-full border border-slate-700 bg-slate-950/80 px-2.5 py-0.5 font-bold ${FACTIONS[def.faction].color}`}>
+                {def.factionLabelTh}
+              </span>
+            </div>
 
-              <div className="mt-2 flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => upgradeHeroLevel(def.id, 1, false)}
-                  className={`cursor-pointer rounded-xl px-2.5 py-1 text-[10px] font-black transition-all ${
-                    canAffordLv
-                      ? 'rpg-btn-arcane border border-amber-300/60 text-amber-100'
-                      : 'border border-slate-700 bg-slate-900/80 text-slate-400'
-                  }`}
-                >
-                  +1 Lv ({lvGoldCost}G · {lvShardCost}S)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => upgradeHeroLevel(def.id, 10, true)}
-                  className="rpg-btn-arcane cursor-pointer rounded-xl px-2.5 py-1 text-[10px] font-bold text-cyan-200"
-                >
-                  +10 Lv
-                </button>
-              </div>
+            {/* Touch-Friendly Level-Up Row (min-h-42px) */}
+            <div className="mt-3 flex w-full max-w-[320px] items-center gap-2">
+              <button
+                type="button"
+                onClick={() => upgradeHeroLevel(def.id, 1, false)}
+                className={`min-h-[42px] flex-1 cursor-pointer rounded-xl px-3 text-xs font-black transition-all ${
+                  canAffordLv
+                    ? 'rpg-btn-gold'
+                    : 'border border-slate-700 bg-slate-900/80 text-slate-400'
+                }`}
+              >
+                อัปเลเวล +1 ({lvGoldCost}G · {lvShardCost}S)
+              </button>
+              <button
+                type="button"
+                onClick={() => upgradeHeroLevel(def.id, 10, true)}
+                className="rpg-btn-arcane min-h-[42px] cursor-pointer rounded-xl px-3.5 text-xs font-bold text-cyan-200"
+              >
+                +10 Lv
+              </button>
             </div>
           </div>
         </div>
 
-        {/* 5 Clean Sub-Tabs (Overview, Skills, Equipment, Eidolon, Chronicles) */}
-        <div className="grid grid-cols-5 gap-1">
+        {/* 5 Clean Sub-Tabs (Stats, Skills, Weapon, Artifacts, Chronicles & Eidolon) */}
+        <div className="grid grid-cols-5 gap-1.5">
           {(
             [
-              ['overview', 'ข้อมูล', Info],
+              ['overview', 'ค่าสถานะ', Info],
               ['skills', 'สกิล', BookOpen],
-              ['equipment', 'อุปกรณ์', Shield],
-              ['eidolon', `E${eidolonLevel}`, Sparkles],
+              ['weapon', 'อาวุธ', Sword],
+              ['equipment', 'อาร์ติแฟกต์', Shield],
               ['chronicle', 'ประวัติ', ScrollText],
             ] as const
           ).map(([key, label, Icon]) => {
@@ -500,28 +543,233 @@ export function CharactersView() {
           </div>
         )}
 
-        {/* TAB 3: 6-Slot Magic Circle Equipment Ring */}
-        {detailTab === 'equipment' && (
+        {/* TAB 3A: Signature Weapon & Path-Filtered Armory */}
+        {detailTab === 'weapon' && (
           <div className="space-y-2.5">
-            <div className="arcane-glass relative overflow-hidden rounded-2xl p-3">
-              {/* Background Magic Circle SVG */}
-              <svg
-                viewBox="0 0 220 220"
-                className="animate-spin-slow pointer-events-none absolute top-1/2 left-1/2 h-52 w-52 -translate-x-1/2 -translate-y-1/2 opacity-25"
-              >
-                <circle cx="110" cy="110" r="95" fill="none" stroke="#fbbf24" strokeWidth="1.2" strokeDasharray="5 5" />
-                <circle cx="110" cy="110" r="68" fill="none" stroke="#fbbf24" strokeWidth="1" />
-                <polygon points="110,16 192,158 28,158" fill="none" stroke="#fbbf24" strokeWidth="1" />
-              </svg>
+            {/* Equipped Weapon Large Showcase Card */}
+            {equippedWeapon && equippedWeaponDef ? (
+              (() => {
+                const wStats = computeWeaponBaseStats(
+                  equippedWeaponDef,
+                  equippedWeapon.level,
+                  equippedWeapon.refinement,
+                );
+                const isSignatureMatch = equippedWeaponDef.signatureCharacterId === def.id;
+                return (
+                  <div
+                    className={`arcane-glass rounded-2xl p-3.5 ${
+                      equippedWeaponDef.rarity === 5
+                        ? 'rpg-card-frame-5star border-amber-300/70'
+                        : equippedWeaponDef.rarity === 4
+                          ? 'rpg-card-frame-4star border-violet-400/70'
+                          : 'border-sky-400/45'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-black ${
+                              equippedWeaponDef.rarity === 5
+                                ? 'bg-amber-400/25 text-amber-300'
+                                : equippedWeaponDef.rarity === 4
+                                  ? 'bg-violet-500/25 text-violet-200'
+                                  : 'bg-sky-500/20 text-sky-200'
+                            }`}
+                          >
+                            {equippedWeaponDef.rarity}★
+                          </span>
+                          <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[9px] font-bold text-slate-200">
+                            {PATHS[equippedWeaponDef.path].nameTh}
+                          </span>
+                          <span className="font-mono text-[10px] font-bold text-emerald-300">
+                            Lv.{equippedWeapon.level}/80
+                          </span>
+                          <span className="rounded bg-fuchsia-500/25 px-1.5 py-0.5 font-mono text-[9px] font-black text-fuchsia-200">
+                            R{equippedWeapon.refinement}/5
+                          </span>
+                        </div>
 
-              {/* Center Hero Emblem */}
-              <div className="pointer-events-none absolute top-1/2 left-1/2 z-0 flex h-14 w-14 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-amber-300/70 bg-slate-950/90 shadow-[0_0_20px_rgba(251,191,36,0.35)]">
-                <span className="h-8 w-8 rounded-lg" style={{ backgroundColor: def.cssColor }} />
+                        <h3 className="font-display mt-1 text-sm font-black text-amber-100">
+                          {equippedWeaponDef.name}
+                        </h3>
+
+                        {isSignatureMatch && (
+                          <div className="mt-1 inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-400/25 px-2 py-0.5 text-[9px] font-black text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.4)]">
+                            ★ ปลดล็อกพลังประจำตัว ({def.name})
+                          </div>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => unequipWeapon(def.id)}
+                        className="cursor-pointer rounded-lg bg-rose-500/20 px-2 py-1 text-[10px] font-bold text-rose-300 hover:bg-rose-500/30"
+                      >
+                        ถอดออก
+                      </button>
+                    </div>
+
+                    {/* Base ATK & Base HP Stats */}
+                    <div className="mt-2.5 grid grid-cols-2 gap-1.5 rounded-xl bg-slate-950/75 p-2 text-[10px]">
+                      <div className="flex items-center justify-between px-1">
+                        <span className="text-slate-400">Base ATK</span>
+                        <span className="font-mono font-black text-amber-300">+{wStats.atk}</span>
+                      </div>
+                      <div className="flex items-center justify-between px-1">
+                        <span className="text-slate-400">Base HP</span>
+                        <span className="font-mono font-black text-emerald-300">+{wStats.hp}</span>
+                      </div>
+                    </div>
+
+                    {/* Passive & Signature Bonus Description */}
+                    <div className="mt-2 space-y-1 rounded-xl border border-slate-800 bg-slate-950/65 p-2 text-[10px]">
+                      <p className="font-bold text-amber-200">
+                        พาสซีฟ [{equippedWeaponDef.passiveName}]:{' '}
+                        <span className="font-normal text-slate-200">{equippedWeaponDef.passiveDesc}</span>
+                      </p>
+                      {equippedWeaponDef.signatureBonusDesc && (
+                        <p
+                          className={`text-[9px] ${
+                            isSignatureMatch ? 'font-bold text-amber-300' : 'text-slate-500'
+                          }`}
+                        >
+                          ★ โบนัสประจำตัว: {equippedWeaponDef.signatureBonusDesc}
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Upgrade Level & Refine Buttons */}
+                    <div className="mt-2.5 grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={equippedWeapon.level >= 80}
+                        onClick={() => upgradeWeaponLevel(equippedWeapon.uid, 5)}
+                        className="rpg-btn-arcane cursor-pointer rounded-xl py-1.5 text-[10px] font-black"
+                      >
+                        {equippedWeapon.level >= 80 ? 'MAX Lv.80' : 'อัปเลเวล +5 (Lv.1-80)'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={equippedWeapon.refinement >= 5}
+                        onClick={() => refineWeapon(equippedWeapon.uid)}
+                        className="rpg-btn-gold cursor-pointer rounded-xl py-1.5 text-[10px] font-black"
+                      >
+                        {equippedWeapon.refinement >= 5 ? 'MAX R5' : `ขัดเกลา R${equippedWeapon.refinement}→R${equippedWeapon.refinement + 1}`}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()
+            ) : (
+              <div className="arcane-glass rounded-2xl border-dashed border-amber-400/35 p-4 text-center">
+                <Sword className="mx-auto h-7 w-7 text-amber-300/60" />
+                <p className="mt-1 text-xs font-bold text-amber-100">ยังไม่ได้สวมใส่อาวุธ</p>
+                <p className="mt-0.5 text-[10px] text-slate-400">
+                  เลือกอาวุธวิถี [{PATHS[def.path].nameTh}] จากคลังด้านล่าง หรือสุ่มได้จากตู้อาวุธประจำตัว
+                </p>
+              </div>
+            )}
+
+            {/* Path-Filtered Weapon Armory */}
+            <div className="arcane-glass rounded-2xl p-3">
+              <div className="mb-2 flex items-center justify-between">
+                <h4 className="text-[11px] font-black text-amber-200">
+                  คลังอาวุธเฉพาะวิถี [{PATHS[def.path].nameTh}]
+                </h4>
+                <span className="font-mono text-[9px] text-slate-400">
+                  ทั้งหมด {state.weaponBag.filter((w) => WEAPON_MAP[w.weaponId]?.path === def.path).length} ชิ้น
+                </span>
               </div>
 
-              {/* 6 Equipment Slots Surrounding the Ring (3 Left, 3 Right) */}
-              <div className="relative z-10 grid grid-cols-2 gap-x-14 gap-y-2">
-                {EQUIP_SLOTS.map((slot) => {
+              {state.weaponBag.filter((w) => WEAPON_MAP[w.weaponId]?.path === def.path).length === 0 ? (
+                <p className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 text-center text-[10px] text-slate-400">
+                  ยังไม่มีอาวุธวิถี [{PATHS[def.path].nameTh}] ในคลัง — ลองสุ่มที่แท็บ [อัญเชิญ] → [อาวุธวิถี]
+                </p>
+              ) : (
+                <div className="space-y-1.5">
+                  {state.weaponBag
+                    .filter((w) => WEAPON_MAP[w.weaponId]?.path === def.path)
+                    .map((w) => {
+                      const wDef = WEAPON_MAP[w.weaponId];
+                      if (!wDef) return null;
+                      const wStats = computeWeaponBaseStats(wDef, w.level, w.refinement);
+                      const isEquippedHere = equippedWeaponUid === w.uid;
+                      const isSig = wDef.signatureCharacterId === def.id;
+                      return (
+                        <div
+                          key={w.uid}
+                          className={`flex items-center justify-between gap-2 rounded-xl border p-2 ${
+                            isEquippedHere
+                              ? 'border-amber-400/70 bg-amber-950/35'
+                              : 'border-slate-800 bg-slate-950/80'
+                          }`}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1">
+                              <span
+                                className={`rounded px-1 py-0.2 font-mono text-[8px] font-black ${
+                                  wDef.rarity === 5
+                                    ? 'bg-amber-400/25 text-amber-300'
+                                    : wDef.rarity === 4
+                                      ? 'bg-violet-500/25 text-violet-200'
+                                      : 'bg-sky-500/20 text-sky-200'
+                                }`}
+                              >
+                                {wDef.rarity}★
+                              </span>
+                              <span className="truncate text-[11px] font-bold text-white">
+                                {wDef.name}
+                              </span>
+                              <span className="font-mono text-[9px] text-emerald-300">
+                                Lv.{w.level} · R{w.refinement}
+                              </span>
+                              {isSig && (
+                                <span className="rounded bg-amber-400 px-1 text-[8px] font-black text-slate-950">
+                                  ★ ประจำตัว
+                                </span>
+                              )}
+                            </div>
+                            <p className="mt-0.5 font-mono text-[9px] text-slate-400">
+                              ATK +{wStats.atk} · HP +{wStats.hp}
+                            </p>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              isEquippedHere ? unequipWeapon(def.id) : equipWeapon(def.id, w.uid)
+                            }
+                            className={`shrink-0 cursor-pointer rounded-lg px-2.5 py-1 text-[10px] font-black ${
+                              isEquippedHere
+                                ? 'bg-rose-500/20 text-rose-300'
+                                : 'rpg-btn-arcane'
+                            }`}
+                          >
+                            {isEquippedHere ? 'ถอดออก' : 'สวมใส่'}
+                          </button>
+                        </div>
+                      );
+                    })}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3B: 6-Slot Artifacts (4 Armor 2/4-pc + 2 Planar Ornaments 2-pc, +0..+15) */}
+        {detailTab === 'equipment' && (
+          <div className="space-y-3">
+            {/* Section 1: 4 Armor Slots (2x2 clean grid) */}
+            <div className="arcane-glass rounded-2xl p-3">
+              <div className="mb-2 flex items-center justify-between">
+                <p className="text-[11px] font-black text-amber-300">
+                  ชุดเกราะหลัก (4 ช่อง)
+                </p>
+                <span className="text-[10px] text-slate-400">เซ็ต 2 / 4 ชิ้น</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                {EQUIP_SLOTS.filter((s) => s.group === 'armor').map((slot) => {
                   const equippedUid = loadout[slot.id];
                   const item = equippedUid ? bagMap.get(equippedUid) : null;
                   const isSelected = activeSlot === slot.id;
@@ -530,15 +778,15 @@ export function CharactersView() {
                     <div
                       key={slot.id}
                       onClick={() => setActiveSlot(isSelected ? null : slot.id)}
-                      className={`cursor-pointer rounded-xl border p-2 transition-all ${
+                      className={`min-h-[68px] cursor-pointer rounded-xl border p-2.5 transition-all ${
                         isSelected
                           ? 'border-cyan-300 bg-cyan-950/60 shadow-[0_0_12px_rgba(34,211,238,0.4)]'
                           : item
                             ? RARITY_BORDER[item.rarity]
-                            : 'border-dashed border-slate-700 bg-slate-950/80 text-slate-500'
+                            : 'border-dashed border-slate-700 bg-slate-950/75 text-slate-500 hover:border-slate-500'
                       }`}
                     >
-                      <div className="flex items-center justify-between text-[9px]">
+                      <div className="flex items-center justify-between text-[10px]">
                         <span className="font-bold opacity-85">{slot.labelTh}</span>
                         {item && (
                           <button
@@ -547,25 +795,96 @@ export function CharactersView() {
                               e.stopPropagation();
                               unequipItem(def.id, slot.id);
                             }}
-                            className="cursor-pointer rounded bg-black/40 p-0.5 text-slate-300 hover:text-rose-300"
+                            aria-label="ถอดอุปกรณ์"
+                            className="cursor-pointer rounded bg-black/45 p-0.5 text-slate-300 hover:text-rose-300"
                           >
-                            <X className="h-2.5 w-2.5" />
+                            <X className="h-3 w-3" />
                           </button>
                         )}
                       </div>
 
                       {item ? (
-                        <div className="mt-0.5">
-                          <p className="truncate text-[10px] font-black text-white">
+                        <div className="mt-1">
+                          <p className="truncate text-[11px] font-black text-white">
                             {item.nameTh}
-                            {item.refinement ? ` R${item.refinement}` : ''}
+                            <span className="ml-1 font-mono text-[10px] text-amber-300">
+                              +{item.enhanceLevel ?? 0}
+                            </span>
                           </p>
-                          <p className="truncate font-mono text-[8px] opacity-90">
+                          <p className="mt-0.5 truncate font-mono text-[9px] opacity-90">
                             {item.bonuses.map(formatModifierLabel).join(' · ')}
                           </p>
                         </div>
                       ) : (
-                        <p className="mt-1 text-center text-[9px]">+ สวมใส่</p>
+                        <p className="mt-2 text-center text-[10px] font-semibold text-slate-500">
+                          + แตะเพื่อสวมใส่
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Section 2: 2 Planar Ornament Slots (2x1 clean grid) */}
+            <div className="arcane-glass rounded-2xl border-cyan-500/25 p-3">
+              <div className="mb-2 flex items-center justify-between">
+                <p className="text-[11px] font-black text-cyan-300">
+                  เครื่องประดับดารา (2 ช่อง)
+                </p>
+                <span className="text-[10px] text-slate-400">เซ็ต 2 ชิ้น</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                {EQUIP_SLOTS.filter((s) => s.group === 'ornament').map((slot) => {
+                  const equippedUid = loadout[slot.id];
+                  const item = equippedUid ? bagMap.get(equippedUid) : null;
+                  const isSelected = activeSlot === slot.id;
+
+                  return (
+                    <div
+                      key={slot.id}
+                      onClick={() => setActiveSlot(isSelected ? null : slot.id)}
+                      className={`min-h-[68px] cursor-pointer rounded-xl border p-2.5 transition-all ${
+                        isSelected
+                          ? 'border-cyan-300 bg-cyan-950/60 shadow-[0_0_12px_rgba(34,211,238,0.4)]'
+                          : item
+                            ? RARITY_BORDER[item.rarity]
+                            : 'border-dashed border-cyan-900/70 bg-slate-950/75 text-slate-500 hover:border-cyan-500/60'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between text-[10px]">
+                        <span className="font-bold opacity-85">{slot.labelTh}</span>
+                        {item && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              unequipItem(def.id, slot.id);
+                            }}
+                            aria-label="ถอดอุปกรณ์"
+                            className="cursor-pointer rounded bg-black/45 p-0.5 text-slate-300 hover:text-rose-300"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        )}
+                      </div>
+
+                      {item ? (
+                        <div className="mt-1">
+                          <p className="truncate text-[11px] font-black text-white">
+                            {item.nameTh}
+                            <span className="ml-1 font-mono text-[10px] text-amber-300">
+                              +{item.enhanceLevel ?? 0}
+                            </span>
+                          </p>
+                          <p className="mt-0.5 truncate font-mono text-[9px] opacity-90">
+                            {item.bonuses.map(formatModifierLabel).join(' · ')}
+                          </p>
+                        </div>
+                      ) : (
+                        <p className="mt-2 text-center text-[10px] font-semibold text-slate-500">
+                          + แตะเพื่อสวมใส่
+                        </p>
                       )}
                     </div>
                   );
@@ -633,21 +952,31 @@ export function CharactersView() {
                               <p className="text-[9px] text-amber-400">สวมใส่อยู่ที่: {CHARACTER_MAP[wornBy]?.name}</p>
                             )}
                           </div>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              wornByThis
-                                ? unequipItem(def.id, activeSlot)
-                                : equipItem(def.id, activeSlot, eq.uid)
-                            }
-                            className={`shrink-0 cursor-pointer rounded-lg px-2.5 py-1 font-bold ${
-                              wornByThis
-                                ? 'bg-rose-500/20 text-rose-300'
-                                : 'rpg-btn-arcane border border-cyan-300/50 text-cyan-100'
-                            }`}
-                          >
-                            {wornByThis ? 'ถอดออก' : 'สวมใส่'}
-                          </button>
+                          <div className="flex shrink-0 items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={(eq.enhanceLevel ?? 0) >= 15}
+                              onClick={() => enhanceArtifact(eq.uid)}
+                              className="cursor-pointer rounded-lg bg-amber-400/20 px-2 py-1 font-mono text-[9px] font-black text-amber-300 hover:bg-amber-400/30 disabled:opacity-40"
+                            >
+                              {(eq.enhanceLevel ?? 0) >= 15 ? '+15' : `ตีบวก +${(eq.enhanceLevel ?? 0) + 1}`}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                wornByThis
+                                  ? unequipItem(def.id, activeSlot)
+                                  : equipItem(def.id, activeSlot, eq.uid)
+                              }
+                              className={`shrink-0 cursor-pointer rounded-lg px-2.5 py-1 font-bold ${
+                                wornByThis
+                                  ? 'bg-rose-500/20 text-rose-300'
+                                  : 'rpg-btn-arcane border border-cyan-300/50 text-cyan-100'
+                              }`}
+                            >
+                              {wornByThis ? 'ถอดออก' : 'สวมใส่'}
+                            </button>
+                          </div>
                         </div>
                       );
                     })}
@@ -658,46 +987,45 @@ export function CharactersView() {
           </div>
         )}
 
-        {/* TAB 4: Eidolon E1-E6 */}
-        {detailTab === 'eidolon' && (
-          <div className="arcane-glass space-y-1.5 rounded-2xl p-3">
-            <div className="flex items-center justify-between">
-              <h3 className="font-display text-xs font-black text-fuchsia-300">
-                รอยประทับ EIDOLON (E{eidolonLevel} / E6)
-              </h3>
-              <span className="text-[10px] text-slate-400">สุ่มซ้ำใน [อัญเชิญ] เพื่อปลดล็อก</span>
-            </div>
-            {EIDOLON_TRACK.map((e) => {
-              const unlocked = eidolonLevel >= e.rank;
-              return (
-                <div
-                  key={e.rank}
-                  className={`flex items-start justify-between gap-2 rounded-xl border p-2.5 text-[10px] ${
-                    unlocked
-                      ? 'shimmer-5star border-amber-300/60 bg-fuchsia-950/45 text-amber-100'
-                      : 'border-slate-800 bg-slate-950/60 text-slate-500'
-                  }`}
-                >
-                  <div>
-                    <p className="font-bold text-white">{e.nameTh}</p>
-                    <p className="mt-0.5 leading-snug opacity-90">{e.description}</p>
-                  </div>
-                  <span
-                    className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[9px] font-black ${
-                      unlocked ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-500'
+        {/* TAB 5: Combined Eidolon E1-E6 & Character Chronicles (Grimoire Parchment) */}
+        {detailTab === 'chronicle' && (
+          <div className="space-y-3">
+            {/* Eidolon E1-E6 Track */}
+            <div className="arcane-glass space-y-1.5 rounded-2xl p-3.5">
+              <div className="flex items-center justify-between">
+                <h3 className="font-display text-xs font-black text-fuchsia-300">
+                  รอยประทับ EIDOLON (E{eidolonLevel} / E6)
+                </h3>
+                <span className="text-[10px] text-slate-400">สุ่มซ้ำใน [อัญเชิญ] เพื่อปลดล็อก</span>
+              </div>
+              {EIDOLON_TRACK.map((e) => {
+                const unlocked = eidolonLevel >= e.rank;
+                return (
+                  <div
+                    key={e.rank}
+                    className={`flex items-start justify-between gap-2 rounded-xl border p-2.5 text-[10px] ${
+                      unlocked
+                        ? 'shimmer-5star border-amber-300/60 bg-fuchsia-950/45 text-amber-100'
+                        : 'border-slate-800 bg-slate-950/60 text-slate-500'
                     }`}
                   >
-                    {unlocked ? 'ACTIVE' : 'LOCKED'}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        )}
+                    <div>
+                      <p className="font-bold text-white">{e.nameTh}</p>
+                      <p className="mt-0.5 leading-relaxed opacity-90">{e.description}</p>
+                    </div>
+                    <span
+                      className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[9px] font-black ${
+                        unlocked ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-500'
+                      }`}
+                    >
+                      {unlocked ? 'ACTIVE' : 'LOCKED'}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
 
-        {/* TAB 5: Character Chronicles (Grimoire Parchment Lore, Profile, Voice Lines & 4 Level-Gated Stories) */}
-        {detailTab === 'chronicle' && (
-          <div className="rpg-bg-grimoire rpg-panel-ornate space-y-3 rounded-2xl p-3.5 text-amber-50">
+            <div className="rpg-bg-grimoire rpg-panel-ornate space-y-3 rounded-2xl p-3.5 text-amber-50">
             {/* Header */}
             <div className="border-b border-amber-400/30 pb-2">
               <div className="flex items-center justify-between gap-2">
@@ -836,6 +1164,7 @@ export function CharactersView() {
                 );
               })}
             </div>
+          </div>
           </div>
         )}
       </div>

@@ -69,68 +69,70 @@ export function AdventureView() {
 
   return (
     <div className="rpg-bg-stone flex h-full flex-col text-slate-100">
-      {/* Sub-tab switcher (4 modes: Story, Dungeons, Astral Tower, Weekly Raid) */}
-      <div className="grid shrink-0 grid-cols-4 gap-1 border-b border-amber-400/20 bg-[#090d16]/95 p-1.5">
-        <button
-          type="button"
-          onClick={() => {
-            soundEngine.playClick();
-            setSubTab('campaign');
-          }}
-          className={`flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[10px] font-bold transition-all ${
-            subTab === 'campaign'
-              ? 'border border-amber-400/50 bg-amber-500/20 text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.2)]'
-              : 'border border-slate-800 bg-slate-900/80 text-slate-400 hover:text-slate-200'
-          }`}
-        >
-          <Compass className="h-3.5 w-3.5" />
-          เนื้อเรื่อง
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            soundEngine.playClick();
-            setSubTab('dungeons');
-          }}
-          className={`flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[10px] font-bold transition-all ${
-            subTab === 'dungeons'
-              ? 'border border-cyan-400/50 bg-cyan-500/20 text-cyan-200 shadow-[0_0_12px_rgba(34,211,238,0.2)]'
-              : 'border border-slate-800 bg-slate-900/80 text-slate-400 hover:text-slate-200'
-          }`}
-        >
-          <Pickaxe className="h-3.5 w-3.5" />
-          ดันเจี้ยน
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            soundEngine.playClick();
-            setSubTab('tower');
-          }}
-          className={`flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[10px] font-bold transition-all ${
-            subTab === 'tower'
-              ? 'border border-violet-400/60 bg-violet-500/20 text-violet-200 shadow-[0_0_12px_rgba(167,139,250,0.25)]'
-              : 'border border-slate-800 bg-slate-900/80 text-slate-400 hover:text-slate-200'
-          }`}
-        >
-          <Landmark className="h-3.5 w-3.5" />
-          หอคอยดารา
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            soundEngine.playClick();
-            setSubTab('raid');
-          }}
-          className={`flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[10px] font-bold transition-all ${
-            subTab === 'raid'
-              ? 'border border-rose-400/60 bg-rose-500/20 text-rose-200 shadow-[0_0_12px_rgba(244,63,94,0.25)]'
-              : 'border border-slate-800 bg-slate-900/80 text-slate-400 hover:text-slate-200'
-          }`}
-        >
-          <Flame className="h-3.5 w-3.5" />
-          บอสเรด
-        </button>
+      {/* Segmented Control (4 modes: Story, Dungeons, Astral Tower, Weekly Raid) */}
+      <div className="shrink-0 border-b border-amber-400/20 bg-[#090d16]/96 p-2.5">
+        <div className="grid grid-cols-4 gap-1 rounded-2xl border border-slate-800 bg-slate-950/90 p-1">
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              setSubTab('campaign');
+            }}
+            className={`flex min-h-[42px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[10px] font-bold transition-all ${
+              subTab === 'campaign'
+                ? 'bg-amber-500/25 text-amber-200 ring-1 ring-amber-400/60 shadow'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Compass className="h-3.5 w-3.5" />
+            เนื้อเรื่อง
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              setSubTab('dungeons');
+            }}
+            className={`flex min-h-[42px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[10px] font-bold transition-all ${
+              subTab === 'dungeons'
+                ? 'bg-cyan-500/25 text-cyan-200 ring-1 ring-cyan-400/60 shadow'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Pickaxe className="h-3.5 w-3.5" />
+            ดันเจี้ยน
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              setSubTab('tower');
+            }}
+            className={`flex min-h-[42px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[10px] font-bold transition-all ${
+              subTab === 'tower'
+                ? 'bg-violet-500/25 text-violet-200 ring-1 ring-violet-400/60 shadow'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Landmark className="h-3.5 w-3.5" />
+            หอคอยดารา
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              setSubTab('raid');
+            }}
+            className={`flex min-h-[42px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[10px] font-bold transition-all ${
+              subTab === 'raid'
+                ? 'bg-rose-500/25 text-rose-200 ring-1 ring-rose-400/60 shadow'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Flame className="h-3.5 w-3.5" />
+            บอสเรด
+          </button>
+        </div>
       </div>
 
       {/* Sub-tab Content */}

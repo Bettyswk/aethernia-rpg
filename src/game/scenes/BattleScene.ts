@@ -3,6 +3,7 @@ import { CHARACTER_MAP, PLAYABLE_CHARACTERS } from '../../data/characters';
 import { CHAPTER_BOSSES, type BossMechanicId } from '../../data/enemies';
 import type { ElementId } from '../../data/lore';
 import type { CombatVisualEvent, EnemyRuntimeState, HeroRuntimeState } from '../../types/character';
+import { performanceSettings } from '../../utils/performanceSettings';
 import { combatEngine } from '../combatEngine';
 
 interface HeroSpriteNode {
@@ -57,6 +58,7 @@ export class BattleScene extends Phaser.Scene {
   private enemyNodes = new Map<string, EnemySpriteNode>();
   private unsubVisuals: (() => void) | null = null;
   private animPhase = 0;
+  private frameAccumMs = 0;
 
   constructor() {
     super('BattleScene');
@@ -68,20 +70,24 @@ export class BattleScene extends Phaser.Scene {
       // Handled via hasLoadedTexture() fallback
     });
 
-    // Load 4 Chapter Battle Backgrounds
+    // Load 4 Chapter Battle Backgrounds (relative ./assets/ for Capacitor base: './')
     ([1, 2, 3, 4] as const).forEach((ch) => {
-      this.load.image(`bg_chapter${ch}`, `/assets/backgrounds/bg_chapter${ch}.png`);
+      this.load.image(`bg_chapter${ch}`, `./assets/backgrounds/bg_chapter${ch}.png`);
     });
 
-    // Load 8 Main Hero Pixel Sprites
+    // Load uploaded Hero Pixel Sprites (non-uploaded heroes cleanly use crisp procedural pixel-art fallback)
     PLAYABLE_CHARACTERS.forEach((hero) => {
-      this.load.image(`hero_${hero.id}`, hero.pixelSprite);
+      if (hero.isLimited && hero.pixelSprite) {
+        const relPath = hero.pixelSprite.startsWith('/') ? `.${hero.pixelSprite}` : hero.pixelSprite;
+        this.load.image(`hero_${hero.id}`, relPath);
+      }
     });
 
     // Load 4 Chapter Boss Pixel Sprites
     Object.values(CHAPTER_BOSSES).forEach((boss) => {
       if (boss.pixelSprite) {
-        this.load.image(`enemy_${boss.id}`, boss.pixelSprite);
+        const relPath = boss.pixelSprite.startsWith('/') ? `.${boss.pixelSprite}` : boss.pixelSprite;
+        this.load.image(`enemy_${boss.id}`, relPath);
       }
     });
   }
@@ -93,6 +99,13 @@ export class BattleScene extends Phaser.Scene {
   }
 
   create(): void {
+    // Enforce crisp Nearest-Neighbor pixel filtering on all loaded sprites & backgrounds
+    this.textures.each((tex: Phaser.Textures.Texture) => {
+      if (tex.key !== '__DEFAULT' && tex.key !== '__MISSING') {
+        tex.setFilter(Phaser.Textures.FilterMode.NEAREST);
+      }
+    }, this);
+
     const snap = combatEngine.getSnapshot();
     this.drawChapterBackground(snap.chapter);
     this.syncHeroes(snap.heroes);
@@ -611,7 +624,18 @@ export class BattleScene extends Phaser.Scene {
   }
 
   update(_time: number, delta: number): void {
-    this.animPhase += (delta / 1000) * 5;
+    // Respect 30 FPS / 60 FPS performance setting
+    const { targetFps } = performanceSettings.getSnapshot();
+    const minFrameMs = targetFps === 30 ? 33.3 : 16.0;
+    this.frameAccumMs += delta;
+    if (this.frameAccumMs < minFrameMs) return;
+    const stepDelta = this.frameAccumMs;
+    this.frameAccumMs = 0;
+
+    // Freeze battle canvas animations while a cutscene or starter selector is open
+    if (combatEngine.isExternalPaused()) return;
+
+    this.animPhase += (stepDelta / 1000) * 5;
     const snap = combatEngine.getSnapshot();
     this.drawChapterBackground(snap.chapter);
     this.syncHeroes(snap.heroes);

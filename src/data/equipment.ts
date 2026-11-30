@@ -7,13 +7,13 @@ import type {
   HeroSkillLevels,
 } from '../types/equipment';
 
-export const EQUIP_SLOTS: { id: EquipSlot; labelTh: string }[] = [
-  { id: 'weapon', labelTh: 'อาวุธ' },
-  { id: 'head', labelTh: 'หมวก' },
-  { id: 'hands', labelTh: 'ถุงมือ' },
-  { id: 'body', labelTh: 'เสื้อ' },
-  { id: 'feet', labelTh: 'รองเท้า' },
-  { id: 'relic', labelTh: 'เครื่องรางดารา' },
+export const EQUIP_SLOTS: { id: EquipSlot; labelTh: string; group: 'armor' | 'ornament' }[] = [
+  { id: 'head', labelTh: 'ศิราภรณ์', group: 'armor' },
+  { id: 'hands', labelTh: 'ปลอกแขน', group: 'armor' },
+  { id: 'body', labelTh: 'อาภรณ์', group: 'armor' },
+  { id: 'feet', labelTh: 'รองเท้า', group: 'armor' },
+  { id: 'relic', labelTh: 'ลูกแก้วปฐมธาตุ', group: 'ornament' },
+  { id: 'weapon', labelTh: 'สร้อยพันธสัญญา', group: 'ornament' },
 ];
 
 export const EQUIPMENT_SETS: Record<EquipmentSetId, EquipmentSetDefinition> = {

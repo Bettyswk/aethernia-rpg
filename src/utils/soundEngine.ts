@@ -57,10 +57,10 @@ function loadAudioSettings(): Pick<AudioSettings, 'muted' | 'masterVolume' | 'bg
 }
 
 const AUDIO_PATHS = {
-  bgmMain: '/assets/audio/bgm_main.mp3',
-  bgmBoss: '/assets/audio/bgm_boss.mp3',
-  sfxMagicAttack: '/assets/audio/sfx_magic_attack.mp3',
-  sfxUltimateGacha: '/assets/audio/sfx_ultimate_gacha.mp3',
+  bgmMain: './assets/audio/bgm_main.mp3',
+  bgmBoss: './assets/audio/bgm_boss.mp3',
+  sfxMagicAttack: './assets/audio/sfx_magic_attack.mp3',
+  sfxUltimateGacha: './assets/audio/sfx_ultimate_gacha.mp3',
 } as const;
 
 class SoundEngine {

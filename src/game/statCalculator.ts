@@ -1,4 +1,5 @@
 import { EQUIPMENT_SETS } from '../data/equipment';
+import { computeWeaponBaseStats, WEAPON_MAP, type OwnedWeaponItem } from '../data/weapons';
 import type { CharacterDefinition } from '../types/character';
 import type {
   ComputedHeroStats,
@@ -15,7 +16,10 @@ import type {
  *   Total = Base * (1 + %Bonus) + Flat Bonus
  */
 export function computeStatFormula(base: number, pctBonus: number, flatBonus: number): number {
-  return base * (1 + pctBonus) + flatBonus;
+  const safeBase = Number.isFinite(base) ? base : 0;
+  const safePct = Number.isFinite(pctBonus) ? pctBonus : 0;
+  const safeFlat = Number.isFinite(flatBonus) ? flatBonus : 0;
+  return safeBase * (1 + safePct) + safeFlat;
 }
 
 export function getSkillMultiplier(baseMultiplier: number, skillLevel: number, isBasic = false): number {
@@ -52,8 +56,11 @@ export function computeHeroTotalStats(
   loadout: HeroEquipmentLoadout | undefined,
   equipmentBag: EquipmentItem[],
   eidolonLevel = 0,
+  equippedWeapon?: OwnedWeaponItem | null,
 ): ComputedHeroStats {
-  const lvOffset = Math.max(0, level - 1);
+  const safeLevel = Number.isFinite(level) ? Math.max(1, Math.floor(level)) : 1;
+  const safeEidolon = Number.isFinite(eidolonLevel) ? Math.max(0, Math.min(6, Math.floor(eidolonLevel))) : 0;
+  const lvOffset = Math.max(0, safeLevel - 1);
 
   const base: Record<StatKey, number> = {
     hp: def.baseStats.hp + def.baseStats.hpPerLevel * lvOffset,
@@ -65,6 +72,19 @@ export function computeHeroTotalStats(
     breakEffect: 0,
     energyRegen: 1.0,
   };
+
+  // 0. Equipped Weapon Base ATK & Base HP added BEFORE %Bonus multiplication!
+  const weaponDef = equippedWeapon ? WEAPON_MAP[equippedWeapon.weaponId] : undefined;
+  const weaponPathMatches = Boolean(weaponDef && weaponDef.path === def.path);
+  let weaponPassiveScale = 1;
+  if (equippedWeapon && weaponDef && weaponPathMatches) {
+    const safeWpnLv = Number.isFinite(equippedWeapon.level) ? equippedWeapon.level : 1;
+    const safeWpnRef = Number.isFinite(equippedWeapon.refinement) ? equippedWeapon.refinement : 1;
+    const wStats = computeWeaponBaseStats(weaponDef, safeWpnLv, safeWpnRef);
+    base.atk += wStats.atk;
+    base.hp += wStats.hp;
+    weaponPassiveScale = wStats.passiveScale;
+  }
 
   const pctBonus: Record<StatKey, number> = {
     hp: 0,
@@ -88,9 +108,12 @@ export function computeHeroTotalStats(
     energyRegen: 0,
   };
 
-  const applyMods = (mods: StatModifier[], scale = 1) => {
+  const applyMods = (mods: StatModifier[] | undefined, scale = 1) => {
+    if (!Array.isArray(mods)) return;
+    const safeScale = Number.isFinite(scale) ? scale : 1;
     mods.forEach((m) => {
-      const v = m.value * scale;
+      if (!m || !Number.isFinite(m.value)) return;
+      const v = m.value * safeScale;
       if (m.mode === 'pct') {
         pctBonus[m.stat] += v;
       } else {
@@ -100,47 +123,77 @@ export function computeHeroTotalStats(
   };
 
   // 1. Unlocked Stat Passives (Lv.20 / 40 / 60)
-  if (def.id === 'caleb' && level >= 40) flatBonus.critDmg += 0.3;
-  if (def.id === 'sylphia' && level >= 60) flatBonus.energyRegen += 0.15;
-  if (def.id === 'vulcan' && level >= 60) flatBonus.critDmg += 0.25;
-  if (def.id === 'electra' && level >= 60) flatBonus.critRate += 0.2;
+  if (def.id === 'caleb' && safeLevel >= 40) flatBonus.critDmg += 0.3;
+  if (def.id === 'sylphia' && safeLevel >= 60) flatBonus.energyRegen += 0.15;
+  if (def.id === 'vulcan' && safeLevel >= 60) flatBonus.critDmg += 0.25;
+  if (def.id === 'electra' && safeLevel >= 60) flatBonus.critRate += 0.2;
 
   // 2. Eidolon E1-E6 Stat Bonuses (E3 & E5 boost Skill/Ult/Talent levels in getEffectiveSkillMultipliers!)
-  if (eidolonLevel >= 1) {
+  if (safeEidolon >= 1) {
     pctBonus.atk += 0.12;
     pctBonus.hp += 0.1;
   }
-  if (eidolonLevel >= 2) {
+  if (safeEidolon >= 2) {
     flatBonus.energyRegen += 0.12;
     flatBonus.breakEffect += 0.15;
   }
-  if (eidolonLevel >= 4) {
+  if (safeEidolon >= 4) {
     flatBonus.critRate += 0.1;
     flatBonus.critDmg += 0.18;
   }
-  if (eidolonLevel >= 6) {
+  if (safeEidolon >= 6) {
     pctBonus.atk += 0.18;
     flatBonus.critDmg += 0.25;
     flatBonus.energyRegen += 0.1;
   }
 
-  // 3. Equipped 6-slot items (with Weapon Refinement R1-R5: +25% per rank!)
-  const setCounts: Partial<Record<EquipmentSetId, number>> = {};
-  if (loadout) {
+  // 2.5 Equipped Weapon Passive & Signature Character Bonus (R1-R5)
+  if (equippedWeapon && weaponDef && weaponPathMatches && Array.isArray(weaponDef.bonuses)) {
+    weaponDef.bonuses.forEach((m) => {
+      if (!m || !Number.isFinite(m.value)) return;
+      const scaled = m.value * weaponPassiveScale;
+      if (m.mode === 'pct') {
+        const dec = scaled > 1 ? scaled / 100 : scaled;
+        if (m.stat === 'critRate' || m.stat === 'critDmg' || m.stat === 'breakEffect' || m.stat === 'energyRegen') {
+          flatBonus[m.stat] += dec;
+        } else {
+          pctBonus[m.stat] += dec;
+        }
+      } else {
+        flatBonus[m.stat] += scaled;
+      }
+    });
+
+    if (weaponDef.signatureCharacterId === def.id) {
+      pctBonus.atk += 0.15;
+      pctBonus.hp += 0.12;
+      flatBonus.critRate += 0.08;
+    }
+  }
+
+  // 3. Equipped 6-slot Artifacts (4 Armor slots + 2 Planar Ornament slots, +0..+15 enhance = +8%/lv)
+  const armorSetCounts: Partial<Record<EquipmentSetId, number>> = {};
+  const ornamentSetCounts: Partial<Record<EquipmentSetId, number>> = {};
+  if (loadout && Array.isArray(equipmentBag)) {
     const bagMap = new Map(equipmentBag.map((item) => [item.uid, item]));
-    Object.values(loadout).forEach((uid) => {
+    (Object.entries(loadout) as [string, string | null][]).forEach(([slotKey, uid]) => {
       if (!uid) return;
       const item = bagMap.get(uid);
       if (!item) return;
-      const refineScale = 1 + Math.max(0, (item.refinement ?? 1) - 1) * 0.25;
-      applyMods(item.bonuses, refineScale);
-      setCounts[item.setId] = (setCounts[item.setId] ?? 0) + 1;
+      const rawEnh = Number.isFinite(item.enhanceLevel) ? (item.enhanceLevel ?? 0) : 0;
+      const enhanceScale = 1 + Math.max(0, Math.min(15, rawEnh)) * 0.08;
+      applyMods(item.bonuses, enhanceScale);
+      if (slotKey === 'relic' || slotKey === 'weapon') {
+        ornamentSetCounts[item.setId] = (ornamentSetCounts[item.setId] ?? 0) + 1;
+      } else {
+        armorSetCounts[item.setId] = (armorSetCounts[item.setId] ?? 0) + 1;
+      }
     });
   }
 
-  // 4. Active 2-piece & 4-piece Set Bonuses
+  // 4. Active 2/4-piece Armor Set Bonuses + 2-piece Planar Ornament Set Bonuses
   const activeSetBonuses: { setId: EquipmentSetId; nameTh: string; pieces: number }[] = [];
-  (Object.entries(setCounts) as [EquipmentSetId, number][]).forEach(([setId, count]) => {
+  (Object.entries(armorSetCounts) as [EquipmentSetId, number][]).forEach(([setId, count]) => {
     const setDef = EQUIPMENT_SETS[setId];
     if (!setDef) return;
     if (count >= 2) {
@@ -150,6 +203,13 @@ export function computeHeroTotalStats(
     if (count >= 4) {
       applyMods(setDef.fourPieceBonuses);
     }
+  });
+  (Object.entries(ornamentSetCounts) as [EquipmentSetId, number][]).forEach(([setId, count]) => {
+    const setDef = EQUIPMENT_SETS[setId];
+    if (!setDef || count < 2) return;
+    flatBonus.critRate += 0.1;
+    flatBonus.breakEffect += 0.15;
+    activeSetBonuses.push({ setId, nameTh: `${setDef.nameTh} (ประดับดารา)`, pieces: 2 });
   });
 
   return {

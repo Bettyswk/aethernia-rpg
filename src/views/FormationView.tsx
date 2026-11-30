@@ -94,6 +94,7 @@ export function FormationView() {
           <h3 className="mb-2 text-xs font-bold text-slate-300">รายชื่อตัวละครทั้งหมด (แตะเพื่อเข้า/ออกจากทีม)</h3>
           <div className="space-y-1.5">
             {PLAYABLE_CHARACTERS.map((char) => {
+              const owned = state.ownedHeroIds.includes(char.id);
               const slotIdx = state.formation.indexOf(char.id);
               const deployed = slotIdx !== -1;
               const lv = state.heroLevels[char.id] ?? 1;
@@ -102,11 +103,14 @@ export function FormationView() {
                 <button
                   key={char.id}
                   type="button"
-                  onClick={() => toggleHeroInFormation(char.id)}
-                  className={`flex w-full cursor-pointer items-center justify-between rounded-xl border p-2.5 text-left transition-all ${
-                    deployed
-                      ? 'border-emerald-500/40 bg-emerald-950/25'
-                      : 'border-slate-800 bg-slate-900 hover:border-slate-700'
+                  disabled={!owned}
+                  onClick={() => owned && toggleHeroInFormation(char.id)}
+                  className={`flex w-full items-center justify-between rounded-xl border p-2.5 text-left transition-all ${
+                    !owned
+                      ? 'cursor-not-allowed border-slate-800/60 bg-slate-950/60 opacity-50'
+                      : deployed
+                        ? 'cursor-pointer border-emerald-500/40 bg-emerald-950/25'
+                        : 'cursor-pointer border-slate-800 bg-slate-900 hover:border-slate-700'
                   }`}
                 >
                   <div className="flex items-center gap-2.5">
@@ -128,12 +132,16 @@ export function FormationView() {
 
                   <span
                     className={`flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-bold ${
-                      deployed
-                        ? 'bg-emerald-500/20 text-emerald-300'
-                        : 'bg-slate-800 text-slate-300'
+                      !owned
+                        ? 'bg-slate-900 text-slate-500'
+                        : deployed
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : 'bg-slate-800 text-slate-300'
                     }`}
                   >
-                    {deployed ? (
+                    {!owned ? (
+                      'ยังไม่ครอบครอง'
+                    ) : deployed ? (
                       <>
                         <Check className="h-3 w-3" />
                         ช่อง {slotIdx + 1}

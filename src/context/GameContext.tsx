@@ -14,10 +14,10 @@ import type { FactionId } from '../data/lore';
 import {
   createDefaultSkillLevels,
   createEmptyLoadout,
-  createStarterEquipmentBag,
   EQUIPMENT_TEMPLATES,
 } from '../data/equipment';
 import { GACHA_WEAPONS_5STAR, PULL_COST_GEMS } from '../data/gacha';
+import { WEAPON_MAP, type OwnedWeaponItem } from '../data/weapons';
 import {
   CAMPAIGN_STAGES,
   RESOURCE_DUNGEONS,
@@ -37,6 +37,7 @@ import {
   type AccountRecord,
 } from '../utils/authStorage';
 import { soundEngine } from '../utils/soundEngine';
+import { performanceSettings } from '../utils/performanceSettings';
 import { createInitialGachaState, executeGachaPulls } from '../game/gachaEngine';
 import {
   calculateIdleRewards,
@@ -98,6 +99,8 @@ export interface PersistedGameState {
   heroSkillLevels: Record<string, HeroSkillLevels>;
   heroEquipment: Record<string, HeroEquipmentLoadout>;
   equipmentBag: EquipmentItem[];
+  heroEquippedWeapons: Record<string, string | null>;
+  weaponBag: OwnedWeaponItem[];
   formation: (string | null)[];
   inventory: InventoryItem[];
   dungeonEntries: Record<DungeonDefinition['id'], number>;
@@ -164,6 +167,11 @@ interface GameContextValue {
   upgradeHeroSkill: (heroId: string, skillKey: keyof HeroSkillLevels) => void;
   equipItem: (heroId: string, slot: EquipSlot, itemUid: string) => void;
   unequipItem: (heroId: string, slot: EquipSlot) => void;
+  enhanceArtifact: (artifactUid: string) => void;
+  equipWeapon: (heroId: string, weaponUid: string) => void;
+  unequipWeapon: (heroId: string) => void;
+  upgradeWeaponLevel: (weaponUid: string, delta?: number) => void;
+  refineWeapon: (weaponUid: string) => void;
   setFormationSlot: (slotIndex: number, heroId: string | null) => void;
   toggleHeroInFormation: (heroId: string) => void;
   setFeaturedCharacter: (heroId: string) => void;
@@ -197,6 +205,8 @@ interface GameContextValue {
   quickSwitchAccountAction: (uid: string) => void;
   logoutAction: () => void;
   // Starter Pack 5★ Selector & Conqueror Path
+  starterSelectorOpen: boolean;
+  setStarterSelectorOpen: (open: boolean) => void;
   claimFree5StarSelector: (heroId: string) => { heroName: string; isEidolon: boolean; eidolonRank?: number } | null;
   claimConquerorMilestone: (stageCode: string) => { title: string; summary: string } | null;
   conquerorClaimableCount: number;
@@ -235,64 +245,6 @@ function rollRandomEquipmentBoxes(count: number): EquipmentItem[] {
   return items;
 }
 
-function createDawnKnightStarterSet(): EquipmentItem[] {
-  const ts = Date.now();
-  return [
-    {
-      uid: `starter_dawn_head_${ts}`,
-      templateId: 'dawn_knight_head_4',
-      nameTh: 'หมวกเกราะอัศวินรุ่งอรุณ (4★)',
-      slot: 'head',
-      setId: 'solarion_flame',
-      rarity: 'epic',
-      rarityStar: 4,
-      bonuses: [
-        { stat: 'hp', mode: 'flat', value: 260 },
-        { stat: 'critRate', mode: 'pct', value: 6 },
-      ],
-    },
-    {
-      uid: `starter_dawn_hands_${ts}`,
-      templateId: 'dawn_knight_hands_4',
-      nameTh: 'ปลอกแขนอัศวินรุ่งอรุณ (4★)',
-      slot: 'hands',
-      setId: 'solarion_flame',
-      rarity: 'epic',
-      rarityStar: 4,
-      bonuses: [
-        { stat: 'atk', mode: 'flat', value: 75 },
-        { stat: 'critDmg', mode: 'pct', value: 12 },
-      ],
-    },
-    {
-      uid: `starter_dawn_body_${ts}`,
-      templateId: 'dawn_knight_body_4',
-      nameTh: 'เกราะอกอัศวินรุ่งอรุณ (4★)',
-      slot: 'body',
-      setId: 'solarion_flame',
-      rarity: 'epic',
-      rarityStar: 4,
-      bonuses: [
-        { stat: 'def', mode: 'flat', value: 65 },
-        { stat: 'hp', mode: 'pct', value: 12 },
-      ],
-    },
-    {
-      uid: `starter_dawn_feet_${ts}`,
-      templateId: 'dawn_knight_feet_4',
-      nameTh: 'รองเท้าศึกอัศวินรุ่งอรุณ (4★)',
-      slot: 'feet',
-      setId: 'solarion_flame',
-      rarity: 'epic',
-      rarityStar: 4,
-      bonuses: [
-        { stat: 'speed', mode: 'flat', value: 8 },
-        { stat: 'atk', mode: 'pct', value: 10 },
-      ],
-    },
-  ];
-}
-
 function createDefaultState(): PersistedGameState {
   const now = Date.now();
   const today = getEffectiveDateString(0);
@@ -312,13 +264,15 @@ function createDefaultState(): PersistedGameState {
     currentStageIndex: 0,
     highestUnlockedStageIndex: 0,
     clearedStageCodes: [],
-    ownedHeroIds: PLAYABLE_CHARACTERS.map((c) => c.id),
+    ownedHeroIds: [],
     heroLevels: Object.fromEntries(PLAYABLE_CHARACTERS.map((c) => [c.id, 1])),
     heroEidolons: Object.fromEntries(PLAYABLE_CHARACTERS.map((c) => [c.id, 0])),
     heroSkillLevels: Object.fromEntries(PLAYABLE_CHARACTERS.map((c) => [c.id, createDefaultSkillLevels()])),
     heroEquipment: Object.fromEntries(PLAYABLE_CHARACTERS.map((c) => [c.id, createEmptyLoadout()])),
-    equipmentBag: [...createDawnKnightStarterSet(), ...createStarterEquipmentBag()],
-    formation: ['luciana', 'caleb', 'electra', 'sylphia'],
+    equipmentBag: [],
+    heroEquippedWeapons: Object.fromEntries(PLAYABLE_CHARACTERS.map((c) => [c.id, null])),
+    weaponBag: [],
+    formation: [null, null, null, null],
     inventory: STARTER_INVENTORY.map((item) => ({ ...item })),
     dungeonEntries: { shard_mine: 5, tome_tower: 5, relic_ruins: 5 },
     gacha: createInitialGachaState(),
@@ -371,10 +325,9 @@ function loadSavedState(uid: string | null): { state: PersistedGameState; hasSav
         heroEidolons: { ...defaults.heroEidolons, ...(parsed.heroEidolons ?? {}) },
         heroSkillLevels: { ...defaults.heroSkillLevels, ...(parsed.heroSkillLevels ?? {}) },
         heroEquipment: { ...defaults.heroEquipment, ...(parsed.heroEquipment ?? {}) },
-        equipmentBag:
-          Array.isArray(parsed.equipmentBag) && parsed.equipmentBag.length > 0
-            ? parsed.equipmentBag
-            : defaults.equipmentBag,
+        equipmentBag: Array.isArray(parsed.equipmentBag) ? parsed.equipmentBag : defaults.equipmentBag,
+        heroEquippedWeapons: { ...defaults.heroEquippedWeapons, ...(parsed.heroEquippedWeapons ?? {}) },
+        weaponBag: Array.isArray(parsed.weaponBag) ? parsed.weaponBag : [],
         dungeonEntries: { ...defaults.dungeonEntries, ...(parsed.dungeonEntries ?? {}) },
         formation:
           Array.isArray(parsed.formation) && parsed.formation.length === 4
@@ -425,9 +378,11 @@ const GameContext = createContext<GameContextValue | null>(null);
 export function GameProvider({ children }: { children: ReactNode }) {
   const [accounts, setAccounts] = useState<AccountRecord[]>(() => listAccounts());
   const [activeAccount, setActiveAccount] = useState<AccountRecord | null>(() => getActiveAccount());
+  const loadedUidRef = useRef<string | null>(getActiveAccount()?.uid ?? null);
   const initial = useMemo(() => loadSavedState(getActiveAccount()?.uid ?? null), []);
   const [state, setState] = useState<PersistedGameState>(initial.state);
   const [hasExistingSave, setHasExistingSave] = useState<boolean>(initial.hasSave);
+  const [starterSelectorOpen, setStarterSelectorOpen] = useState<boolean>(false);
   const [inGame, setInGame] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<NavTab>('battle');
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -496,10 +451,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
     return () => window.clearTimeout(t);
   }, [toastMessage]);
 
-  // Auto-save to per-UID localStorage key (aethernia_save_{uid})
+  // Auto-save to per-UID localStorage key (aethernia_save_{uid}) — guarded by loadedUidRef so old state never leaks into a new account
   useEffect(() => {
+    const currentUid = activeAccount?.uid ?? null;
+    if (currentUid !== loadedUidRef.current) return;
     try {
-      const saveKey = activeAccount ? getSaveKeyForUid(activeAccount.uid) : SAVE_KEY;
+      const saveKey = currentUid ? getSaveKeyForUid(currentUid) : SAVE_KEY;
       const payload: PersistedGameState = { ...state, lastSavedAt: Date.now() };
       localStorage.setItem(saveKey, JSON.stringify(payload));
       setHasExistingSave(true);
@@ -507,6 +464,11 @@ export function GameProvider({ children }: { children: ReactNode }) {
       // ignore quota errors
     }
   }, [state, activeAccount]);
+
+  // Freeze combat engine completely whenever a cutscene or starter hero selector is open
+  useEffect(() => {
+    combatEngine.setExternalPause(activeCutsceneId !== null || starterSelectorOpen);
+  }, [activeCutsceneId, starterSelectorOpen]);
 
   // Sync central store into CombatEngine
   useEffect(() => {
@@ -517,6 +479,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       heroSkillLevels: state.heroSkillLevels,
       heroEquipment: state.heroEquipment,
       equipmentBag: state.equipmentBag,
+      heroEquippedWeapons: state.heroEquippedWeapons,
+      weaponBag: state.weaponBag,
       formation: state.formation,
     });
   }, [
@@ -526,6 +490,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
     state.heroSkillLevels,
     state.heroEquipment,
     state.equipmentBag,
+    state.heroEquippedWeapons,
+    state.weaponBag,
     state.formation,
   ]);
 
@@ -648,10 +614,16 @@ export function GameProvider({ children }: { children: ReactNode }) {
     });
   }, [showToast]);
 
-  // Persistent Background Loop (Combat + Idle Clock + Date Rollover Check)
+  // Persistent Background Loop (Combat + Idle Clock + Date Rollover Check — respects 30/60 FPS & cutscene pause)
   useEffect(() => {
     if (!inGame) return;
-    const combatInterval = window.setInterval(() => combatEngine.step(100), 100);
+    const getStepMs = () => (performanceSettings.getSnapshot().targetFps === 30 ? 150 : 100);
+    let combatInterval = window.setInterval(() => combatEngine.step(getStepMs()), getStepMs());
+    const unsubPerf = performanceSettings.subscribe(() => {
+      window.clearInterval(combatInterval);
+      const ms = getStepMs();
+      combatInterval = window.setInterval(() => combatEngine.step(ms), ms);
+    });
     const clockInterval = window.setInterval(() => {
       const now = Date.now();
       setNowMs(now);
@@ -671,6 +643,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     }, 1000);
 
     return () => {
+      unsubPerf();
       window.clearInterval(combatInterval);
       window.clearInterval(clockInterval);
     };
@@ -712,28 +685,25 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
     if (!state.seenCutscenes.includes('prologue')) {
       playCutscene('prologue', () => {
-        setState((prev) => {
-          const owned = Array.from(new Set([...prev.ownedHeroIds, 'luciana', 'caleb']));
-          const nextForm = [...prev.formation];
-          if (!nextForm.includes('luciana')) nextForm[0] = 'luciana';
-          if (!nextForm.includes('caleb')) nextForm[1] = 'caleb';
-          return {
-            ...prev,
-            currentStageIndex: 0,
-            ownedHeroIds: owned,
-            formation: nextForm,
-          };
-        });
+        setState((prev) => ({
+          ...prev,
+          currentStageIndex: 0,
+        }));
         setActiveTab('battle');
+        setStarterSelectorOpen(true);
         soundEngine.playReward();
-        showToast('ลูเซียนา และ เคเลบ เข้าร่วมทีมแล้ว! เริ่มการต่อสู้ด่าน 1-1!');
+        showToast('จบบทนำแล้ว! เลือกตัวละคร 5★ เริ่มต้น 1 ตัวเพื่อเข้าสู่สนามรบ!');
       });
+    } else if (state.ownedHeroIds.length === 0 && state.free5StarSelectors > 0) {
+      setStarterSelectorOpen(true);
     }
   }, [
     state.lastActiveAt,
     state.highestUnlockedStageIndex,
     state.chroniclerLevel,
     state.seenCutscenes,
+    state.ownedHeroIds.length,
+    state.free5StarSelectors,
     playCutscene,
     showToast,
   ]);
@@ -745,24 +715,30 @@ export function GameProvider({ children }: { children: ReactNode }) {
     setState(fresh);
     setHasExistingSave(false);
     setPendingOfflinePopup(null);
+    setStarterSelectorOpen(false);
     setNowMs(Date.now());
-    combatEngine.reset(0);
+    combatEngine.reset(0, []);
     showToast('ล้างข้อมูลเซฟไอดีปัจจุบันเรียบร้อยแล้ว');
   }, [activeAccount, showToast]);
 
-  // Multi-Account Actions (100% Isolated Per-UID Saves)
+  // Multi-Account Actions (100% Isolated Per-UID Saves — zero state leak!)
   const applyAccountSwitch = useCallback(
-    (acc: AccountRecord, toastText: string) => {
-      const loaded = loadSavedState(acc.uid);
+    (acc: AccountRecord, toastText: string, forceFreshState?: PersistedGameState) => {
+      const loaded = forceFreshState
+        ? { state: forceFreshState, hasSave: false }
+        : loadSavedState(acc.uid);
+      loadedUidRef.current = acc.uid;
       setActiveAccount(acc);
       setAccounts(listAccounts());
       setState(loaded.state);
       setHasExistingSave(loaded.hasSave);
       setPendingOfflinePopup(null);
       setActiveCutsceneId(null);
+      setStarterSelectorOpen(false);
       setInGame(false);
       setNowMs(Date.now());
-      combatEngine.reset(loaded.state.currentStageIndex);
+      const formIds = loaded.state.formation.filter((id): id is string => Boolean(id));
+      combatEngine.reset(loaded.state.currentStageIndex, formIds);
       showToast(toastText);
     },
     [showToast],
@@ -780,7 +756,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       }
       applyAccountSwitch(
         res.account,
-        `สมัครไอดีสำเร็จ! ยินดีต้อนรับ ${res.account.displayName} (UID: ${res.account.uid}) รับแพ็กต้อนรับ + กล่อง 5★ ฟรี!`,
+        `สมัครไอดีสำเร็จ! ยินดีต้อนรับ ${res.account.displayName} (UID: ${res.account.uid})`,
+        fresh,
       );
       soundEngine.playReward();
       return { ok: true };
@@ -811,15 +788,17 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
   const logoutAction = useCallback(() => {
     logoutAccount();
+    loadedUidRef.current = null;
     setActiveAccount(null);
     setInGame(false);
     setPendingOfflinePopup(null);
     setActiveCutsceneId(null);
+    setStarterSelectorOpen(false);
     soundEngine.playClick();
     showToast('ออกจากระบบเรียบร้อยแล้ว');
   }, [showToast]);
 
-  // Starter Pack Free 5★ Character Selector
+  // Starter Pack Free 5★ Character Selector (auto-deploys into first empty team slot!)
   const claimFree5StarSelector = useCallback(
     (heroId: string): { heroName: string; isEidolon: boolean; eidolonRank?: number } | null => {
       const hero = CHARACTER_MAP[heroId];
@@ -831,10 +810,18 @@ export function GameProvider({ children }: { children: ReactNode }) {
       setState((prev) => {
         if (prev.free5StarSelectors <= 0) return prev;
         const owned = prev.ownedHeroIds.includes(heroId);
+        const nextForm = [...prev.formation];
+        if (!nextForm.includes(heroId)) {
+          const emptyIdx = nextForm.findIndex((slot) => slot === null);
+          if (emptyIdx !== -1) {
+            nextForm[emptyIdx] = heroId;
+          }
+        }
         return {
           ...prev,
           free5StarSelectors: prev.free5StarSelectors - 1,
           ownedHeroIds: owned ? prev.ownedHeroIds : [...prev.ownedHeroIds, heroId],
+          formation: nextForm,
           heroEidolons: owned
             ? { ...prev.heroEidolons, [heroId]: Math.min(6, (prev.heroEidolons[heroId] ?? 0) + 1) }
             : prev.heroEidolons,
@@ -845,7 +832,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       showToast(
         alreadyOwned
           ? `รับกล่องพันธสัญญาดารา: ${hero.name} อัปขั้นเป็น Eidolon E${nextEidolon}!`
-          : `รับกล่องพันธสัญญาดารา: ${hero.name} (5★) เข้าร่วมคลังแล้ว!`,
+          : `เลือก ${hero.name} (5★) เข้าทีมเริ่มต้นแล้ว! เริ่มการผจญภัยได้เลย!`,
       );
       return { heroName: hero.name, isEidolon: alreadyOwned, eidolonRank: alreadyOwned ? nextEidolon : 0 };
     },
@@ -1503,6 +1490,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
         ownedHeroIds: state.ownedHeroIds,
         heroEidolons: state.heroEidolons,
         equipmentBag: state.equipmentBag,
+        weaponBag: state.weaponBag,
       });
 
       setState((prev) => ({
@@ -1515,6 +1503,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
         ownedHeroIds: result.ownedHeroIds,
         heroEidolons: result.heroEidolons,
         equipmentBag: result.equipmentBag,
+        weaponBag: result.weaponBag,
         gacha: result.gacha,
         dailyQuests: incrementDailyQuest(prev.dailyQuests, 'summon_or_dispatch', 1),
       }));
@@ -1534,6 +1523,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       state.ownedHeroIds,
       state.heroEidolons,
       state.equipmentBag,
+      state.weaponBag,
       showToast,
     ],
   );
@@ -1576,6 +1566,138 @@ export function GameProvider({ children }: { children: ReactNode }) {
       showToast(`เลือกรับตัวละคร 5★ ฟรี: ${def.name} สำเร็จ!`);
     },
     [showToast],
+  );
+
+  // Dedicated Weapon Actions (Path-validated, Lv.1..80, R1..R5) & Artifact Enhance (+0..+15)
+  const equipWeapon = useCallback(
+    (heroId: string, weaponUid: string) => {
+      const heroDef = CHARACTER_MAP[heroId];
+      const owned = state.weaponBag.find((w) => w.uid === weaponUid);
+      const wpnDef = owned ? WEAPON_MAP[owned.weaponId] : null;
+      if (!heroDef || !owned || !wpnDef) return;
+      if (wpnDef.path !== heroDef.path) {
+        showToast(`ไม่สามารถสวมใส่ได้! อาวุธนี้เฉพาะวิถีที่ไม่ตรงกับ ${heroDef.name}`);
+        return;
+      }
+      setState((prev) => {
+        const nextMap = { ...prev.heroEquippedWeapons };
+        Object.keys(nextMap).forEach((hid) => {
+          if (nextMap[hid] === weaponUid) nextMap[hid] = null;
+        });
+        nextMap[heroId] = weaponUid;
+        return { ...prev, heroEquippedWeapons: nextMap };
+      });
+      soundEngine.playClick();
+      showToast(
+        wpnDef.signatureCharacterId === heroId
+          ? `★ ${heroDef.name} สวมใส่อาวุธประจำตัว [${wpnDef.name}] ปลดล็อกพลังพิเศษ!`
+          : `${heroDef.name} สวมใส่ [${wpnDef.name}] แล้ว`,
+      );
+    },
+    [state.weaponBag, showToast],
+  );
+
+  const unequipWeapon = useCallback(
+    (heroId: string) => {
+      setState((prev) => ({
+        ...prev,
+        heroEquippedWeapons: { ...prev.heroEquippedWeapons, [heroId]: null },
+      }));
+      soundEngine.playClick();
+      showToast('ถอดอาวุธออกแล้ว');
+    },
+    [showToast],
+  );
+
+  const upgradeWeaponLevel = useCallback(
+    (weaponUid: string, delta = 5) => {
+      const target = state.weaponBag.find((w) => w.uid === weaponUid);
+      if (!target) return;
+      if (target.level >= 80) {
+        showToast('อาวุธนี้ถึงเลเวลสูงสุด (Lv.80) แล้ว');
+        return;
+      }
+      const nextLv = Math.min(80, target.level + delta);
+      const steps = nextLv - target.level;
+      const goldCost = steps * (35 + target.level * 4);
+      if (state.resources.gold < goldCost) {
+        showToast(`ทองไม่พออัปเกรดอาวุธ (ต้องการ ${goldCost.toLocaleString()} Gold)`);
+        return;
+      }
+      setState((prev) => ({
+        ...prev,
+        resources: { ...prev.resources, gold: prev.resources.gold - goldCost },
+        weaponBag: prev.weaponBag.map((w) =>
+          w.uid === weaponUid ? { ...w, level: Math.min(80, w.level + delta) } : w,
+        ),
+      }));
+      soundEngine.playReward();
+      showToast(`อัปเกรดอาวุธเป็น Lv.${nextLv} สำเร็จ!`);
+    },
+    [state.weaponBag, state.resources.gold, showToast],
+  );
+
+  const refineWeapon = useCallback(
+    (weaponUid: string) => {
+      const target = state.weaponBag.find((w) => w.uid === weaponUid);
+      if (!target) return;
+      if (target.refinement >= 5) {
+        showToast('อาวุธนี้ขัดเกลาเต็มขั้น (R5) แล้ว');
+        return;
+      }
+      const wpnDef = WEAPON_MAP[target.weaponId];
+      // 5★ weapons can use Universal Refinement Core OR 1,500 Gold + 150 Shards for testing; 3★/4★ use Gold
+      const canUseCore = wpnDef?.rarity === 5 && state.resources.universalRefinementCores > 0;
+      const goldCost = wpnDef?.rarity === 5 ? 1200 : 400;
+      if (!canUseCore && state.resources.gold < goldCost) {
+        showToast(`ทองไม่พอขัดเกลา (ต้องการ ${goldCost.toLocaleString()} Gold หรือ 1 ผลึกขัดเกลาสากล)`);
+        return;
+      }
+      const nextR = target.refinement + 1;
+      setState((prev) => ({
+        ...prev,
+        resources: {
+          ...prev.resources,
+          gold: canUseCore ? prev.resources.gold : prev.resources.gold - goldCost,
+          universalRefinementCores: canUseCore
+            ? prev.resources.universalRefinementCores - 1
+            : prev.resources.universalRefinementCores,
+        },
+        weaponBag: prev.weaponBag.map((w) =>
+          w.uid === weaponUid ? { ...w, refinement: Math.min(5, w.refinement + 1) } : w,
+        ),
+      }));
+      soundEngine.playReward();
+      showToast(`ขัดเกลาอาวุธเป็น R${nextR}/5 สำเร็จ!`);
+    },
+    [state.weaponBag, state.resources.gold, state.resources.universalRefinementCores, showToast],
+  );
+
+  const enhanceArtifact = useCallback(
+    (artifactUid: string) => {
+      const target = state.equipmentBag.find((e) => e.uid === artifactUid);
+      if (!target) return;
+      const cur = target.enhanceLevel ?? 0;
+      if (cur >= 15) {
+        showToast('อาร์ติแฟกต์นี้ตีบวกเต็ม +15 แล้ว');
+        return;
+      }
+      const goldCost = 120 + cur * 60;
+      if (state.resources.gold < goldCost) {
+        showToast(`ทองไม่พอตีบวก (ต้องการ ${goldCost.toLocaleString()} Gold)`);
+        return;
+      }
+      setState((prev) => ({
+        ...prev,
+        resources: { ...prev.resources, gold: prev.resources.gold - goldCost },
+        equipmentBag: prev.equipmentBag.map((e) =>
+          e.uid === artifactUid ? { ...e, enhanceLevel: Math.min(15, (e.enhanceLevel ?? 0) + 1) } : e,
+        ),
+      }));
+      soundEngine.playReward();
+      showToast(`ตีบวก ${target.nameTh} เป็น +${cur + 1} สำเร็จ!`);
+    },
+    [state.equipmentBag, state.resources.gold, showToast],
   );
 
   const exchangeStardustForGems = useCallback(
@@ -1758,6 +1880,23 @@ export function GameProvider({ children }: { children: ReactNode }) {
           showToast('ไม่มีผลึกขัดเกลาสากลในคลัง');
           return prev;
         }
+        const nextWeaponBag = prev.weaponBag.map((w) => ({ ...w }));
+        const targetWeapon = nextWeaponBag.find((w) => w.uid === weaponUid);
+        if (targetWeapon) {
+          if (targetWeapon.refinement >= 5) return prev;
+          targetWeapon.refinement += 1;
+          const def = WEAPON_MAP[targetWeapon.weaponId];
+          showToast(`ขัดเกลาอาวุธ ${def?.name ?? targetWeapon.weaponId} เป็น R${targetWeapon.refinement} สำเร็จ!`);
+          soundEngine.playReward();
+          return {
+            ...prev,
+            resources: {
+              ...prev.resources,
+              universalRefinementCores: prev.resources.universalRefinementCores - 1,
+            },
+            weaponBag: nextWeaponBag,
+          };
+        }
         const nextBag = prev.equipmentBag.map((i) => ({ ...i }));
         const target = nextBag.find((i) => i.uid === weaponUid);
         if (!target || (target.refinement ?? 1) >= 5) return prev;
@@ -1836,6 +1975,11 @@ export function GameProvider({ children }: { children: ReactNode }) {
         upgradeHeroSkill,
         equipItem,
         unequipItem,
+        enhanceArtifact,
+        equipWeapon,
+        unequipWeapon,
+        upgradeWeaponLevel,
+        refineWeapon,
         setFormationSlot,
         toggleHeroInFormation,
         setFeaturedCharacter,
@@ -1861,6 +2005,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
         loginAccountAction,
         quickSwitchAccountAction,
         logoutAction,
+        starterSelectorOpen,
+        setStarterSelectorOpen,
         claimFree5StarSelector,
         claimConquerorMilestone,
         conquerorClaimableCount,

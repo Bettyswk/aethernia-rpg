@@ -1,6 +1,11 @@
 import { useSyncExternalStore } from 'react';
-import { Clock, LogOut, Music, Settings, Sparkles, User, Volume2, VolumeX, X } from 'lucide-react';
+import { Clock, Cpu, Gauge, LogOut, Music, Settings, Sparkles, User, Volume2, VolumeX, X } from 'lucide-react';
 import { useGame } from '../context/GameContext';
+import {
+  performanceSettings,
+  type GraphicsQuality,
+  type TargetFps,
+} from '../utils/performanceSettings';
 import { soundEngine } from '../utils/soundEngine';
 
 interface SettingsModalProps {
@@ -18,12 +23,16 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
     logoutAction,
   } = useGame();
   const audio = useSyncExternalStore(soundEngine.subscribe, soundEngine.getSnapshot);
+  const perf = useSyncExternalStore(
+    performanceSettings.subscribe,
+    performanceSettings.getSnapshot,
+  );
 
   if (!open) return null;
 
   return (
     <div className="absolute inset-0 z-50 flex items-center justify-center bg-[#060910]/92 p-4 backdrop-blur-md">
-      <div className="arcane-glass w-full max-w-[360px] rounded-2xl border-amber-400/45 p-4 shadow-2xl">
+      <div className="arcane-glass max-h-[90%] w-full max-w-[365px] overflow-y-auto rounded-2xl border-amber-400/45 p-4 shadow-2xl">
         {/* Header */}
         <div className="mb-3 flex items-center justify-between border-b border-amber-400/25 pb-2.5">
           <div className="flex items-center gap-2">
@@ -121,6 +130,72 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
               className="h-1.5 w-full cursor-pointer accent-emerald-400"
             />
           </label>
+
+          {/* Graphics Quality & Frame Rate Performance Controls */}
+          <div className="space-y-2 rounded-xl border border-amber-400/30 bg-slate-950/75 p-2.5">
+            <div>
+              <p className="mb-1.5 flex items-center gap-1 text-[10px] font-bold text-amber-200">
+                <Cpu className="h-3 w-3 text-amber-300" />
+                โหมดกราฟิก (Graphics Quality)
+              </p>
+              <div className="grid grid-cols-3 gap-1">
+                {(
+                  [
+                    ['low', 'ต่ำ (ลื่นพิเศษ)'],
+                    ['medium', 'กลาง'],
+                    ['high', 'สูง'],
+                  ] as [GraphicsQuality, string][]
+                ).map(([q, label]) => (
+                  <button
+                    key={q}
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      performanceSettings.setGraphicsQuality(q);
+                    }}
+                    className={`cursor-pointer rounded-lg border py-1.5 text-[10px] font-bold transition-all ${
+                      perf.graphicsQuality === q
+                        ? 'border-amber-300 bg-amber-400 text-slate-950'
+                        : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <p className="mb-1.5 flex items-center gap-1 text-[10px] font-bold text-emerald-200">
+                <Gauge className="h-3 w-3 text-emerald-300" />
+                เฟรมเรต (Frame Rate)
+              </p>
+              <div className="grid grid-cols-2 gap-1.5">
+                {(
+                  [
+                    [30, '30 FPS (ประหยัดแบต)'],
+                    [60, '60 FPS (ลื่นไหล)'],
+                  ] as [TargetFps, string][]
+                ).map(([fps, label]) => (
+                  <button
+                    key={fps}
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      performanceSettings.setTargetFps(fps);
+                    }}
+                    className={`cursor-pointer rounded-lg border py-1.5 text-[10px] font-bold transition-all ${
+                      perf.targetFps === fps
+                        ? 'border-emerald-300 bg-emerald-400 text-slate-950'
+                        : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
 
           {/* SFX Preview Buttons */}
           <div className="rounded-xl border border-slate-800 bg-slate-950/75 p-2.5">

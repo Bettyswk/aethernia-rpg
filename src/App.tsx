@@ -96,8 +96,8 @@ function AetherniaShell() {
 
   return (
     <main className="flex h-[100dvh] w-full items-center justify-center bg-[#060910]">
-      {/* Mobile-first vertical Arcane Fantasy RPG shell */}
-      <div className="bg-arcane-night relative flex h-full w-full max-w-[430px] flex-col overflow-hidden shadow-[0_0_60px_rgba(0,0,0,0.85)] sm:h-[96dvh] sm:max-h-[900px] sm:rounded-3xl sm:border sm:border-amber-400/30 sm:shadow-[0_0_50px_rgba(245,158,11,0.12)]">
+      {/* Mobile-first vertical Arcane Fantasy RPG shell (max-w-480px centered) */}
+      <div className="bg-arcane-night relative mx-auto flex h-[100dvh] w-full max-w-[480px] flex-col overflow-hidden shadow-[0_0_60px_rgba(0,0,0,0.85)] sm:h-[96dvh] sm:max-h-[920px] sm:rounded-3xl sm:border sm:border-amber-400/30 sm:shadow-[0_0_50px_rgba(245,158,11,0.12)]">
         {!inGame ? (
           <TitleScreen />
         ) : (

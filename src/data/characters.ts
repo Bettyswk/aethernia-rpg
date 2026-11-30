@@ -1,7 +1,8 @@
 import type { CharacterDefinition } from '../types/character';
 import { CHARACTER_BANNER_TITLES, CHARACTER_CHRONICLES } from './characterChronicles';
+import { NEW_CHARACTERS_RAW } from './newCharacters';
 
-const RAW_CHARACTERS: Omit<CharacterDefinition, 'bannerTitle' | 'chronicle'>[] = [
+const RAW_CHARACTERS: Omit<CharacterDefinition, 'bannerTitle' | 'chronicle' | 'isLimited'>[] = [
   // =========================================================================
   // 1. ฝ่ายจักรวรรดิสุริยันทองคำ (Aurelian Empire)
   // =========================================================================
@@ -818,11 +819,29 @@ const RAW_CHARACTERS: Omit<CharacterDefinition, 'bannerTitle' | 'chronicle'>[] =
   },
 ];
 
-export const PLAYABLE_CHARACTERS: CharacterDefinition[] = RAW_CHARACTERS.map((char) => ({
-  ...char,
-  bannerTitle: CHARACTER_BANNER_TITLES[char.id],
-  chronicle: CHARACTER_CHRONICLES[char.id],
-}));
+export const PLAYABLE_CHARACTERS: CharacterDefinition[] = [
+  ...RAW_CHARACTERS.map((char) => ({
+    ...char,
+    isLimited: true,
+    bannerTitle: CHARACTER_BANNER_TITLES[char.id],
+    chronicle: CHARACTER_CHRONICLES[char.id],
+  })),
+  ...NEW_CHARACTERS_RAW.map((char) => ({
+    ...char,
+    bannerTitle: CHARACTER_BANNER_TITLES[char.id],
+    chronicle: CHARACTER_CHRONICLES[char.id],
+  })),
+];
+
+export const LIMITED_5STAR_CHARACTERS = PLAYABLE_CHARACTERS.filter(
+  (c) => c.rarity === 5 && c.isLimited,
+);
+
+export const STANDARD_5STAR_CHARACTERS = PLAYABLE_CHARACTERS.filter(
+  (c) => c.rarity === 5 && !c.isLimited,
+);
+
+export const FOUR_STAR_CHARACTERS = PLAYABLE_CHARACTERS.filter((c) => c.rarity === 4);
 
 export const CHARACTER_MAP: Record<string, CharacterDefinition> = Object.fromEntries(
   PLAYABLE_CHARACTERS.map((char) => [char.id, char]),

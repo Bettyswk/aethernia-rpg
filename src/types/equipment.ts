@@ -38,6 +38,7 @@ export interface EquipmentItem {
   rarity: 'rare' | 'epic' | 'legendary';
   rarityStar?: 3 | 4 | 5;
   refinement?: number; // 1..5, each rank adds +25% to weapon stats
+  enhanceLevel?: number; // 0..15 for Artifacts (+8% stat scaling per level)
   bonuses: StatModifier[];
 }
 

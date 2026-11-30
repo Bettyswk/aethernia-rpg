@@ -51,7 +51,7 @@ function CutscenePortrait({
           onError={() => setImgFailed(true)}
           className={
             isBossSprite
-              ? 'h-48 w-44 object-contain [image-rendering:pixelated]'
+              ? 'pixel-art-img h-48 w-44 object-contain'
               : 'h-60 w-44 object-contain object-bottom'
           }
         />

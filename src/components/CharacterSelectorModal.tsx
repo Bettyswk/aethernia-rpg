@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { CheckCircle2, Gift, Sparkles, Star, X } from 'lucide-react';
 import { useGame } from '../context/GameContext';
-import { PLAYABLE_CHARACTERS } from '../data/characters';
+import { STANDARD_5STAR_CHARACTERS } from '../data/characters';
 import { soundEngine } from '../utils/soundEngine';
 import { HeroPortrait } from './HeroPortrait';
 
@@ -31,10 +31,11 @@ export function CharacterSelectorModal({ open, onClose }: CharacterSelectorModal
             </div>
             <div>
               <h3 className="font-display text-sm font-black text-amber-200">
-                กล่องพันธสัญญาดารา (เลือก 5★ ฟรี)
+                กล่องพันธสัญญาดารา (เลือก 5★ ตู้ถาวรฟรี)
               </h3>
               <p className="text-[10px] text-amber-100/80">
-                สิทธิ์คงเหลือ: <span className="font-mono font-black text-amber-300">{state.free5StarSelectors}</span> กล่อง · ตัวที่มีอยู่แล้วจะเพิ่ม Eidolon +1
+                เลือก 1 ใน 4 วีรชนตู้ถาวรเริ่มต้น (สิทธิ์คงเหลือ:{' '}
+                <span className="font-mono font-black text-amber-300">{state.free5StarSelectors}</span>)
               </p>
             </div>
           </div>
@@ -66,9 +67,9 @@ export function CharacterSelectorModal({ open, onClose }: CharacterSelectorModal
           </div>
         )}
 
-        {/* 8 Main 5★ Characters Grid */}
+        {/* 4 Standard 5★ Starter Characters Grid */}
         <div className="grid min-h-0 flex-1 grid-cols-2 gap-2 overflow-y-auto py-1">
-          {PLAYABLE_CHARACTERS.map((hero) => {
+          {STANDARD_5STAR_CHARACTERS.map((hero) => {
             const owned = state.ownedHeroIds.includes(hero.id);
             const eidolon = state.heroEidolons[hero.id] ?? 0;
             const canClaim = state.free5StarSelectors > 0;

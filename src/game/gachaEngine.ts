@@ -1,9 +1,17 @@
-import { CHARACTER_MAP, PLAYABLE_CHARACTERS } from '../data/characters';
 import {
-  GACHA_WEAPONS_3STAR,
-  GACHA_WEAPONS_4STAR,
-  GACHA_WEAPONS_5STAR,
-} from '../data/gacha';
+  CHARACTER_MAP,
+  FOUR_STAR_CHARACTERS,
+  LIMITED_5STAR_CHARACTERS,
+  PLAYABLE_CHARACTERS,
+  STANDARD_5STAR_CHARACTERS,
+} from '../data/characters';
+import {
+  SIGNATURE_WEAPONS_5STAR,
+  WEAPONS_3STAR,
+  WEAPONS_4STAR,
+  type OwnedWeaponItem,
+  type WeaponDefinition,
+} from '../data/weapons';
 import type { EquipmentItem } from '../types/equipment';
 import type { BannerType, GachaRarity, GachaState, SummonPullOutcome } from '../types/gacha';
 
@@ -11,8 +19,8 @@ const MAX_HISTORY = 150;
 
 export function createInitialGachaState(): GachaState {
   return {
-    featuredCharacterId: PLAYABLE_CHARACTERS[0].id,
-    featuredWeaponTemplateId: GACHA_WEAPONS_5STAR[0].templateId,
+    featuredCharacterId: LIMITED_5STAR_CHARACTERS[0].id,
+    featuredWeaponTemplateId: SIGNATURE_WEAPONS_5STAR[0].id,
     banners: {
       character: { pity5: 0, pity4: 0, isGuaranteed: false, totalPulls: 0 },
       weapon: { pity5: 0, pity4: 0, isGuaranteed: false, totalPulls: 0 },
@@ -55,6 +63,7 @@ export interface ExecutePullsInput {
   ownedHeroIds: string[];
   heroEidolons: Record<string, number>;
   equipmentBag: EquipmentItem[];
+  weaponBag: OwnedWeaponItem[];
 }
 
 export interface ExecutePullsResult {
@@ -62,6 +71,7 @@ export interface ExecutePullsResult {
   ownedHeroIds: string[];
   heroEidolons: Record<string, number>;
   equipmentBag: EquipmentItem[];
+  weaponBag: OwnedWeaponItem[];
   outcomes: SummonPullOutcome[];
 }
 
@@ -79,6 +89,7 @@ export function executeGachaPulls(input: ExecutePullsInput): ExecutePullsResult 
   const ownedSet = new Set(input.ownedHeroIds);
   const nextEidolons: Record<string, number> = { ...input.heroEidolons };
   const nextBag: EquipmentItem[] = input.equipmentBag.map((item) => ({ ...item }));
+  const nextWeaponBag: OwnedWeaponItem[] = input.weaponBag.map((w) => ({ ...w }));
   const outcomes: SummonPullOutcome[] = [];
 
   const bState = nextGacha.banners[input.banner];
@@ -115,12 +126,19 @@ export function executeGachaPulls(input: ExecutePullsInput): ExecutePullsResult 
             heroId = nextGacha.featuredCharacterId;
             bState.isGuaranteed = false;
           } else {
-            const others = PLAYABLE_CHARACTERS.filter((c) => c.id !== nextGacha.featuredCharacterId);
-            heroId = others[Math.floor(Math.random() * others.length)].id;
+            // Lost 50/50 -> roll 1 of the 4 Standard 5★ heroes (aurelia, orion, gustav, lilith)
+            heroId =
+              STANDARD_5STAR_CHARACTERS[
+                Math.floor(Math.random() * STANDARD_5STAR_CHARACTERS.length)
+              ].id;
             bState.isGuaranteed = true;
           }
         } else {
-          heroId = PLAYABLE_CHARACTERS[Math.floor(Math.random() * PLAYABLE_CHARACTERS.length)].id;
+          // Standard Banner 5★ pool contains ONLY the 4 Standard 5★ heroes
+          heroId =
+            STANDARD_5STAR_CHARACTERS[
+              Math.floor(Math.random() * STANDARD_5STAR_CHARACTERS.length)
+            ].id;
         }
 
         const heroDef = CHARACTER_MAP[heroId] ?? PLAYABLE_CHARACTERS[0];
@@ -162,31 +180,31 @@ export function executeGachaPulls(input: ExecutePullsInput): ExecutePullsResult 
         continue;
       }
 
-      // 5★ Weapon
-      let wpnTpl =
-        GACHA_WEAPONS_5STAR.find((w) => w.templateId === nextGacha.featuredWeaponTemplateId) ??
-        GACHA_WEAPONS_5STAR[0];
+      // 5★ Signature Weapon (from 8 Signature 5★ Weapons pool)
+      let wpnDef: WeaponDefinition =
+        SIGNATURE_WEAPONS_5STAR.find((w) => w.id === nextGacha.featuredWeaponTemplateId) ??
+        SIGNATURE_WEAPONS_5STAR[0];
 
       if (input.banner === 'weapon') {
         if (bState.isGuaranteed || Math.random() < cfg.rateUpChance) {
           bState.isGuaranteed = false;
         } else {
-          const others = GACHA_WEAPONS_5STAR.filter((w) => w.templateId !== wpnTpl.templateId);
-          wpnTpl = others[Math.floor(Math.random() * others.length)] ?? wpnTpl;
+          const others = SIGNATURE_WEAPONS_5STAR.filter((w) => w.id !== wpnDef.id);
+          wpnDef = others[Math.floor(Math.random() * others.length)] ?? wpnDef;
           bState.isGuaranteed = true;
         }
       } else {
-        wpnTpl = GACHA_WEAPONS_5STAR[Math.floor(Math.random() * GACHA_WEAPONS_5STAR.length)];
+        wpnDef = SIGNATURE_WEAPONS_5STAR[Math.floor(Math.random() * SIGNATURE_WEAPONS_5STAR.length)];
       }
 
-      const res = applyWeaponPull(nextBag, wpnTpl, 5);
+      const res = applyOwnedWeaponPull(nextWeaponBag, wpnDef);
       nextGacha.stardust += res.stardustGained;
       outcomes.push({
         id: pullId,
         banner: input.banner,
         itemType: 'weapon',
-        itemId: wpnTpl.templateId,
-        nameTh: wpnTpl.nameTh,
+        itemId: wpnDef.id,
+        nameTh: wpnDef.name,
         rarity: 5,
         badgeText: res.badgeText,
         subText: res.subText,
@@ -197,10 +215,52 @@ export function executeGachaPulls(input: ExecutePullsInput): ExecutePullsResult 
       continue;
     }
 
-    // 4★ or 3★ Weapon
-    const pool = rarity === 4 ? GACHA_WEAPONS_4STAR : GACHA_WEAPONS_3STAR;
-    const wpnTpl = pool[Math.floor(Math.random() * pool.length)];
-    const res = applyWeaponPull(nextBag, wpnTpl, rarity);
+    // 4★ Pool across ALL banners: includes the 4 new 4★ Characters (roland, mia, timmy, vesper) + 4★ Weapons
+    if (rarity === 4 && FOUR_STAR_CHARACTERS.length > 0 && Math.random() < 0.55) {
+      const heroDef =
+        FOUR_STAR_CHARACTERS[Math.floor(Math.random() * FOUR_STAR_CHARACTERS.length)];
+      let badgeText: SummonPullOutcome['badgeText'] = 'NEW!';
+      let subText = `${heroDef.factionLabelTh} · ${heroDef.elementLabelTh}`;
+      let stardustGained = 2;
+
+      if (!ownedSet.has(heroDef.id)) {
+        ownedSet.add(heroDef.id);
+        nextEidolons[heroDef.id] = nextEidolons[heroDef.id] ?? 0;
+      } else {
+        const curE = nextEidolons[heroDef.id] ?? 0;
+        if (curE < 6) {
+          nextEidolons[heroDef.id] = curE + 1;
+          badgeText = 'EIDOLON UP!';
+          subText = `ปลดล็อก Eidolon E${curE + 1} · +4 ละอองดาว`;
+          stardustGained = 4;
+        } else {
+          badgeText = 'MAX E6 (+40 SD)';
+          subText = 'ซ้ำเกิน E6 แปลงเป็น +10 ละอองดาว';
+          stardustGained = 10;
+        }
+      }
+
+      nextGacha.stardust += stardustGained;
+      outcomes.push({
+        id: pullId,
+        banner: input.banner,
+        itemType: 'character',
+        itemId: heroDef.id,
+        nameTh: heroDef.name,
+        rarity: 4,
+        badgeText,
+        subText,
+        stardustGained,
+        pityAtPull,
+        timestamp: now,
+      });
+      continue;
+    }
+
+    // 4★ or 3★ Path Weapon
+    const pool = rarity === 4 ? WEAPONS_4STAR : WEAPONS_3STAR;
+    const wpnDef = pool[Math.floor(Math.random() * pool.length)];
+    const res = applyOwnedWeaponPull(nextWeaponBag, wpnDef);
     const baseDust = rarity === 4 ? 2 : 0;
     const totalDust = res.stardustGained + baseDust;
     nextGacha.stardust += totalDust;
@@ -209,8 +269,8 @@ export function executeGachaPulls(input: ExecutePullsInput): ExecutePullsResult 
       id: pullId,
       banner: input.banner,
       itemType: 'weapon',
-      itemId: wpnTpl.templateId,
-      nameTh: wpnTpl.nameTh,
+      itemId: wpnDef.id,
+      nameTh: wpnDef.name,
       rarity,
       badgeText: res.badgeText,
       subText: baseDust > 0 ? `${res.subText} · +${baseDust} ละอองดาว` : res.subText,
@@ -227,44 +287,45 @@ export function executeGachaPulls(input: ExecutePullsInput): ExecutePullsResult 
     ownedHeroIds: Array.from(ownedSet),
     heroEidolons: nextEidolons,
     equipmentBag: nextBag,
+    weaponBag: nextWeaponBag,
     outcomes,
   };
 }
 
-function applyWeaponPull(
-  bag: EquipmentItem[],
-  tpl: Omit<EquipmentItem, 'uid'>,
-  rarity: GachaRarity,
+function applyOwnedWeaponPull(
+  bag: OwnedWeaponItem[],
+  def: WeaponDefinition,
 ): {
   badgeText: SummonPullOutcome['badgeText'];
   subText: string;
   stardustGained: number;
 } {
-  const existing = bag.find((item) => item.templateId === tpl.templateId);
+  const existing = bag.find((item) => item.weaponId === def.id);
   if (!existing) {
     bag.unshift({
-      ...tpl,
-      uid: `eq_gacha_${Date.now()}_${Math.floor(Math.random() * 100000)}`,
+      uid: `wpn_${def.id}_${Date.now()}_${Math.floor(Math.random() * 100000)}`,
+      weaponId: def.id,
+      level: 1,
       refinement: 1,
     });
     return {
-      badgeText: rarity >= 4 ? 'NEW!' : null,
-      subText: 'อาวุธใหม่ (ขัดเกลา R1)',
+      badgeText: def.rarity >= 4 ? 'NEW!' : null,
+      subText: `อาวุธ ${def.rarity}★ ใหม่ (Lv.1 · R1)`,
       stardustGained: 0,
     };
   }
 
-  const curR = existing.refinement ?? 1;
-  if (curR < 5) {
-    existing.refinement = curR + 1;
+  if (existing.refinement < 5) {
+    const prevR = existing.refinement;
+    existing.refinement = prevR + 1;
     return {
       badgeText: 'REFINE UP!',
-      subText: `ขัดเกลา R${curR} → R${curR + 1} (พลัง +${curR * 25}%)`,
+      subText: `ขัดเกลา R${prevR} → R${existing.refinement}`,
       stardustGained: 0,
     };
   }
 
-  const dust = rarity === 5 ? 20 : rarity === 4 ? 5 : 1;
+  const dust = def.rarity === 5 ? 20 : def.rarity === 4 ? 5 : 1;
   return {
     badgeText: 'MAX R5',
     subText: `ขัดเกลาเต็ม R5 แปลงเป็น +${dust} ละอองดาว`,

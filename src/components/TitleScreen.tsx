@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Crown, KeyRound, LogOut, RotateCcw, Sparkles } from 'lucide-react';
 import { useGame } from '../context/GameContext';
 import { CAMPAIGN_STAGES } from '../data/world';
+import { preloadGameImages } from '../utils/imagePreloader';
 import { soundEngine } from '../utils/soundEngine';
 import { AuthModal } from './AuthModal';
 
@@ -23,6 +24,11 @@ export function TitleScreen() {
   const [confirmReset, setConfirmReset] = useState(false);
   const [bgFailed, setBgFailed] = useState(false);
   const [showAuth, setShowAuth] = useState(false);
+
+  // Preload all 41 character, background, boss, and UI images immediately on Title Screen
+  useEffect(() => {
+    preloadGameImages();
+  }, []);
 
   const savedStage = CAMPAIGN_STAGES[state.currentStageIndex] ?? CAMPAIGN_STAGES[0];
 
@@ -82,8 +88,8 @@ export function TitleScreen() {
         </svg>
       </div>
 
-      {/* Floating CSS Star Dust Particles */}
-      <div className="pointer-events-none absolute inset-0 overflow-hidden">
+      {/* Floating CSS Star Dust Particles (auto-hidden on Low Graphics mode) */}
+      <div className="perf-particle pointer-events-none absolute inset-0 overflow-hidden">
         {STAR_PARTICLES.map((p, idx) => (
           <span
             key={idx}
