@@ -66,8 +66,14 @@ export function CharactersView() {
     upgradeWeaponLevel,
     refineWeapon,
     openCodex,
+    setStarterSelectorOpen,
+    setActiveTab,
   } = useGame();
-  const [selectedId, setSelectedId] = useState<string>(PLAYABLE_CHARACTERS[0].id);
+
+  // Strictly filter to ONLY characters currently owned by this account
+  const ownedCharacters = PLAYABLE_CHARACTERS.filter((c) => state.ownedHeroIds.includes(c.id));
+
+  const [selectedId, setSelectedId] = useState<string>(() => ownedCharacters[0]?.id ?? '');
   const [detailTab, setDetailTab] = useState<
     'overview' | 'skills' | 'weapon' | 'equipment' | 'chronicle'
   >('overview');
@@ -75,10 +81,76 @@ export function CharactersView() {
   const [activeSlot, setActiveSlot] = useState<EquipSlot | null>(null);
   const [imgError, setImgError] = useState(false);
 
-  const def = CHARACTER_MAP[selectedId] ?? PLAYABLE_CHARACTERS[0];
+  // Auto-select the first owned character whenever ownedHeroIds changes (e.g., new account or after claiming starter)
+  useEffect(() => {
+    if (ownedCharacters.length === 0) {
+      if (selectedId !== '') setSelectedId('');
+      return;
+    }
+    if (!ownedCharacters.some((c) => c.id === selectedId)) {
+      setSelectedId(ownedCharacters[0].id);
+      setActiveSlot(null);
+    }
+  }, [state.ownedHeroIds, selectedId]);
+
+  const activeHeroDef = ownedCharacters.find((c) => c.id === selectedId) ?? ownedCharacters[0] ?? null;
+
   useEffect(() => {
     setImgError(false);
-  }, [def.id]);
+  }, [activeHeroDef?.id]);
+
+  // Empty State: New account hasn't picked their Free 5★ Starter Hero yet
+  if (!activeHeroDef) {
+    return (
+      <div className="rpg-bg-stone flex h-full flex-col items-center justify-center p-6 text-center text-slate-100">
+        <div className="rpg-panel-ornate max-w-[340px] rounded-2xl p-6 shadow-2xl">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-amber-400/50 bg-amber-500/15 shadow-[0_0_24px_rgba(251,191,36,0.25)]">
+            <Sparkles className="h-7 w-7 text-amber-300" />
+          </div>
+          <h2 className="font-display mt-3 text-base font-black text-amber-200">
+            ยังไม่มีตัวละครในครอบครอง
+          </h2>
+          <p className="mt-2 text-xs leading-relaxed text-slate-300">
+            ไอดีนี้ยังไม่ได้เลือกตัวละครเริ่มต้น หรือยังไม่ได้อัญเชิญฮีโร่เข้าสู่ทีม
+            กรุณาเปิดกล่องเลือกตัวละคร 5★ ฟรีเพื่อเริ่มต้นการผจญภัย!
+          </p>
+
+          <div className="mt-4 space-y-2">
+            {state.free5StarSelectors > 0 ? (
+              <button
+                type="button"
+                onClick={() => setStarterSelectorOpen(true)}
+                className="rpg-btn-gold flex min-h-[46px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-4 text-xs font-black"
+              >
+                <Sparkles className="h-4 w-4" />
+                เปิดหน้าต่างเลือกตัวละคร 5★ ฟรี ({state.free5StarSelectors})
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setActiveTab('summon')}
+                className="rpg-btn-gold flex min-h-[46px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-4 text-xs font-black"
+              >
+                <Sparkles className="h-4 w-4" />
+                ไปยังหน้าอัญเชิญตัวละคร
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => openCodex('paths')}
+              className="rpg-btn-arcane flex min-h-[42px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl px-4 text-xs font-bold"
+            >
+              <BookOpen className="h-4 w-4" />
+              ดูรายชื่อตัวละครทั้งหมดในคัมภีร์ไร้หน้า
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const def = CHARACTER_MAP[activeHeroDef.id] ?? activeHeroDef;
 
   const level = state.heroLevels[def.id] ?? 1;
   const eidolonLevel = state.heroEidolons[def.id] ?? 0;
@@ -188,9 +260,9 @@ export function CharactersView() {
 
   return (
     <div className="rpg-bg-stone flex h-full flex-col text-slate-100">
-      {/* Horizontal 8-Hero Selector Strip */}
+      {/* Horizontal Owned-Only Hero Roster Bar */}
       <div className="flex shrink-0 gap-1.5 overflow-x-auto border-b border-amber-400/20 bg-[#090d16]/95 p-2">
-        {PLAYABLE_CHARACTERS.map((char) => {
+        {ownedCharacters.map((char) => {
           const active = char.id === def.id;
           const cLv = state.heroLevels[char.id] ?? 1;
           const inTeam = state.formation.includes(char.id);

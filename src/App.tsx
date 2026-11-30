@@ -3,6 +3,7 @@ import { App as CapApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { BottomNavBar } from './components/BottomNavBar';
+import { CharacterSelectorModal } from './components/CharacterSelectorModal';
 import { CodexModal } from './components/CodexModal';
 import { CutsceneOverlay } from './components/CutsceneOverlay';
 import { OfflineRewardsModal } from './components/OfflineRewardsModal';
@@ -28,6 +29,8 @@ function AetherniaShell() {
     dismissOfflinePopup,
     activeCutsceneId,
     finishActiveCutscene,
+    starterSelectorOpen,
+    setStarterSelectorOpen,
   } = useGame();
   const [showExitConfirm, setShowExitConfirm] = useState(false);
 
@@ -114,6 +117,10 @@ function AetherniaShell() {
             <BottomNavBar />
             <OfflineRewardsModal />
             <CodexModal />
+            <CharacterSelectorModal
+              open={starterSelectorOpen}
+              onClose={() => setStarterSelectorOpen(false)}
+            />
           </>
         )}
 

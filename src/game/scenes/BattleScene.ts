@@ -75,9 +75,9 @@ export class BattleScene extends Phaser.Scene {
       this.load.image(`bg_chapter${ch}`, `./assets/backgrounds/bg_chapter${ch}.png`);
     });
 
-    // Load uploaded Hero Pixel Sprites (non-uploaded heroes cleanly use crisp procedural pixel-art fallback)
+    // Load all 16 Playable Hero Pixel Sprites (fallback pixel-art box still active via hasLoadedTexture)
     PLAYABLE_CHARACTERS.forEach((hero) => {
-      if (hero.isLimited && hero.pixelSprite) {
+      if (hero.pixelSprite) {
         const relPath = hero.pixelSprite.startsWith('/') ? `.${hero.pixelSprite}` : hero.pixelSprite;
         this.load.image(`hero_${hero.id}`, relPath);
       }

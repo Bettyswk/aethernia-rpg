@@ -19,7 +19,6 @@ import {
 } from 'lucide-react';
 import { ActionOrderBar } from '../components/ActionOrderBar';
 import { BattleCanvas } from '../components/BattleCanvas';
-import { CharacterSelectorModal } from '../components/CharacterSelectorModal';
 import { CheckInModal } from '../components/CheckInModal';
 import { ConquerorPathModal } from '../components/ConquerorPathModal';
 import { DailyQuestsModal } from '../components/DailyQuestsModal';
@@ -76,7 +75,6 @@ export function BattleHubView() {
     openCodex,
     unclaimedCodexCount,
     conquerorClaimableCount,
-    starterSelectorOpen,
     setStarterSelectorOpen,
   } = useGame();
 
@@ -559,7 +557,6 @@ export function BattleHubView() {
       {/* Modals & Overlays */}
       <DailyQuestsModal open={showQuests} onClose={() => setShowQuests(false)} />
       <CheckInModal open={showCheckIn} onClose={() => setShowCheckIn(false)} />
-      <CharacterSelectorModal open={starterSelectorOpen} onClose={() => setStarterSelectorOpen(false)} />
       <ConquerorPathModal open={showConquerorPath} onClose={() => setShowConquerorPath(false)} />
       <UltimateCutinOverlay cutin={snap.activeUltimateCutin} />
     </div>

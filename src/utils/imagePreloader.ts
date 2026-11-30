@@ -6,7 +6,7 @@ const PRELOAD_IMAGE_URLS: string[] = [
   '/assets/backgrounds/bg_chapter3.png',
   '/assets/backgrounds/bg_chapter4.png',
 
-  // 8 Main Characters (Cut-in 2D Art + Pixel Sprites)
+  // 8 Limited 5★ Main Characters (Cut-in 2D Art + Pixel Sprites)
   '/assets/characters/luciana_cutin.png',
   '/assets/characters/luciana_pixel.png',
   '/assets/characters/caleb_cutin.png',
@@ -23,6 +23,24 @@ const PRELOAD_IMAGE_URLS: string[] = [
   '/assets/characters/serena_pixel.png',
   '/assets/characters/mordred_cutin.png',
   '/assets/characters/mordred_pixel.png',
+
+  // 8 New Standard 5★ & 4★ Characters (Cut-in 2D Art + Pixel Sprites)
+  '/assets/characters/aurelia_cutin.png',
+  '/assets/characters/aurelia_pixel.png',
+  '/assets/characters/orion_cutin.png',
+  '/assets/characters/orion_pixel.png',
+  '/assets/characters/gustav_cutin.png',
+  '/assets/characters/gustav_pixel.png',
+  '/assets/characters/lilith_cutin.png',
+  '/assets/characters/lilith_pixel.png',
+  '/assets/characters/roland_cutin.png',
+  '/assets/characters/roland_pixel.png',
+  '/assets/characters/mia_cutin.png',
+  '/assets/characters/mia_pixel.png',
+  '/assets/characters/timmy_cutin.png',
+  '/assets/characters/timmy_pixel.png',
+  '/assets/characters/vesper_cutin.png',
+  '/assets/characters/vesper_pixel.png',
 
   // 4 Chapter Bosses
   '/assets/enemies/boss_valerian.png',
