@@ -6,6 +6,7 @@ import type {
   HeroEquipmentLoadout,
   HeroSkillLevels,
 } from '../types/equipment';
+import { EXPANSION_ARTIFACT_SETS, EXPANSION_ARTIFACT_TEMPLATES } from './artifacts';
 
 export const EQUIP_SLOTS: { id: EquipSlot; labelTh: string; group: 'armor' | 'ornament' }[] = [
   { id: 'head', labelTh: 'ศิราภรณ์', group: 'armor' },
@@ -50,6 +51,7 @@ export const EQUIPMENT_SETS: Record<EquipmentSetId, EquipmentSetDefinition> = {
       { stat: 'breakEffect', mode: 'flat', value: 0.3 },
     ],
   },
+  ...EXPANSION_ARTIFACT_SETS,
 };
 
 export const EQUIPMENT_TEMPLATES: Omit<EquipmentItem, 'uid'>[] = [
@@ -234,6 +236,7 @@ export const EQUIPMENT_TEMPLATES: Omit<EquipmentItem, 'uid'>[] = [
       { stat: 'energyRegen', mode: 'flat', value: 0.12 },
     ],
   },
+  ...EXPANSION_ARTIFACT_TEMPLATES,
 ];
 
 export function createEmptyLoadout(): HeroEquipmentLoadout {

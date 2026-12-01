@@ -11,6 +11,7 @@ export interface AchievementStats {
   totalAfkClaims: number;
   totalShopPurchases: number;
   weeklyBossWins: number;
+  artifactDungeonClears?: number;
 }
 
 export const DEFAULT_ACHIEVEMENT_STATS: AchievementStats = {
@@ -21,6 +22,7 @@ export const DEFAULT_ACHIEVEMENT_STATS: AchievementStats = {
   totalAfkClaims: 0,
   totalShopPurchases: 0,
   weeklyBossWins: 0,
+  artifactDungeonClears: 0,
 };
 
 export interface AchievementReward {
@@ -44,7 +46,10 @@ export type AchievementMetricKey =
   | 'maxWeaponLevel'
   | 'totalSummons'
   | 'totalSalvaged'
-  | 'totalShopPurchases';
+  | 'totalShopPurchases'
+  | 'explorationChestsOpened'
+  | 'explorationAnchorsUnlocked'
+  | 'artifactDungeonClears';
 
 export interface AchievementDefinition {
   id: string;
@@ -136,6 +141,26 @@ export const ACHIEVEMENTS_LIST: AchievementDefinition[] = [
     rewards: { starGems: 160, starlightDust: 15 },
   },
   {
+    id: 'ach_artifact_dungeon_1',
+    category: 'combat',
+    titleTh: 'นักล่าอาร์ติแฟกต์หน้าใหม่',
+    descTh: 'เคลียร์หรือกวาดล้างดันเจี้ยนอาร์ติแฟกต์ครบ 1 ครั้ง',
+    metric: 'artifactDungeonClears',
+    targetCount: 1,
+    points: 10,
+    rewards: { starGems: 80 },
+  },
+  {
+    id: 'ach_artifact_dungeon_10',
+    category: 'combat',
+    titleTh: 'ผู้พิชิตวิหารและหุบเหว',
+    descTh: 'เคลียร์หรือกวาดล้างดันเจี้ยนอาร์ติแฟกต์ครบ 10 ครั้ง',
+    metric: 'artifactDungeonClears',
+    targetCount: 10,
+    points: 25,
+    rewards: { starGems: 200, standardTickets: 1 },
+  },
+  {
     id: 'ach_tower_30',
     category: 'journey',
     titleTh: 'เจ้าแห่งยอดหอคอยดารา',
@@ -174,6 +199,36 @@ export const ACHIEVEMENTS_LIST: AchievementDefinition[] = [
     targetCount: 50,
     points: 25,
     rewards: { starGems: 200, standardTickets: 1 },
+  },
+  {
+    id: 'ach_explore_chest_3',
+    category: 'journey',
+    titleTh: 'นักสำรวจขุมทรัพย์ I',
+    descTh: 'เปิดหีบสมบัติในโหมดเดินสำรวจโซนครบ 3 ใบ',
+    metric: 'explorationChestsOpened',
+    targetCount: 3,
+    points: 15,
+    rewards: { starGems: 100, starlightDust: 10 },
+  },
+  {
+    id: 'ach_explore_chest_10',
+    category: 'journey',
+    titleTh: 'นักล่าสมบัติแห่งเอเธอร์เนีย',
+    descTh: 'เปิดหีบสมบัติในโหมดเดินสำรวจโซนครบ 10 ใบ',
+    metric: 'explorationChestsOpened',
+    targetCount: 10,
+    points: 25,
+    rewards: { starGems: 250, limitedTickets: 1 },
+  },
+  {
+    id: 'ach_explore_anchor_4',
+    category: 'journey',
+    titleTh: 'ผู้เชื่อมเครือข่ายดาราจักร',
+    descTh: 'ปลดล็อกเสาวาร์ปดาราจักรในโหมดสำรวจครบทั้ง 4 บท',
+    metric: 'explorationAnchorsUnlocked',
+    targetCount: 4,
+    points: 30,
+    rewards: { starGems: 300, limitedTickets: 1 },
   },
 
   // =========================================================================
@@ -462,6 +517,8 @@ export interface RetroactiveProgressInput {
   weaponBag: OwnedWeaponItem[];
   equipmentBag: EquipmentItem[];
   totalGachaPullsFallback: number;
+  explorationChestsOpened?: number;
+  explorationAnchorsUnlocked?: number;
 }
 
 /** Computes live + retroactive progress for any achievement without ever returning NaN. */
@@ -519,6 +576,12 @@ export function evaluateAchievementProgress(
       return Math.max(0, s.totalSalvaged || 0);
     case 'totalShopPurchases':
       return Math.max(0, s.totalShopPurchases || 0);
+    case 'explorationChestsOpened':
+      return Math.max(0, input.explorationChestsOpened || 0);
+    case 'explorationAnchorsUnlocked':
+      return Math.max(0, input.explorationAnchorsUnlocked || 0);
+    case 'artifactDungeonClears':
+      return Math.max(0, s.artifactDungeonClears || 0);
   }
 }
 

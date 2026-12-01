@@ -173,29 +173,24 @@ export function computeHeroTotalStats(
     }
   }
 
-  // 3. Equipped 6-slot Artifacts (4 Armor slots + 2 Planar Ornament slots, +0..+15 enhance = +8%/lv)
-  const armorSetCounts: Partial<Record<EquipmentSetId, number>> = {};
-  const ornamentSetCounts: Partial<Record<EquipmentSetId, number>> = {};
+  // 3. Equipped 6-slot Artifacts (all 6 slots count toward 2pc / 4pc set bonuses!)
+  const totalSetCounts: Partial<Record<EquipmentSetId, number>> = {};
   if (loadout && Array.isArray(equipmentBag)) {
     const bagMap = new Map(equipmentBag.map((item) => [item.uid, item]));
-    (Object.entries(loadout) as [string, string | null][]).forEach(([slotKey, uid]) => {
+    (Object.entries(loadout) as [string, string | null][]).forEach(([, uid]) => {
       if (!uid) return;
       const item = bagMap.get(uid);
       if (!item) return;
       const rawEnh = Number.isFinite(item.enhanceLevel) ? (item.enhanceLevel ?? 0) : 0;
       const enhanceScale = 1 + Math.max(0, Math.min(15, rawEnh)) * 0.08;
       applyMods(item.bonuses, enhanceScale);
-      if (slotKey === 'relic' || slotKey === 'weapon') {
-        ornamentSetCounts[item.setId] = (ornamentSetCounts[item.setId] ?? 0) + 1;
-      } else {
-        armorSetCounts[item.setId] = (armorSetCounts[item.setId] ?? 0) + 1;
-      }
+      totalSetCounts[item.setId] = (totalSetCounts[item.setId] ?? 0) + 1;
     });
   }
 
-  // 4. Active 2/4-piece Armor Set Bonuses + 2-piece Planar Ornament Set Bonuses
+  // 4. Active 2/4-piece Artifact Set Bonuses (works for all 5 sets including Glacial Bastion & Void Stalker!)
   const activeSetBonuses: { setId: EquipmentSetId; nameTh: string; pieces: number }[] = [];
-  (Object.entries(armorSetCounts) as [EquipmentSetId, number][]).forEach(([setId, count]) => {
+  (Object.entries(totalSetCounts) as [EquipmentSetId, number][]).forEach(([setId, count]) => {
     const setDef = EQUIPMENT_SETS[setId];
     if (!setDef) return;
     if (count >= 2) {
@@ -205,13 +200,6 @@ export function computeHeroTotalStats(
     if (count >= 4) {
       applyMods(setDef.fourPieceBonuses);
     }
-  });
-  (Object.entries(ornamentSetCounts) as [EquipmentSetId, number][]).forEach(([setId, count]) => {
-    const setDef = EQUIPMENT_SETS[setId];
-    if (!setDef || count < 2) return;
-    flatBonus.critRate += 0.1;
-    flatBonus.breakEffect += 0.15;
-    activeSetBonuses.push({ setId, nameTh: `${setDef.nameTh} (ประดับดารา)`, pieces: 2 });
   });
 
   return {

@@ -2,7 +2,12 @@ import type { ElementId } from '../data/lore';
 
 export type EquipSlot = 'weapon' | 'head' | 'hands' | 'body' | 'feet' | 'relic';
 
-export type EquipmentSetId = 'solarion_flame' | 'astral_storm' | 'sylvan_vitality';
+export type EquipmentSetId =
+  | 'solarion_flame'
+  | 'astral_storm'
+  | 'sylvan_vitality'
+  | 'glacial_bastion'
+  | 'void_stalker';
 
 export type StatKey =
   | 'hp'

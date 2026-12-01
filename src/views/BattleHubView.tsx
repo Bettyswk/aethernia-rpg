@@ -21,10 +21,12 @@ import {
   VolumeX,
   Zap,
 } from 'lucide-react';
+import { ActionOrderBar } from '../components/ActionOrderBar';
 import { BattleCanvas } from '../components/BattleCanvas';
 import { DailyQuestsModal } from '../components/DailyQuestsModal';
 import { FantasyIcon } from '../components/FantasyIcon';
 import { HeroPortrait } from '../components/HeroPortrait';
+import { McAvatar } from '../components/McAvatar';
 import { SettingsModal } from '../components/SettingsModal';
 import { UltimateCutinOverlay } from '../components/UltimateCutinOverlay';
 import { useGame } from '../context/GameContext';
@@ -70,6 +72,7 @@ export function BattleHubView() {
     openEventsHub,
     openShop,
     canClaimDailyFreeSupply,
+    openMcProfile,
   } = useGame();
 
   const snap = useSyncExternalStore(combatEngine.subscribe, combatEngine.getSnapshot);
@@ -112,7 +115,8 @@ export function BattleHubView() {
     );
   }, [snap.heroes]);
 
-  const leadHeroId = snap.heroes[0]?.id ?? state.ownedHeroIds[0] ?? 'luciana';
+  const mcDisplayName =
+    state.mcName || activeAccount?.displayName || 'ผู้จารึกแห่งเอเธอร์เนีย';
 
   const claimableQuestCount =
     Object.values(state.dailyQuests.quests).filter((q) => q.progress >= q.target && !q.claimed)
@@ -167,29 +171,41 @@ export function BattleHubView() {
         {/* Soft atmospheric top & bottom vignette so floating HUD stays crisp */}
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#060913]/75 via-transparent to-[#060913]/92" />
 
-        {/* Centered HD Antialiased Phaser 3 Battle Stage (transparent over HD backdrop!) */}
+        {/* Centered HD Antialiased Phaser 3 Battle Stage (Auto-Battle Only) */}
         <div className="absolute inset-x-0 top-[9%] bottom-[25%] flex items-center justify-center">
           <div className="relative h-full w-full">
-            <BattleCanvas />
+            <BattleCanvas mode="battle" />
           </div>
         </div>
       </div>
 
-      {/* ================================================================ */}
-      {/* LAYER 1: TOP-LEFT FLOATING PROFILE CAPSULE + GEMS & SETTINGS     */}
+        {/* Left-Edge HSR-Style Action Order Bar (Battle Tab Only) */}
+        <ActionOrderBar
+          entries={snap.actionOrder}
+          activeActorId={snap.activeActorId}
+          isLowGfx={isLowGfx}
+        />
+
+        {/* ================================================================ */}
+      {/* LAYER 1: TOP-LEFT FLOATING MC PROFILE CAPSULE + GEMS & SETTINGS  */}
       {/* ================================================================ */}
       <div
         className="absolute top-0 left-2.5 z-20 flex max-w-[235px] flex-col gap-1.5"
         style={{ paddingTop: 'max(0.65rem, env(safe-area-inset-top))' }}
       >
-        {/* Translucent Profile Capsule */}
-        <div
-          className={`flex items-center gap-2 rounded-2xl border px-2 py-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.45)] ${glassClass}`}
+        {/* Translucent MC Profile Capsule (tap to switch Male/Female MC) */}
+        <button
+          type="button"
+          onClick={() => {
+            soundEngine.playClick();
+            openMcProfile();
+          }}
+          className={`flex cursor-pointer items-center gap-2 rounded-2xl border px-2 py-1.5 text-left shadow-[0_8px_24px_rgba(0,0,0,0.45)] transition-all hover:border-amber-300 active:scale-95 ${glassClass}`}
+          title="แตะเพื่อเปลี่ยนเพศตัวละครหลัก (MC ชาย/หญิง) และชื่อผู้จารึก"
         >
           <div className="relative shrink-0">
-            <HeroPortrait
-              heroId={leadHeroId}
-              variant="avatar"
+            <McAvatar
+              gender={state.mcGender}
               className="h-10 w-10 rounded-xl border border-amber-300/70 shadow-[0_0_12px_rgba(251,191,36,0.35)]"
             />
             <span className="absolute -right-1 -bottom-1 flex items-center rounded-md border border-amber-300/60 bg-slate-950/95 px-1 py-0.2 font-mono text-[8px] font-black text-amber-200">
@@ -199,7 +215,7 @@ export function BattleHubView() {
 
           <div className="min-w-0 flex-1">
             <p className="truncate text-[11px] leading-snug font-black text-amber-100">
-              {activeAccount ? activeAccount.displayName : 'ผู้จารึกแห่งเอเธอร์เนีย'}
+              {mcDisplayName}
             </p>
             <div className="mt-0.5 flex items-center gap-1 text-[10px] font-bold text-amber-300">
               <Crown className="h-3 w-3 shrink-0 text-amber-400" />
@@ -208,7 +224,7 @@ export function BattleHubView() {
               </span>
             </div>
           </div>
-        </div>
+        </button>
 
         {/* Minimal Astral Gems + Audio & Settings Row */}
         <div className="flex items-center gap-1.5">
@@ -501,7 +517,7 @@ export function BattleHubView() {
       </div>
 
       {/* ================================================================ */}
-      {/* LAYER 4: FLOATING BOTTOM DOCK (AFK CHEST + SP + 4 HERO CARDS)    */}
+      {/* LAYER 4: FLOATING BOTTOM DOCK (AFK CHEST + 4 HERO BATTLE CARDS)  */}
       {/* ================================================================ */}
       <div
         className="pointer-events-none absolute right-0 bottom-0 left-0 z-20 flex flex-col gap-2 px-2.5"

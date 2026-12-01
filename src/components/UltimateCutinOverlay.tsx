@@ -4,7 +4,7 @@ import { CHARACTER_MAP } from '../data/characters';
 import type { ElementId } from '../data/lore';
 
 interface UltimateCutinOverlayProps {
-  cutin: { heroId: string; startedAt: number } | null;
+  cutin: { heroId: string; startedAt: number; durationMs?: number } | null;
 }
 
 const ELEMENT_BEAM_GRADIENT: Record<ElementId, string> = {
@@ -18,6 +18,10 @@ const ELEMENT_BEAM_GRADIENT: Record<ElementId, string> = {
   dark: 'from-fuchsia-700 via-rose-500 to-purple-500',
 };
 
+/**
+ * Snappy ~0.7s HSR/AFK-Journey diagonal slash Ultimate Cut-in Banner,
+ * dynamically scaled by 1x / 2x / 3x combat speed.
+ */
 export function UltimateCutinOverlay({ cutin }: UltimateCutinOverlayProps) {
   const [imgError, setImgError] = useState(false);
 
@@ -31,89 +35,82 @@ export function UltimateCutinOverlay({ cutin }: UltimateCutinOverlayProps) {
 
   const beamGrad = ELEMENT_BEAM_GRADIENT[def.element] ?? ELEMENT_BEAM_GRADIENT.light;
   const imgSrc = def.cutinImage;
+  const durMs = cutin.durationMs ?? 720;
 
   return (
     <div
       key={`${cutin.heroId}_${cutin.startedAt}`}
-      className="pointer-events-none absolute inset-0 z-50 flex flex-col justify-center overflow-hidden bg-slate-950/88"
+      className="pointer-events-none absolute inset-0 z-50 flex flex-col justify-center overflow-hidden bg-slate-950/65"
     >
-      {/* Diagonal Elemental Light Beam */}
+      {/* Angled Elemental Slash Ribbon */}
       <div
-        className={`animate-cutin-slash absolute -inset-x-24 top-1/4 h-44 bg-gradient-to-r opacity-90 blur-[1px] ${beamGrad}`}
-      />
-      <div
-        className={`animate-cutin-slash absolute -inset-x-24 top-[42%] h-6 bg-white/80`}
-      />
+        className="relative -mx-6 -skew-y-3 overflow-hidden border-y-2 border-amber-300/90 bg-[#090d16]/95 py-2 shadow-[0_0_40px_rgba(251,191,36,0.55)]"
+        style={{
+          animation: `cutin-art-pop ${durMs}ms cubic-bezier(0.16, 1, 0.3, 1) forwards`,
+        }}
+      >
+        {/* Glowing Elemental Streak */}
+        <div
+          className={`absolute inset-0 bg-gradient-to-r opacity-35 ${beamGrad}`}
+        />
+        <div className="absolute inset-x-0 top-1/2 h-[2px] -translate-y-1/2 bg-white/60 blur-[1px]" />
 
-      {/* 16:9 Dramatic Face/Eyes Zoom Cut-in (Smart Auto-Crop: object-cover object-top scale-110) */}
-      <div className="animate-cutin-art relative z-10 mx-auto flex w-full max-w-[380px] items-center justify-center px-4">
-        {!imgError ? (
-          <div className="relative aspect-video w-full overflow-hidden rounded-2xl border-2 border-amber-300/90 bg-slate-950/80 shadow-[0_0_32px_rgba(251,191,36,0.65)]">
-            <img
-              src={imgSrc}
-              alt={def.name}
-              onError={() => setImgError(true)}
-              className="h-full w-full scale-110 object-cover object-top"
-            />
-            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/75 via-transparent to-slate-950/20" />
+        {/* Content Row: 2D Cut-in Portrait + Ultimate Name */}
+        <div className="relative z-10 mx-auto flex max-w-[440px] items-center gap-3 px-6 py-1">
+          {/* 2D Cut-in Artwork (/assets/characters/{id}_cutin.png) */}
+          <div className="relative h-28 w-44 shrink-0 overflow-hidden rounded-xl border-2 border-amber-300/90 bg-slate-950/85 shadow-[0_0_24px_rgba(251,191,36,0.55)]">
+            {!imgError ? (
+              <img
+                src={imgSrc}
+                alt={def.name}
+                onError={() => setImgError(true)}
+                className="h-full w-full scale-110 object-cover object-top"
+              />
+            ) : (
+              <div
+                className="flex h-full w-full flex-col items-center justify-center p-2 text-center"
+                style={{
+                  background: `linear-gradient(155deg, ${def.cssColor}dd 0%, #0f172aee 75%)`,
+                }}
+              >
+                <Sparkles className="h-9 w-9 text-amber-200" />
+                <span className="mt-1 text-xs leading-relaxed font-black text-white">
+                  {def.name}
+                </span>
+              </div>
+            )}
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-transparent via-transparent to-slate-950/60" />
           </div>
-        ) : (
-          /* Stylish 2D Anime Cut-in Fallback Card */
-          <div
-            className="relative flex h-60 w-44 flex-col items-center justify-between overflow-hidden rounded-2xl border-2 border-amber-300/90 p-3 shadow-[0_0_32px_rgba(251,191,36,0.55)]"
-            style={{
-              background: `linear-gradient(155deg, ${def.cssColor}dd 0%, #0f172aee 70%)`,
-            }}
-          >
-            <div className="flex w-full items-center justify-between">
-              <span className="rounded bg-black/50 px-1.5 py-0.5 font-mono text-[9px] font-black text-amber-300">
-                {def.elementLabelTh}
-              </span>
-              <span className="flex items-center gap-0.5">
-                {Array.from({ length: def.rarity }, (_, idx) => (
-                  <Star key={idx} className="h-2.5 w-2.5 fill-amber-300 text-amber-300" />
-                ))}
+
+          {/* Ultimate Title & Stars */}
+          <div className="min-w-0 flex-1">
+            <div className="inline-flex items-center gap-1 rounded-full border border-amber-300/75 bg-slate-950/90 px-2 py-0.5">
+              {Array.from({ length: def.rarity }, (_, i) => (
+                <Star key={i} className="h-2.5 w-2.5 fill-amber-300 text-amber-300" />
+              ))}
+              <span className="ml-0.5 font-mono text-[9px] font-black tracking-widest text-amber-300">
+                ULTIMATE
               </span>
             </div>
 
-            {/* Stylized 2D Emblem Avatar */}
-            <div className="relative flex h-24 w-24 items-center justify-center rounded-full border-4 border-white/75 bg-slate-950/60 shadow-inner">
-              <Sparkles className="h-12 w-12 text-amber-200" />
-              <span className="absolute -bottom-2 rounded-full bg-amber-400 px-2 py-0.5 text-[9px] font-black text-slate-950">
-                {def.name}
-              </span>
-            </div>
+            <h2 className="mt-1 bg-gradient-to-r from-white via-amber-200 to-amber-400 bg-clip-text text-lg leading-relaxed font-black text-transparent drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)]">
+              {def.ultimate.nameTh}
+            </h2>
 
-            <div className="w-full rounded-lg bg-black/55 px-2 py-1 text-center">
-              <p className="text-[10px] font-bold text-white">{def.titleTh}</p>
-              <p className="text-[8px] text-amber-200">{def.pathLabelTh}</p>
-            </div>
+            <p className="truncate text-[11px] leading-relaxed font-bold text-amber-100/90">
+              {def.name} · {def.titleTh}
+            </p>
           </div>
-        )}
-      </div>
-
-      {/* Ultimate Name, 5★ Stars & Dramatic Quote */}
-      <div className="animate-cutin-text relative z-20 -mt-12 px-5">
-        <div className="inline-flex items-center gap-1 rounded-full border border-amber-300/70 bg-slate-950/90 px-2.5 py-0.5">
-          {Array.from({ length: def.rarity }, (_, i) => (
-            <Star key={i} className="h-3 w-3 fill-amber-300 text-amber-300" />
-          ))}
-          <span className="ml-1 font-mono text-[10px] font-black tracking-widest text-amber-300">
-            ULTIMATE
-          </span>
         </div>
-
-        <h2 className="mt-1.5 bg-gradient-to-r from-white via-amber-200 to-amber-400 bg-clip-text text-2xl font-black tracking-wide text-transparent drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">
-          {def.ultimate.nameTh}
-        </h2>
-
-        <p className="mt-1.5 rounded-xl border-l-4 border-amber-400 bg-slate-950/85 px-3 py-2 text-xs font-semibold italic text-amber-100 shadow-lg">
-          "{def.ultimateQuote}"
-        </p>
       </div>
 
-      {/* End Flash Effect (at ~1.0s - 1.2s) */}
-      <div className="animate-cutin-flash pointer-events-none absolute inset-0 z-30 bg-white" />
+      {/* Brief Radiant Flash */}
+      <div
+        className="pointer-events-none absolute inset-0 z-30 bg-white/75"
+        style={{
+          animation: `cutin-flash ${durMs}ms ease-out forwards`,
+        }}
+      />
     </div>
   );
 }

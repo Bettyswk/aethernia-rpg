@@ -3,6 +3,7 @@ import {
   Backpack,
   BookMarked,
   Compass,
+  Mail,
   Menu,
   ScrollText,
   Settings,
@@ -43,6 +44,13 @@ export function BottomNavBar({ floating = false }: BottomNavBarProps) {
     canClaimDailyFreeSupply,
     openAchievements,
     unclaimedAchievementsCount,
+    openResonance,
+    resonanceLevel,
+    openLabyrinth,
+    openArtifactDungeon,
+    state,
+    openMailbox,
+    unreadOrUnclaimedMailCount,
   } = useGame();
   const perf = useSyncExternalStore(performanceSettings.subscribe, performanceSettings.getSnapshot);
   const snap = useSyncExternalStore(combatEngine.subscribe, combatEngine.getSnapshot);
@@ -147,7 +155,10 @@ export function BottomNavBar({ floating = false }: BottomNavBarProps) {
           }`}
           aria-label="เมนูเสริม"
         >
-          {(unclaimedCodexCount > 0 || canClaimDailyFreeSupply || unclaimedAchievementsCount > 0) &&
+          {(unclaimedCodexCount > 0 ||
+            canClaimDailyFreeSupply ||
+            unclaimedAchievementsCount > 0 ||
+            unreadOrUnclaimedMailCount > 0) &&
             !drawerOpen && (
               <span className="absolute top-1.5 right-2 h-2 w-2 rounded-full bg-rose-500 ring-2 ring-slate-950" />
             )}
@@ -182,6 +193,80 @@ export function BottomNavBar({ floating = false }: BottomNavBarProps) {
                   {unclaimedAchievementsCount}
                 </span>
               )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                setDrawerOpen(false);
+                openMailbox();
+              }}
+              className="flex min-h-[40px] w-full cursor-pointer items-center justify-between rounded-xl border border-amber-300/45 bg-amber-950/35 px-3 py-2 text-left text-xs font-bold text-amber-100 hover:border-amber-300"
+            >
+              <span className="flex items-center gap-2">
+                <Mail className="h-4 w-4 text-amber-300" />
+                กล่องจดหมาย (Mailbox)
+              </span>
+              {unreadOrUnclaimedMailCount > 0 && (
+                <span className="rounded-full bg-rose-500 px-1.5 py-0.5 font-mono text-[9px] font-black text-white">
+                  {unreadOrUnclaimedMailCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                setDrawerOpen(false);
+                openArtifactDungeon();
+              }}
+              className="flex min-h-[40px] w-full cursor-pointer items-center justify-between rounded-xl border border-amber-400/50 bg-amber-950/40 px-3 py-2 text-left text-xs leading-relaxed font-bold text-amber-100 hover:border-amber-300"
+            >
+              <span className="flex items-center gap-2">
+                <Shield className="h-4 w-4 text-amber-300" />
+                ดันเจี้ยนอาร์ติแฟกต์ (เซ็ต 5★)
+              </span>
+              <span className="rounded-full bg-cyan-400/20 px-1.5 py-0.5 font-mono text-[9px] font-black text-cyan-200">
+                ⚡ {state.astralStamina ?? 120}/120
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                setDrawerOpen(false);
+                openLabyrinth();
+              }}
+              className="flex min-h-[40px] w-full cursor-pointer items-center justify-between rounded-xl border border-violet-400/45 bg-violet-950/40 px-3 py-2 text-left text-xs font-bold text-violet-100 hover:border-violet-300"
+            >
+              <span className="flex items-center gap-2">
+                <Compass className="h-4 w-4 text-violet-300" />
+                เขาวงกตดาราจักร (7 ห้อง)
+              </span>
+              <span className="rounded-full bg-violet-400/20 px-1.5 py-0.5 text-[9px] font-black text-violet-200">
+                Endgame
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                setDrawerOpen(false);
+                openResonance();
+              }}
+              className="flex min-h-[40px] w-full cursor-pointer items-center justify-between rounded-xl border border-cyan-400/40 bg-cyan-950/35 px-3 py-2 text-left text-xs font-bold text-cyan-100 hover:border-cyan-300"
+            >
+              <span className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-cyan-300" />
+                แท่นเชื่อมพลังดาราจักร
+              </span>
+              <span className="rounded-full bg-cyan-400/20 px-1.5 py-0.5 font-mono text-[9px] font-black text-cyan-200">
+                Lv.{resonanceLevel}
+              </span>
             </button>
 
             <button

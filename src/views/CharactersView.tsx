@@ -6,6 +6,7 @@ import {
   Info,
   Lock,
   MessageSquareQuote,
+  RotateCcw,
   ScrollText,
   Shield,
   Sparkles,
@@ -15,6 +16,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { ArtifactIcon } from '../components/ArtifactIcon';
 import { FantasyIcon } from '../components/FantasyIcon';
 import { HeroPortrait } from '../components/HeroPortrait';
 import { useGame } from '../context/GameContext';
@@ -70,6 +72,13 @@ export function CharactersView() {
     openCodex,
     setStarterSelectorOpen,
     setActiveTab,
+    openResonance,
+    resonanceLevel,
+    effectiveHeroLevels,
+    getHeroResetRefund,
+    resetHeroLevel,
+    quickEquipHero,
+    unequipAllHero,
   } = useGame();
 
   // Strictly filter to ONLY characters currently owned by this account
@@ -82,6 +91,7 @@ export function CharactersView() {
   const [selectedSkillKey, setSelectedSkillKey] = useState<keyof HeroSkillLevels>('skill');
   const [activeSlot, setActiveSlot] = useState<EquipSlot | null>(null);
   const [imgError, setImgError] = useState(false);
+  const [showResetConfirm, setShowResetConfirm] = useState(false);
 
   // Auto-select the first owned character whenever ownedHeroIds changes (e.g., new account or after claiming starter)
   useEffect(() => {
@@ -154,7 +164,16 @@ export function CharactersView() {
 
   const def = CHARACTER_MAP[activeHeroDef.id] ?? activeHeroDef;
 
-  const level = state.heroLevels[def.id] ?? 1;
+  const rawLevel = state.heroLevels[def.id] ?? 1;
+  const isResonated = (state.resonanceSlots ?? []).includes(def.id);
+  const level = effectiveHeroLevels[def.id] ?? rawLevel;
+  const resetRefund = getHeroResetRefund(def.id);
+  const canResetHero =
+    !isResonated &&
+    (rawLevel >= 2 ||
+      resetRefund.gold > 0 ||
+      resetRefund.soulShards > 0 ||
+      resetRefund.skillTomes > 0);
   const eidolonLevel = state.heroEidolons[def.id] ?? 0;
   const skillLevels = state.heroSkillLevels[def.id] ?? createDefaultSkillLevels();
   const effectiveSkillLevels = getEffectiveSkillLevelsWithEidolon(skillLevels, eidolonLevel);
@@ -391,26 +410,51 @@ export function CharactersView() {
               </span>
             </div>
 
-            {/* Touch-Friendly Level-Up Row (min-h-42px) */}
-            <div className="mt-3 flex w-full max-w-[320px] items-center gap-2">
+            {/* Touch-Friendly Level-Up, Resonance & Reset Row */}
+            <div className="mt-3 flex w-full max-w-[340px] flex-wrap items-center gap-1.5">
               <button
                 type="button"
+                disabled={isResonated || rawLevel >= 80 || !canAffordLv}
                 onClick={() => upgradeHeroLevel(def.id, 1, false)}
-                className={`min-h-[42px] flex-1 cursor-pointer rounded-xl px-3 text-xs font-black transition-all ${
-                  canAffordLv
-                    ? 'rpg-btn-gold'
-                    : 'border border-slate-700 bg-slate-900/80 text-slate-400'
+                className={`min-h-[42px] flex-1 rounded-xl px-2 text-xs font-black ${
+                  !isResonated && rawLevel < 80 && canAffordLv
+                    ? 'rpg-btn-gold cursor-pointer'
+                    : 'cursor-not-allowed border border-slate-700 bg-slate-800/80 text-slate-500'
                 }`}
               >
-                อัปเลเวล +1 ({lvGoldCost}G · {lvShardCost}S)
+                {isResonated
+                  ? `เชื่อมพลัง Lv.${level}`
+                  : `อัปเลเวล +1 (${lvGoldCost}G · ${lvShardCost}S)`}
               </button>
+              {!isResonated && (
+                <button
+                  type="button"
+                  onClick={() => upgradeHeroLevel(def.id, 10, true)}
+                  className="rpg-btn-arcane min-h-[42px] cursor-pointer rounded-xl px-3 text-xs font-bold text-cyan-200"
+                >
+                  +10 Lv
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => upgradeHeroLevel(def.id, 10, true)}
-                className="rpg-btn-arcane min-h-[42px] cursor-pointer rounded-xl px-3.5 text-xs font-bold text-cyan-200"
+                onClick={() => openResonance()}
+                className="flex min-h-[42px] cursor-pointer items-center gap-1 rounded-xl border border-cyan-400/55 bg-cyan-950/65 px-2.5 text-[10.5px] font-black text-cyan-200 hover:border-cyan-300 active:scale-95"
+                title="เปิดแท่นเชื่อมพลังดาราจักร (Resonance Crystal)"
               >
-                +10 Lv
+                <Sparkles className="h-3.5 w-3.5" />
+                แท่นเชื่อม Lv.{resonanceLevel}
               </button>
+              {canResetHero && (
+                <button
+                  type="button"
+                  onClick={() => setShowResetConfirm(true)}
+                  className="flex min-h-[42px] cursor-pointer items-center gap-1 rounded-xl border border-rose-400/55 bg-rose-950/55 px-2.5 text-[10.5px] font-black text-rose-200 hover:border-rose-300 active:scale-95"
+                  title="รีเซ็ตเลเวลและสกิล คืนทรัพยากร 100%"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  รีเซ็ต
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -444,6 +488,28 @@ export function CharactersView() {
             );
           })}
         </div>
+
+        {/* Quick Equip & Unequip All Bar for Weapon & Artifact Tabs */}
+        {(detailTab === 'weapon' || detailTab === 'equipment') && (
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => quickEquipHero(def.id)}
+              className="rpg-btn-gold flex min-h-[40px] cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 text-[11px] leading-relaxed font-black active:scale-95"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              สวมใส่อัตโนมัติ (Quick Equip)
+            </button>
+            <button
+              type="button"
+              onClick={() => unequipAllHero(def.id)}
+              className="flex min-h-[40px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-rose-400/50 bg-rose-950/45 px-3 text-[11px] leading-relaxed font-black text-rose-200 hover:border-rose-300 active:scale-95"
+            >
+              <X className="h-3.5 w-3.5" />
+              ถอดทั้งหมด
+            </button>
+          </div>
+        )}
 
         {/* TAB 1: Overview & Full 8-Stat Panel */}
         {detailTab === 'overview' && (
@@ -889,16 +955,24 @@ export function CharactersView() {
                       </div>
 
                       {item ? (
-                        <div className="mt-1">
-                          <p className="truncate text-[11px] font-black text-white">
-                            {item.nameTh}
-                            <span className="ml-1 font-mono text-[10px] text-amber-300">
-                              +{item.enhanceLevel ?? 0}
-                            </span>
-                          </p>
-                          <p className="mt-0.5 truncate font-mono text-[9px] opacity-90">
-                            {item.bonuses.map(formatModifierLabel).join(' · ')}
-                          </p>
+                        <div className="mt-1 flex items-center gap-2">
+                          <ArtifactIcon
+                            setId={item.setId}
+                            slot={item.slot}
+                            rarity={item.rarity}
+                            className="h-8 w-8 rounded-lg"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-[11px] font-black text-white">
+                              {item.nameTh}
+                              <span className="ml-1 font-mono text-[10px] text-amber-300">
+                                +{item.enhanceLevel ?? 0}
+                              </span>
+                            </p>
+                            <p className="mt-0.5 truncate font-mono text-[9px] opacity-90">
+                              {item.bonuses.map(formatModifierLabel).join(' · ')}
+                            </p>
+                          </div>
                         </div>
                       ) : (
                         <p className="mt-2 text-center text-[10px] font-semibold text-slate-500">
@@ -955,16 +1029,24 @@ export function CharactersView() {
                       </div>
 
                       {item ? (
-                        <div className="mt-1">
-                          <p className="truncate text-[11px] font-black text-white">
-                            {item.nameTh}
-                            <span className="ml-1 font-mono text-[10px] text-amber-300">
-                              +{item.enhanceLevel ?? 0}
-                            </span>
-                          </p>
-                          <p className="mt-0.5 truncate font-mono text-[9px] opacity-90">
-                            {item.bonuses.map(formatModifierLabel).join(' · ')}
-                          </p>
+                        <div className="mt-1 flex items-center gap-2">
+                          <ArtifactIcon
+                            setId={item.setId}
+                            slot={item.slot}
+                            rarity={item.rarity}
+                            className="h-8 w-8 rounded-lg"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-[11px] font-black text-white">
+                              {item.nameTh}
+                              <span className="ml-1 font-mono text-[10px] text-amber-300">
+                                +{item.enhanceLevel ?? 0}
+                              </span>
+                            </p>
+                            <p className="mt-0.5 truncate font-mono text-[9px] opacity-90">
+                              {item.bonuses.map(formatModifierLabel).join(' · ')}
+                            </p>
+                          </div>
                         </div>
                       ) : (
                         <p className="mt-2 text-center text-[10px] font-semibold text-slate-500">
@@ -977,21 +1059,65 @@ export function CharactersView() {
               </div>
             </div>
 
-            {/* 2-Piece / 4-Piece Set Bonus Summary Bar */}
-            <div className="arcane-glass rounded-xl p-2.5 text-[10px]">
-              <p className="font-bold text-amber-300">โบนัสเซ็ตอุปกรณ์ที่ทำงานอยู่ (2 ชิ้น / 4 ชิ้น):</p>
+            {/* 2-Piece / 4-Piece Active Set Bonus Summary Bar (Gold Highlighted) */}
+            <div
+              className={`rounded-2xl border p-3 text-[10px] transition-all ${
+                stats.activeSetBonuses.length > 0
+                  ? 'border-amber-400/50 bg-gradient-to-br from-amber-950/35 via-slate-950/85 to-indigo-950/45 shadow-[0_0_18px_rgba(251,191,36,0.16)]'
+                  : 'arcane-glass border-slate-800/80'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="flex items-center gap-1.5 font-black text-amber-300">
+                  <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+                  โบนัสเซ็ตอาร์ติแฟกต์ที่ทำงานอยู่ (2 ชิ้น / 4 ชิ้น)
+                </p>
+                {stats.activeSetBonuses.length > 0 && (
+                  <span className="rounded-full border border-amber-300/60 bg-amber-400/20 px-2 py-0.5 font-mono text-[9px] font-black text-amber-200">
+                    ACTIVE {stats.activeSetBonuses.length}
+                  </span>
+                )}
+              </div>
               {stats.activeSetBonuses.length === 0 ? (
-                <p className="mt-0.5 text-slate-400">สวมใส่อุปกรณ์เซ็ตเดียวกัน 2 หรือ 4 ชิ้นเพื่อเปิดโบนัสเซ็ต</p>
+                <p className="mt-1 text-slate-400">
+                  สวมใส่อาร์ติแฟกต์เซ็ตเดียวกัน 2 หรือ 4 ชิ้นเพื่อเปิดใช้งานโบนัสเซ็ตในการต่อสู้จริง
+                </p>
               ) : (
-                <div className="mt-1 space-y-1">
-                  {stats.activeSetBonuses.map((sb) => (
-                    <p key={sb.setId} className="font-semibold text-emerald-300">
-                      ✦ {sb.nameTh} ({sb.pieces} ชิ้น):{' '}
-                      {sb.pieces >= 4
-                        ? `${EQUIPMENT_SETS[sb.setId].twoPieceDesc} + ${EQUIPMENT_SETS[sb.setId].fourPieceDesc}`
-                        : EQUIPMENT_SETS[sb.setId].twoPieceDesc}
-                    </p>
-                  ))}
+                <div className="mt-2 space-y-2">
+                  {stats.activeSetBonuses.map((sb) => {
+                    const setDef = EQUIPMENT_SETS[sb.setId];
+                    const has4pc = sb.pieces >= 4;
+                    return (
+                      <div
+                        key={sb.setId}
+                        className="rounded-xl border border-amber-400/35 bg-slate-950/75 p-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-black text-amber-200">✦ {sb.nameTh}</span>
+                          <div className="flex items-center gap-1">
+                            <span className="rounded border border-amber-300/60 bg-amber-400/20 px-1.5 py-0.5 font-mono text-[9px] font-black text-amber-200">
+                              2/2 เปิดใช้งาน
+                            </span>
+                            {has4pc && (
+                              <span className="rounded border border-yellow-300/80 bg-gradient-to-r from-amber-400 to-yellow-300 px-1.5 py-0.5 font-mono text-[9px] font-black text-slate-950 shadow-[0_0_8px_rgba(250,204,21,0.5)]">
+                                4/4 เปิดใช้งาน
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <p className="mt-1 leading-relaxed text-amber-100/95">
+                          <span className="font-mono font-bold text-amber-300">[2 ชิ้น]</span>{' '}
+                          {setDef.twoPieceDesc}
+                        </p>
+                        {has4pc && (
+                          <p className="mt-0.5 leading-relaxed text-yellow-100">
+                            <span className="font-mono font-bold text-yellow-300">[4 ชิ้น]</span>{' '}
+                            {setDef.fourPieceDesc}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1253,6 +1379,74 @@ export function CharactersView() {
           </div>
         )}
       </div>
+      {/* 100% Character Level & Skill Reset Confirmation Modal */}
+      {showResetConfirm && (
+        <div className="absolute inset-0 z-50 flex items-center justify-center bg-[#060910]/88 p-4 backdrop-blur-md">
+          <div className="arcane-glass rpg-bg-astral w-full max-w-[340px] rounded-3xl border-2 border-amber-300/60 p-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-amber-400/25 pb-2.5">
+              <h3 className="font-display flex items-center gap-1.5 text-sm leading-relaxed font-black text-amber-200">
+                <RotateCcw className="h-4 w-4 text-rose-300" />
+                รีเซ็ตเลเวลคืนทรัพยากร 100%
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowResetConfirm(false)}
+                className="cursor-pointer rounded-lg bg-slate-800 p-1 text-slate-300"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <p className="mt-2.5 text-xs leading-relaxed text-slate-200">
+              ยืนยันรีเซ็ต <strong className="text-amber-200">{def.name}</strong> (Lv.{rawLevel} → Lv.1) และรีเซ็ตสกิลทั้งหมดหรือไม่? (ฟรี ไม่มีค่าใช้จ่าย)
+            </p>
+
+            <div className="mt-3 space-y-1.5 rounded-2xl border border-amber-400/35 bg-slate-950/85 p-3 text-xs">
+              <p className="text-[10.5px] leading-relaxed font-black text-emerald-300">
+                ทรัพยากรที่จะได้รับคืนครบ 100%:
+              </p>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-300">ทอง (Gold)</span>
+                <span className="font-mono font-black text-amber-300">
+                  +{resetRefund.gold.toLocaleString()}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-300">ศิลาวิญญาณ (Soul Shards)</span>
+                <span className="font-mono font-black text-cyan-300">
+                  +{resetRefund.soulShards.toLocaleString()}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-300">ตำราสกิล (Skill Tomes)</span>
+                <span className="font-mono font-black text-emerald-300">
+                  +{resetRefund.skillTomes.toLocaleString()}
+                </span>
+              </div>
+            </div>
+
+            <div className="mt-4 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setShowResetConfirm(false)}
+                className="rpg-btn-arcane min-h-[40px] cursor-pointer rounded-xl text-xs font-bold"
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  resetHeroLevel(def.id);
+                  setShowResetConfirm(false);
+                }}
+                className="rpg-btn-gold min-h-[40px] cursor-pointer rounded-xl text-xs font-black"
+              >
+                ยืนยันรีเซ็ต (ฟรี)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

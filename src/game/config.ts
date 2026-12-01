@@ -1,26 +1,24 @@
 import Phaser from 'phaser';
 import { performanceSettings } from '../utils/performanceSettings';
 import { BattleScene } from './scenes/BattleScene';
+import { ExplorationScene } from './scenes/ExplorationScene';
 
-export function createPhaserConfig(parent: HTMLElement): Phaser.Types.Core.GameConfig {
-  const { targetFps, graphicsQuality } = performanceSettings.getSnapshot();
-  const dpr =
-    typeof window !== 'undefined'
-      ? graphicsQuality === 'low'
-        ? 1
-        : Math.min(2, window.devicePixelRatio || 1)
-      : 1;
+export function createPhaserConfig(
+  parent: HTMLElement,
+  initialMode: 'battle' | 'explore' = 'battle',
+): Phaser.Types.Core.GameConfig {
+  const { targetFps, resolutionScale } = performanceSettings.getSnapshot();
+  const scaleFactor = resolutionScale || 1.0;
 
-  // HD logical canvas (480x360) scaled by DPR (up to 960x720 in Medium/High) for crisp characters & smooth backgrounds
   const baseW = 480;
-  const baseH = 360;
+  const baseH = initialMode === 'explore' ? 840 : 360;
 
   return {
     type: Phaser.AUTO,
     parent,
-    width: Math.round(baseW * dpr),
-    height: Math.round(baseH * dpr),
-    transparent: true,
+    width: Math.round(baseW * scaleFactor),
+    height: Math.round(baseH * scaleFactor),
+    transparent: initialMode !== 'explore',
     antialias: true,
     pixelArt: false,
     roundPixels: false,
@@ -35,11 +33,11 @@ export function createPhaserConfig(parent: HTMLElement): Phaser.Types.Core.GameC
       smoothStep: true,
     },
     scale: {
-      mode: Phaser.Scale.FIT,
+      mode: initialMode === 'explore' ? Phaser.Scale.ENVELOP : Phaser.Scale.FIT,
       autoCenter: Phaser.Scale.CENTER_BOTH,
-      width: Math.round(baseW * dpr),
-      height: Math.round(baseH * dpr),
+      width: Math.round(baseW * scaleFactor),
+      height: Math.round(baseH * scaleFactor),
     },
-    scene: [BattleScene],
+    scene: initialMode === 'explore' ? [ExplorationScene, BattleScene] : [BattleScene, ExplorationScene],
   };
 }

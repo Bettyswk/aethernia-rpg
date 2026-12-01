@@ -1,92 +1,107 @@
+import { Crown, Skull, Zap } from 'lucide-react';
 import type { ActionOrderEntry } from '../game/combatEngine';
 import { HeroPortrait } from './HeroPortrait';
 
 interface ActionOrderBarProps {
   entries: ActionOrderEntry[];
+  activeActorId: string | null;
+  isLowGfx?: boolean;
 }
 
-export function ActionOrderBar({ entries }: ActionOrderBarProps) {
-  if (entries.length === 0) return null;
+/**
+ * Compact HSR-style vertical Action Order Bar docked along the left edge of BattleHubView.
+ * Displays the next 5 queued units (allies + enemies) with Action Value (AV) & Speed,
+ * highlighting the currently acting unit in a luminous golden frame.
+ */
+export function ActionOrderBar({ entries, activeActorId, isLowGfx = false }: ActionOrderBarProps) {
+  const queue = entries.slice(0, 5);
+  if (queue.length === 0) return null;
 
   return (
-    <div className="pointer-events-none absolute top-7 bottom-1.5 left-1.5 z-20 flex w-[76px] flex-col gap-1 overflow-hidden">
-      {entries.slice(0, 5).map((entry, idx) => {
-        const isTop = idx === 0;
-        const isUlt = Boolean(entry.isUltimateInterrupt);
+    <div
+      className="pointer-events-none absolute top-[132px] left-2 z-20 flex flex-col gap-1.5"
+      aria-label="ลำดับเทิร์นการต่อสู้"
+    >
+      <div className="flex items-center gap-1 rounded-full border border-amber-300/35 bg-slate-950/80 px-2 py-0.5 text-[8.5px] leading-relaxed font-black tracking-wide text-amber-200 shadow">
+        <Zap className="h-2.5 w-2.5 text-amber-300" />
+        <span>ลำดับเทิร์น</span>
+      </div>
 
-        if (isTop) {
+      <div className="flex flex-col gap-1">
+        {queue.map((entry, idx) => {
+          const isCurrent = idx === 0 || (activeActorId !== null && entry.id === activeActorId);
+          const isUlt = Boolean(entry.isUltimateInterrupt);
+
           return (
             <div
               key={`${entry.id}_${idx}`}
-              className={`rounded-lg border-2 px-1.5 py-1 shadow-lg backdrop-blur-xs transition-all ${
-                isUlt
-                  ? 'border-amber-300 bg-amber-950/90 shadow-amber-400/50'
+              className={`relative flex items-center gap-1.5 rounded-xl border px-1.5 py-1 transition-all duration-200 ${
+                isCurrent
+                  ? `scale-[1.04] border-amber-300 bg-gradient-to-r from-amber-500/30 via-slate-950/90 to-slate-950/85 ${
+                      isLowGfx ? '' : 'shadow-[0_0_14px_rgba(251,191,36,0.65)]'
+                    }`
                   : entry.isHero
-                    ? 'border-amber-400 bg-slate-950/90 shadow-amber-400/35'
-                    : 'border-rose-500 bg-rose-950/90 shadow-rose-500/35'
-              }`}
+                    ? 'border-sky-400/35 bg-slate-950/75'
+                    : 'border-rose-500/35 bg-rose-950/65'
+              } ${isLowGfx ? '' : 'backdrop-blur-sm'}`}
             >
-              <div className="flex items-center justify-between gap-1">
-                <span
-                  className={`rounded px-1 py-0.2 font-mono text-[7px] font-black ${
-                    isUlt
-                      ? 'bg-amber-300 text-slate-950'
-                      : entry.isHero
-                        ? 'bg-amber-400 text-slate-950'
-                        : 'bg-rose-500 text-white'
-                  }`}
-                >
-                  {isUlt ? 'ULTIMATE' : 'TURN'}
-                </span>
-                <span className="font-mono text-[8px] font-bold text-slate-300">{entry.av}</span>
-              </div>
-              <div className="mt-0.5 flex items-center gap-1">
-                {entry.isHero ? (
-                  <HeroPortrait
-                    heroId={entry.id}
-                    variant="avatar"
-                    className="h-5 w-5 shrink-0 rounded-md border border-amber-300/80"
-                  />
-                ) : (
-                  <span
-                    className="h-3.5 w-3.5 shrink-0 rounded-[3px] border border-white/60"
-                    style={{ backgroundColor: entry.cssColor }}
-                  />
-                )}
-                <span className="truncate text-[9px] font-black text-white">{entry.nameTh}</span>
-              </div>
-            </div>
-          );
-        }
+              {/* Active Turn Golden Pointer */}
+              {isCurrent && (
+                <span className="absolute -left-1 h-4 w-1 rounded-full bg-amber-300 shadow-[0_0_8px_rgba(253,224,71,0.95)]" />
+              )}
 
-        return (
-          <div
-            key={`${entry.id}_${idx}`}
-            className={`flex items-center justify-between gap-1 rounded-md border px-1 py-0.5 backdrop-blur-xs ${
-              entry.isHero
-                ? 'border-slate-700/80 bg-slate-950/75 text-slate-200'
-                : 'border-rose-900/70 bg-rose-950/60 text-rose-200'
-            }`}
-          >
-            <div className="flex min-w-0 items-center gap-1">
+              {/* Unit Portrait */}
               {entry.isHero ? (
                 <HeroPortrait
                   heroId={entry.id}
                   variant="avatar"
-                  className="h-4 w-4 shrink-0 rounded-[4px] border border-slate-500/70"
+                  className={`h-7 w-7 shrink-0 rounded-lg border ${
+                    isCurrent ? 'border-amber-300' : 'border-sky-300/50'
+                  }`}
                 />
               ) : (
-                <span
-                  className="h-2.5 w-2.5 shrink-0 rounded-[2px]"
-                  style={{ backgroundColor: entry.cssColor }}
-                />
+                <div
+                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${
+                    entry.nameTh.includes('บอส') || entry.nameTh.includes('BOSS') || entry.nameTh.includes('RAID')
+                      ? 'border-amber-400/70 bg-rose-950/90 text-amber-300'
+                      : 'border-rose-400/55 bg-rose-950/85 text-rose-300'
+                  }`}
+                >
+                  {entry.nameTh.includes('บอส') || entry.nameTh.includes('BOSS') || entry.nameTh.includes('RAID') ? (
+                    <Crown className="h-3.5 w-3.5" />
+                  ) : (
+                    <Skull className="h-3.5 w-3.5" />
+                  )}
+                </div>
               )}
-              <span className="truncate text-[8px] font-semibold">{entry.nameTh}</span>
+
+              {/* AV & Speed Readout */}
+              <div className="min-w-[38px] leading-tight">
+                {isUlt ? (
+                  <span className="inline-block rounded bg-amber-400 px-1 font-mono text-[8px] font-black text-slate-950">
+                    ULT!
+                  </span>
+                ) : (
+                  <p
+                    className={`tabular-nums font-mono text-[9.5px] font-black ${
+                      isCurrent
+                        ? 'text-amber-200'
+                        : entry.isHero
+                          ? 'text-sky-200'
+                          : 'text-rose-200'
+                    }`}
+                  >
+                    AV {entry.av}
+                  </p>
+                )}
+                <p className="tabular-nums font-mono text-[7.5px] text-slate-400">
+                  SPD {entry.speed}
+                </p>
+              </div>
             </div>
-            <span className="shrink-0 font-mono text-[8px] text-slate-400">{entry.av}</span>
-          </div>
-        );
-      })}
+          );
+        })}
+      </div>
     </div>
   );
 }

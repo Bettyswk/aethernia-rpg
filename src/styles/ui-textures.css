@@ -5,10 +5,36 @@
 .rpg-bg-stone {
   background-color: #090d16;
   background-image:
-    linear-gradient(180deg, rgba(9, 13, 22, 0.78) 0%, rgba(14, 21, 38, 0.72) 52%, rgba(9, 13, 22, 0.86) 100%),
+    linear-gradient(180deg, rgba(9, 13, 22, 0.8) 0%, rgba(14, 21, 38, 0.74) 52%, rgba(9, 13, 22, 0.88) 100%),
+    url('/assets/ui_textures/tex_slate.png'),
     url('/assets/ui/tex_astral_stone.png');
+  background-repeat: no-repeat, repeat, repeat;
+  background-size: 100% 100%, 180px 180px, 160px 160px;
+}
+
+.rpg-bg-astral {
+  background-color: #0a1020;
+  background-image:
+    linear-gradient(180deg, rgba(10, 16, 32, 0.76) 0%, rgba(17, 25, 48, 0.72) 52%, rgba(9, 13, 22, 0.88) 100%),
+    url('/assets/ui_textures/tex_astral.png');
   background-repeat: no-repeat, repeat;
-  background-size: 100% 100%, 160px 160px;
+  background-size: 100% 100%, 200px 200px;
+}
+
+.rpg-frame-5star {
+  background-image:
+    url('/assets/ui_textures/frame_5star.png'),
+    linear-gradient(145deg, rgba(251, 191, 36, 0.22) 0%, rgba(15, 23, 42, 0.88) 100%);
+  background-size: 100% 100%, 100% 100%;
+  background-repeat: no-repeat;
+}
+
+.rpg-frame-4star {
+  background-image:
+    url('/assets/ui_textures/frame_4star.png'),
+    linear-gradient(145deg, rgba(167, 139, 250, 0.22) 0%, rgba(15, 23, 42, 0.88) 100%);
+  background-size: 100% 100%, 100% 100%;
+  background-repeat: no-repeat;
 }
 
 .rpg-bg-grimoire {

@@ -41,6 +41,17 @@ const PRELOAD_IMAGE_URLS: string[] = [
   '/assets/characters/timmy_pixel.png',
   '/assets/characters/vesper_cutin.png',
   '/assets/characters/vesper_pixel.png',
+  // 5 Expansion Heroes (Cassandra, Seraphine, Raven, Kyle, Lyra)
+  '/assets/characters/cassandra_cutin.png',
+  '/assets/characters/cassandra_pixel.png',
+  '/assets/characters/seraphine_cutin.png',
+  '/assets/characters/seraphine_pixel.png',
+  '/assets/characters/raven_cutin.png',
+  '/assets/characters/raven_pixel.png',
+  '/assets/characters/kyle_cutin.png',
+  '/assets/characters/kyle_pixel.png',
+  '/assets/characters/lyra_cutin.png',
+  '/assets/characters/lyra_pixel.png',
 
   // 4 Chapter Bosses + 2 Endgame Bosses + 4 Chapter Mobs
   '/assets/enemies/boss_valerian.png',
@@ -63,6 +74,11 @@ const PRELOAD_IMAGE_URLS: string[] = [
   '/assets/weapons/wpn_electra.png',
   '/assets/weapons/wpn_serena.png',
   '/assets/weapons/wpn_mordred.png',
+  '/assets/weapons/wpn_cassandra.png',
+  '/assets/weapons/wpn_seraphine.png',
+  '/assets/weapons/wpn_raven.png',
+  '/assets/weapons/wpn_kyle.png',
+  '/assets/weapons/wpn_lyra.png',
 
   // Fantasy UI Textures, Frames, NPC & World Map
   '/assets/ui/npc_merchant.png',

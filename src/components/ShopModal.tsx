@@ -23,6 +23,7 @@ import { WEAPON_MAP } from '../data/weapons';
 import type { EquipSlot, EquipmentSetId } from '../types/equipment';
 import { performanceSettings } from '../utils/performanceSettings';
 import { soundEngine } from '../utils/soundEngine';
+import { ArtifactIcon } from './ArtifactIcon';
 import { FantasyIcon } from './FantasyIcon';
 import { HeroPortrait } from './HeroPortrait';
 
@@ -576,13 +577,19 @@ export function ShopModal() {
                           key={slot.id}
                           type="button"
                           onClick={() => setCraftSlot(slot.id)}
-                          className={`cursor-pointer rounded-xl border px-2 py-1.5 text-center text-[10px] leading-snug font-bold ${
+                          className={`flex cursor-pointer flex-col items-center gap-1 rounded-xl border px-2 py-1.5 text-center text-[10px] leading-snug font-bold ${
                             active
                               ? 'border-cyan-300 bg-cyan-500/25 text-cyan-100'
                               : 'border-slate-800 bg-slate-900/80 text-slate-300 hover:border-slate-600'
                           }`}
                         >
-                          {slot.labelTh}
+                          <ArtifactIcon
+                            setId={craftSetId}
+                            slot={slot.id}
+                            rarity="legendary"
+                            className="h-7 w-7 rounded-lg"
+                          />
+                          <span>{slot.labelTh}</span>
                         </button>
                       );
                     })}

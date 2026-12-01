@@ -7,6 +7,13 @@ import {
   type TowerAnomalyId,
 } from '../data/endgame';
 import { createDefaultSkillLevels } from '../data/equipment';
+import type { LabyrinthBlessingId } from '../data/labyrinth';
+import {
+  ARTIFACT_DUNGEON_MAP,
+  ARTIFACT_DUNGEON_TIERS,
+  type ArtifactDungeonId,
+  type ArtifactDungeonTier,
+} from '../data/artifactDungeons';
 import { ELEMENTS, type ElementId, type FactionId } from '../data/lore';
 import { SIGNATURE_WEAPONS_5STAR, type OwnedWeaponItem } from '../data/weapons';
 import { CAMPAIGN_STAGES } from '../data/world';
@@ -26,6 +33,8 @@ import type {
   HeroSkillLevels,
 } from '../types/equipment';
 import { computeHeroTotalStats, computeTeamResonance, getEffectiveSkillMultipliers } from './statCalculator';
+import { audioEngine } from '../utils/audioEngine';
+import { performanceSettings } from '../utils/performanceSettings';
 import { soundEngine } from '../utils/soundEngine';
 
 export interface ActionOrderEntry {
@@ -34,10 +43,42 @@ export interface ActionOrderEntry {
   isHero: boolean;
   cssColor: string;
   av: number;
+  speed: number;
   isUltimateInterrupt?: boolean;
 }
 
-export type CombatMode = 'campaign' | 'tower' | 'raid' | 'trial';
+export interface HeroBattleStat {
+  heroId: string;
+  damageDealt: number;
+  damageTaken: number;
+  healingAndShield: number;
+}
+
+export interface BattleReportReward {
+  labelTh: string;
+  amountText: string;
+  colorClass?: string;
+}
+
+export interface BattleReportPayload {
+  outcome: 'victory' | 'defeat';
+  mode: CombatMode;
+  titleTh: string;
+  turnsUsed: number;
+  mvpHeroId: string;
+  heroStats: HeroBattleStat[];
+  rewards: BattleReportReward[];
+  returnToExplore?: boolean;
+}
+
+export type CombatMode =
+  | 'campaign'
+  | 'tower'
+  | 'raid'
+  | 'trial'
+  | 'exploration'
+  | 'labyrinth'
+  | 'artifact_dungeon';
 
 export interface CombatSnapshot {
   combatMode: CombatMode;
@@ -60,7 +101,8 @@ export interface CombatSnapshot {
   combatSpeed: 1 | 2 | 3;
   autoUltimate: boolean;
   cutinEnabled: boolean;
-  activeUltimateCutin: { heroId: string; startedAt: number } | null;
+  activeUltimateCutin: { heroId: string; startedAt: number; durationMs: number } | null;
+  activeActorId: string | null;
   activeActorName: string;
   activeActorIsHero: boolean;
   activeActorIsUltimate: boolean;
@@ -83,8 +125,23 @@ export interface CombatCallbacks {
   onTowerCleared?: (payload: { towerId: 'main' | FactionId; floor: number; stars: number }) => void;
   onRaidFinished?: (payload: { bossIndex: number; difficultyLevel: number; totalDamage: number }) => void;
   onTrialCleared?: (heroId: string) => void;
+  onExplorationWon?: (payload: { chapter: 1 | 2 | 3 | 4; isBoss: boolean }) => void;
   onWeaknessBreak?: () => void;
   onElementalReaction?: () => void;
+  onBattleFinished?: (report: BattleReportPayload) => void;
+  onLabyrinthRoomWon?: (payload: {
+    room: number;
+    carryState: Record<string, { hpPct: number; energy: number }>;
+  }) => void;
+  onLabyrinthRoomLost?: (room: number) => void;
+  onArtifactDungeonWon?: (payload: {
+    dungeonId: ArtifactDungeonId;
+    tier: ArtifactDungeonTier;
+  }) => void;
+  onArtifactDungeonLost?: (payload: {
+    dungeonId: ArtifactDungeonId;
+    tier: ArtifactDungeonTier;
+  }) => void;
 }
 
 type StateListener = () => void;
@@ -241,6 +298,10 @@ class CombatEngine {
   private isBossChallenge = false;
   private combatMode: CombatMode = 'campaign';
   private activeTrialHeroId: string | null = null;
+  private activeLabyrinthRoom = 1;
+  private activeLabyrinthBlessings: LabyrinthBlessingId[] = [];
+  private activeArtifactDungeonId: ArtifactDungeonId = 'solar_astral_sanctum';
+  private activeArtifactDungeonTier: ArtifactDungeonTier = 1;
   private activeTowerId: 'main' | FactionId = 'main';
   private activeTowerFloor = 1;
   private activeTowerAnomaly: TowerAnomalyId | null = null;
@@ -258,13 +319,18 @@ class CombatEngine {
   private sp = INITIAL_SP;
   private combatSpeed: 1 | 2 | 3 = 1;
   private autoUltimate = true;
-  private cutinEnabled = true;
-  private activeUltimateCutin: { heroId: string; startedAt: number } | null = null;
+  private cutinEnabled = performanceSettings.getSnapshot().cutinEnabled;
+  private activeUltimateCutin: { heroId: string; startedAt: number; durationMs: number } | null = null;
   private pendingCutinHeroId: string | null = null;
   private cutinTimerMs = 0;
+  private activeActorId: string | null = null;
   private activeActorName = 'ลูเซียนา';
   private activeActorIsHero = true;
   private activeActorIsUltimate = false;
+  private battleStatsMap: Record<string, HeroBattleStat> = {};
+  private battleStartTurn = 0;
+  private hero4pcSets: Record<string, Set<string>> = {};
+  private voidStalkerStacks: Record<string, number> = {};
   private paused = false;
   private externalPause = false;
   private latestActionBanner: CombatSnapshot['latestActionBanner'] = null;
@@ -348,6 +414,7 @@ class CombatEngine {
         isHero: true,
         cssColor: def.cssColor,
         av: Math.max(0, Math.ceil((ACTION_THRESHOLD - h.actionGauge) / Math.max(1, h.speed))),
+        speed: h.speed,
       });
     });
 
@@ -358,6 +425,7 @@ class CombatEngine {
         isHero: false,
         cssColor: `#${e.colorHex.toString(16).padStart(6, '0')}`,
         av: Math.max(0, Math.ceil((ACTION_THRESHOLD - e.actionGauge) / Math.max(1, e.speed))),
+        speed: e.speed,
       });
     });
 
@@ -367,6 +435,7 @@ class CombatEngine {
     const ultHeroId = this.activeUltimateCutin?.heroId ?? this.ultimateQueue[0];
     if (ultHeroId && CHARACTER_MAP[ultHeroId]) {
       const def = CHARACTER_MAP[ultHeroId];
+      const h = this.heroes.find((hero) => hero.id === ultHeroId);
       const filtered = entries.filter((e) => e.id !== ultHeroId);
       filtered.unshift({
         id: ultHeroId,
@@ -374,6 +443,7 @@ class CombatEngine {
         isHero: true,
         cssColor: def.cssColor,
         av: 0,
+        speed: h?.speed ?? def.baseStats.speed,
         isUltimateInterrupt: true,
       });
       return filtered.slice(0, 6);
@@ -410,6 +480,7 @@ class CombatEngine {
       autoUltimate: this.autoUltimate,
       cutinEnabled: this.cutinEnabled,
       activeUltimateCutin: this.activeUltimateCutin ? { ...this.activeUltimateCutin } : null,
+      activeActorId: this.activeActorId,
       activeActorName: this.activeActorName,
       activeActorIsHero: this.activeActorIsHero,
       activeActorIsUltimate: this.activeActorIsUltimate,
@@ -501,6 +572,7 @@ class CombatEngine {
     this.ultimateQueue = [];
     this.followUpQueue = [];
     this.rebuildActiveHeroes(true);
+    this.resetBattleStats();
     const hasVulcanStart4Sp = this.heroes.some((h) => hasPassive(h, 'vulcan_p1_start_4sp'));
     this.sp = hasVulcanStart4Sp ? 4 : INITIAL_SP;
     this.spawnWave(1, true);
@@ -562,6 +634,183 @@ class CombatEngine {
     this.emit();
   }
 
+  startExplorationEncounter(chapter: 1 | 2 | 3 | 4, isBoss: boolean): void {
+    const stageIdx = Math.max(0, Math.min(CAMPAIGN_STAGES.length - 1, (chapter - 1) * 5 + (isBoss ? 4 : 1)));
+    this.stageIndex = stageIdx;
+    this.combatMode = 'exploration';
+    this.isBossChallenge = isBoss;
+    this.energySuppressTurns = 0;
+    this.ultimateQueue = [];
+    this.followUpQueue = [];
+    this.rebuildActiveHeroes(true);
+    this.resetBattleStats();
+    this.sp = INITIAL_SP;
+    soundEngine.setBossMode(isBoss);
+    this.spawnWave(1, isBoss);
+    this.pushLog('system', isBoss ? `⚔️ ปะทะบอสโซน บทที่ ${chapter}!` : `⚔️ ปะทะศัตรูลาดตระเวนในโซน บทที่ ${chapter}!`);
+    this.emit();
+  }
+
+  startLabyrinthRoom(
+    room: number,
+    kind: 'combat' | 'elite' | 'boss',
+    blessings: LabyrinthBlessingId[],
+    carryState?: Record<string, { hpPct: number; energy: number }>,
+  ): void {
+    this.combatMode = 'labyrinth';
+    this.activeLabyrinthRoom = room;
+    this.activeLabyrinthBlessings = [...blessings];
+    this.isBossChallenge = kind === 'boss';
+    this.energySuppressTurns = 0;
+    this.ultimateQueue = [];
+    this.followUpQueue = [];
+    this.rebuildActiveHeroes(true);
+    this.resetBattleStats();
+    this.sp = INITIAL_SP;
+    soundEngine.setBossMode(kind === 'boss');
+
+    const has = (b: LabyrinthBlessingId) => blessings.includes(b);
+
+    // Apply Roguelike Blessings + Carry-Over HP% & Energy across Labyrinth rooms!
+    this.heroes.forEach((h) => {
+      if (has('atk_overdrive')) h.atk = Math.round(h.atk * 1.25);
+      if (has('crit_mastery')) {
+        h.critRate = Math.min(1, h.critRate + 0.18);
+        h.critDmg += 0.3;
+      }
+      if (has('speed_wind')) h.speed += 18;
+      if (has('break_shatter')) h.breakEffect += 0.5;
+      if (has('energy_surge')) h.energyRegen = Number((h.energyRegen + 0.3).toFixed(3));
+      if (has('aegis_start')) {
+        h.shieldHp = Math.max(h.shieldHp, Math.round(h.maxHp * 0.25));
+      }
+
+      const carry = carryState?.[h.id];
+      if (carry) {
+        if (carry.hpPct <= 0) {
+          h.hp = 0;
+          h.alive = false;
+        } else {
+          h.hp = Math.max(1, Math.round(h.maxHp * Math.min(1, carry.hpPct)));
+          h.energy = Math.min(h.maxEnergy, Math.max(0, Math.round(carry.energy)));
+        }
+      }
+    });
+
+    const chapterKey = (((room - 1) % 4) + 1) as 1 | 2 | 3 | 4;
+    const scale = 1.05 + (room - 1) * 0.26 + (kind === 'elite' ? 0.2 : kind === 'boss' ? 0.45 : 0);
+    const pool = CHAPTER_ENEMIES[chapterKey];
+
+    if (kind === 'boss') {
+      const bossDef = CHAPTER_BOSSES[4];
+      const boss = createRuntimeEnemy(
+        bossDef,
+        `lab_boss_${room}`,
+        scale,
+        `[BOSS เขาวงกต] ${bossDef.nameTh}`,
+        0,
+      );
+      const guard = createRuntimeEnemy(pool[0], `lab_guard_${room}`, scale * 0.85, pool[0].nameTh, 1400);
+      this.enemies = [boss, guard];
+    } else if (kind === 'elite') {
+      const bossDef = CHAPTER_BOSSES[chapterKey];
+      const elite = createRuntimeEnemy(
+        bossDef,
+        `lab_elite_${room}`,
+        scale * 0.78,
+        `[ผู้พิทักษ์แกร่ง] ${bossDef.nameTh}`,
+        0,
+      );
+      const mob = createRuntimeEnemy(pool[1] ?? pool[0], `lab_mob_${room}`, scale * 0.8, pool[0].nameTh, 1300);
+      this.enemies = [elite, mob];
+    } else {
+      this.enemies = pool.slice(0, 3).map((d, idx) =>
+        createRuntimeEnemy(d, `lab_c_${room}_${idx}`, scale, `${d.nameTh} (ห้อง ${room})`, idx * 1200),
+      );
+    }
+
+    this.pushLog('system', `🌀 เข้าสู่เขาวงกตดาราจักร ห้องที่ ${room} (บัฟที่ใช้งาน: ${blessings.length} ใบ)`);
+    this.emit();
+  }
+
+  startArtifactDungeonBattle(dungeonId: ArtifactDungeonId, tier: ArtifactDungeonTier): void {
+    const dungeon = ARTIFACT_DUNGEON_MAP[dungeonId];
+    const cfg = ARTIFACT_DUNGEON_TIERS[tier - 1] ?? ARTIFACT_DUNGEON_TIERS[0];
+
+    this.combatMode = 'artifact_dungeon';
+    this.activeArtifactDungeonId = dungeonId;
+    this.activeArtifactDungeonTier = tier;
+    this.isBossChallenge = tier >= 3;
+    this.energySuppressTurns = 0;
+    this.ultimateQueue = [];
+    this.followUpQueue = [];
+    this.rebuildActiveHeroes(true);
+    this.resetBattleStats();
+    const hasVulcanStart4Sp = this.heroes.some((h) => hasPassive(h, 'vulcan_p1_start_4sp'));
+    this.sp = hasVulcanStart4Sp ? 4 : INITIAL_SP;
+    soundEngine.setBossMode(tier >= 3);
+
+    if (dungeonId === 'solar_astral_sanctum') {
+      const ch1Pool = CHAPTER_ENEMIES[1];
+      const ch3Pool = CHAPTER_ENEMIES[3];
+      const bossDef = tier >= 4 ? CHAPTER_BOSSES[3] : CHAPTER_BOSSES[1];
+      const leader = createRuntimeEnemy(
+        bossDef,
+        `art_boss_${dungeonId}_${tier}`,
+        cfg.enemyScale * 0.92,
+        `[ผู้พิทักษ์ระดับ ${cfg.roman}] ${bossDef.nameTh}`,
+        0,
+      );
+      const guard1 = createRuntimeEnemy(
+        ch1Pool[0],
+        `art_m1_${dungeonId}_${tier}`,
+        cfg.enemyScale * 0.78,
+        `${ch1Pool[0].nameTh} (Lv.${cfg.recommendedLevel})`,
+        1100,
+      );
+      const guard2 = createRuntimeEnemy(
+        ch3Pool[0],
+        `art_m2_${dungeonId}_${tier}`,
+        cfg.enemyScale * 0.78,
+        `${ch3Pool[0].nameTh} (Lv.${cfg.recommendedLevel})`,
+        2200,
+      );
+      this.enemies = [leader, guard1, guard2];
+    } else {
+      const ch4Pool = CHAPTER_ENEMIES[4];
+      const ch2Pool = CHAPTER_ENEMIES[2];
+      const bossDef = CHAPTER_BOSSES[4];
+      const leader = createRuntimeEnemy(
+        bossDef,
+        `art_boss_${dungeonId}_${tier}`,
+        cfg.enemyScale * 0.92,
+        `[อสูรเหมันต์ระดับ ${cfg.roman}] ${bossDef.nameTh}`,
+        0,
+      );
+      const guard1 = createRuntimeEnemy(
+        ch4Pool[0],
+        `art_m1_${dungeonId}_${tier}`,
+        cfg.enemyScale * 0.8,
+        `${ch4Pool[0].nameTh} (Lv.${cfg.recommendedLevel})`,
+        1100,
+      );
+      const guard2 = createRuntimeEnemy(
+        ch2Pool[1] ?? ch4Pool[1] ?? ch4Pool[0],
+        `art_m2_${dungeonId}_${tier}`,
+        cfg.enemyScale * 0.78,
+        `ผู้คุมสุญญากาศ (Lv.${cfg.recommendedLevel})`,
+        2200,
+      );
+      this.enemies = [leader, guard1, guard2];
+    }
+
+    this.pushLog(
+      'system',
+      `🏛️ เข้าสู่ดันเจี้ยนอาร์ติแฟกต์: ${dungeon.nameTh} ระดับ ${cfg.roman} (แนะนำ Lv.${cfg.recommendedLevel})`,
+    );
+    this.emit();
+  }
+
   startTowerBattle(towerId: 'main' | FactionId, floor: number): void {
     const floorInfo = getMainTowerFloor(floor);
     this.combatMode = 'tower';
@@ -576,6 +825,7 @@ class CombatEngine {
     this.ultimateQueue = [];
     this.followUpQueue = [];
     this.rebuildActiveHeroes(true);
+    this.resetBattleStats();
     const hasVulcanStart4Sp = this.heroes.some((h) => hasPassive(h, 'vulcan_p1_start_4sp'));
     this.sp = hasVulcanStart4Sp ? 4 : INITIAL_SP;
     soundEngine.setBossMode(floorInfo.isBoss);
@@ -612,6 +862,7 @@ class CombatEngine {
     this.ultimateQueue = [];
     this.followUpQueue = [];
     this.rebuildActiveHeroes(true);
+    this.resetBattleStats();
     const hasVulcanStart4Sp = this.heroes.some((h) => hasPassive(h, 'vulcan_p1_start_4sp'));
     this.sp = hasVulcanStart4Sp ? 4 : INITIAL_SP;
     soundEngine.setBossMode(true);
@@ -665,11 +916,19 @@ class CombatEngine {
     const finalScore = Math.round(this.raidTotalDamage * this.raidScoreMult);
     const bossIdx = this.activeRaidBossIndex;
     const diffLv = this.activeRaidDifficulty;
+    const raidBoss = WEEKLY_RAID_BOSSES[bossIdx % WEEKLY_RAID_BOSSES.length] ?? WEEKLY_RAID_BOSSES[0];
+    const report = this.buildBattleReport(
+      'victory',
+      'raid',
+      `บอสเรดรายสัปดาห์ · ${raidBoss.nameTh} (Lv.${diffLv})`,
+      [{ labelTh: 'คะแนนความเสียหายรวม', amountText: `${finalScore.toLocaleString()} แต้ม`, colorClass: 'text-amber-300' }],
+    );
     this.combatMode = 'campaign';
     this.isBossChallenge = false;
     soundEngine.setBossMode(false);
     this.pushLog('system', `🏆 จบศึกบอสเรด! คะแนนความเสียหายรวม: ${finalScore.toLocaleString()} แต้ม`);
     this.callbacks.onRaidFinished?.({ bossIndex: bossIdx, difficultyLevel: diffLv, totalDamage: finalScore });
+    this.callbacks.onBattleFinished?.(report);
     this.rebuildActiveHeroes(true);
     this.spawnWave(1, false);
     this.emit();
@@ -708,7 +967,27 @@ class CombatEngine {
   private rebuildActiveHeroes(resetHpAndGauges: boolean): void {
     const prevMap = new Map(this.heroes.map((h) => [h.id, h]));
     const weaponMap = new Map(this.weaponBag.map((w) => [w.uid, w]));
+    const bagMap = new Map(this.equipmentBag.map((it) => [it.uid, it]));
     const resonance = computeTeamResonance(this.activeFormationIds);
+
+    this.hero4pcSets = {};
+    if (resetHpAndGauges) this.voidStalkerStacks = {};
+    this.activeFormationIds.forEach((hid) => {
+      const loadout = this.heroEquipment[hid];
+      const counts: Record<string, number> = {};
+      if (loadout) {
+        Object.values(loadout).forEach((uid) => {
+          if (!uid) return;
+          const item = bagMap.get(uid);
+          if (item) counts[item.setId] = (counts[item.setId] ?? 0) + 1;
+        });
+      }
+      const active4 = new Set<string>();
+      Object.entries(counts).forEach(([sid, cnt]) => {
+        if (cnt >= 4) active4.add(sid);
+      });
+      this.hero4pcSets[hid] = active4;
+    });
     this.heroes = this.activeFormationIds.map((id) => {
       const def = CHARACTER_MAP[id];
       const lv = this.heroLevels[id] ?? 1;
@@ -770,8 +1049,73 @@ class CombatEngine {
     this.emit();
   }
 
-  toggleCutin(): void {
-    this.cutinEnabled = !this.cutinEnabled;
+  private resetBattleStats(): void {
+    this.battleStatsMap = {};
+    this.battleStartTurn = this.turn;
+    this.heroes.forEach((h) => {
+      this.battleStatsMap[h.id] = {
+        heroId: h.id,
+        damageDealt: 0,
+        damageTaken: 0,
+        healingAndShield: 0,
+      };
+    });
+  }
+
+  private ensureHeroStat(heroId: string): HeroBattleStat {
+    if (!this.battleStatsMap[heroId]) {
+      this.battleStatsMap[heroId] = {
+        heroId,
+        damageDealt: 0,
+        damageTaken: 0,
+        healingAndShield: 0,
+      };
+    }
+    return this.battleStatsMap[heroId];
+  }
+
+  private buildBattleReport(
+    outcome: 'victory' | 'defeat',
+    mode: CombatMode,
+    titleTh: string,
+    rewards: BattleReportReward[] = [],
+    returnToExplore = false,
+  ): BattleReportPayload {
+    const stats: HeroBattleStat[] = this.heroes.map((h) => {
+      const s = this.battleStatsMap[h.id];
+      return {
+        heroId: h.id,
+        damageDealt: Math.round(s?.damageDealt ?? 0),
+        damageTaken: Math.round(s?.damageTaken ?? 0),
+        healingAndShield: Math.round(s?.healingAndShield ?? 0),
+      };
+    });
+
+    let mvpHeroId = stats[0]?.heroId ?? this.heroes[0]?.id ?? 'luciana';
+    let bestScore = -1;
+    for (const s of stats) {
+      const score = s.damageDealt + s.healingAndShield * 1.15 + s.damageTaken * 0.45;
+      if (score > bestScore) {
+        bestScore = score;
+        mvpHeroId = s.heroId;
+      }
+    }
+
+    return {
+      outcome,
+      mode,
+      titleTh,
+      turnsUsed: Math.max(1, this.turn - this.battleStartTurn),
+      mvpHeroId,
+      heroStats: stats,
+      rewards,
+      returnToExplore,
+    };
+  }
+
+  setCutinEnabled(enabled: boolean): void {
+    if (this.cutinEnabled === enabled) return;
+    this.cutinEnabled = enabled;
     if (!this.cutinEnabled && this.pendingCutinHeroId) {
       const hero = this.heroes.find((h) => h.id === this.pendingCutinHeroId);
       this.pendingCutinHeroId = null;
@@ -781,8 +1125,14 @@ class CombatEngine {
         this.performUltimate(hero);
       }
     }
-    this.pushLog('system', `อนิเมชั่นอัลติเมท 2D Cut-in: ${this.cutinEnabled ? 'ON (เปิด)' : 'OFF (ฟาร์มไว)'}`);
     this.emit();
+  }
+
+  toggleCutin(): void {
+    const next = !this.cutinEnabled;
+    performanceSettings.setCutinEnabled(next);
+    this.setCutinEnabled(next);
+    this.pushLog('system', `อนิเมชั่นอัลติเมท 2D Cut-in: ${this.cutinEnabled ? 'ON (เปิด)' : 'OFF (ฟาร์มไว)'}`);
   }
 
   triggerManualUltimate(heroId: string): void {
@@ -819,7 +1169,15 @@ class CombatEngine {
       this.callbacks.onEnemiesEncountered?.(chapterPool.map((d) => d.id));
     }
 
-    // Apply start-of-battle passives (Lv.20)
+    // Apply start-of-battle passives (Lv.20) & Glacial Bastion 4-piece Start Shield (18% Max HP)
+    const hasGlacial4pc = this.heroes.some(
+      (h) => h.alive && this.hero4pcSets[h.id]?.has('glacial_bastion'),
+    );
+    if (hasGlacial4pc) {
+      this.getAliveHeroes().forEach((a) => {
+        a.shieldHp = Math.max(a.shieldHp, Math.round(a.maxHp * 0.18));
+      });
+    }
     const luciana = this.heroes.find((h) => h.alive && hasPassive(h, 'luciana_p1_start_shield'));
     if (luciana) {
       this.getAliveHeroes().forEach((a) => {
@@ -887,10 +1245,94 @@ class CombatEngine {
         return;
       }
 
+      if (this.combatMode === 'artifact_dungeon') {
+        const dId = this.activeArtifactDungeonId;
+        const dTier = this.activeArtifactDungeonTier;
+        const dungeon = ARTIFACT_DUNGEON_MAP[dId];
+        const cfg = ARTIFACT_DUNGEON_TIERS[dTier - 1] ?? ARTIFACT_DUNGEON_TIERS[0];
+        const report = this.buildBattleReport(
+          'victory',
+          'artifact_dungeon',
+          `${dungeon.nameTh} · ระดับ ${cfg.roman}`,
+          [
+            { labelTh: 'ทอง (Gold)', amountText: `+${cfg.goldReward.toLocaleString()}`, colorClass: 'text-amber-300' },
+            { labelTh: 'ผงผลึกอาร์ติแฟกต์', amountText: `+${cfg.dustReward}`, colorClass: 'text-cyan-300' },
+            { labelTh: 'อาร์ติแฟกต์ดรอป', amountText: cfg.guaranteed5StarMin >= 1 ? 'การันตี 5★!' : '1–2 ชิ้น', colorClass: 'text-emerald-300' },
+          ],
+        );
+        this.combatMode = 'campaign';
+        this.isBossChallenge = false;
+        soundEngine.setBossMode(false);
+        this.rebuildActiveHeroes(true);
+        this.spawnWave(1, false);
+        this.pushLog('system', `🏆 เคลียร์ ${dungeon.nameTh} ระดับ ${cfg.roman} สำเร็จ!`);
+        this.callbacks.onArtifactDungeonWon?.({ dungeonId: dId, tier: dTier });
+        this.callbacks.onBattleFinished?.(report);
+        this.emit();
+        return;
+      }
+
+      if (this.combatMode === 'labyrinth') {
+        const clearedRoom = this.activeLabyrinthRoom;
+        const carryState: Record<string, { hpPct: number; energy: number }> = {};
+        this.heroes.forEach((h) => {
+          carryState[h.id] = {
+            hpPct: h.alive ? Math.max(0.01, h.hp / Math.max(1, h.maxHp)) : 0,
+            energy: h.energy,
+          };
+        });
+        this.combatMode = 'campaign';
+        this.isBossChallenge = false;
+        this.activeLabyrinthBlessings = [];
+        soundEngine.setBossMode(false);
+        this.rebuildActiveHeroes(true);
+        this.spawnWave(1, false);
+        this.pushLog('system', `🌀 ผ่านเขาวงกตดาราจักร ห้องที่ ${clearedRoom} สำเร็จ!`);
+        this.callbacks.onLabyrinthRoomWon?.({ room: clearedRoom, carryState });
+        this.emit();
+        return;
+      }
+
+      if (this.combatMode === 'exploration') {
+        const stage = CAMPAIGN_STAGES[this.stageIndex] ?? CAMPAIGN_STAGES[0];
+        const wasBoss = this.isBossChallenge;
+        const goldGain = wasBoss ? 800 * stage.chapter : 220 * stage.chapter;
+        const gemGain = wasBoss ? 80 : 15;
+        const report = this.buildBattleReport(
+          'victory',
+          'exploration',
+          wasBoss ? `พิชิตบอสโซน บทที่ ${stage.chapter}` : `ชนะศึกสำรวจโซน บทที่ ${stage.chapter}`,
+          [
+            { labelTh: 'เพชรดารา', amountText: `+${gemGain}`, colorClass: 'text-violet-300' },
+            { labelTh: 'ทอง (Gold)', amountText: `+${goldGain.toLocaleString()}`, colorClass: 'text-amber-300' },
+          ],
+          true,
+        );
+        this.combatMode = 'campaign';
+        this.isBossChallenge = false;
+        soundEngine.setBossMode(false);
+        this.rebuildActiveHeroes(true);
+        this.spawnWave(1, false);
+        this.pushLog('system', `🏆 ชนะศึกสำรวจโซนบทที่ ${stage.chapter}! กำลังกลับเข้าสู่แผนที่สำรวจ`);
+        this.callbacks.onExplorationWon?.({ chapter: stage.chapter, isBoss: wasBoss });
+        this.callbacks.onBattleFinished?.(report);
+        this.emit();
+        return;
+      }
+
       if (this.combatMode === 'tower') {
         const stars = 1 + (this.towerTurnsUsed <= 12 ? 1 : 0) + (!this.towerAnyHeroDied ? 1 : 0);
         const clearedTowerId = this.activeTowerId;
         const clearedFloor = this.activeTowerFloor;
+        const report = this.buildBattleReport(
+          'victory',
+          'tower',
+          `${clearedTowerId === 'main' ? 'หอคอยแกนกลาง' : 'หอคอยฝ่าย'} ชั้น ${clearedFloor}`,
+          [
+            { labelTh: 'ดาวหอคอย', amountText: `${stars}★`, colorClass: 'text-amber-300' },
+            { labelTh: 'เพชรดารา & ทรัพยากร', amountText: 'รับรางวัลชั้นสำเร็จ', colorClass: 'text-cyan-300' },
+          ],
+        );
         this.combatMode = 'campaign';
         this.activeTowerAnomaly = null;
         this.activeTowerAnomalyTitle = null;
@@ -898,6 +1340,7 @@ class CombatEngine {
         soundEngine.setBossMode(false);
         this.pushLog('system', `🗼 ผ่านหอคอยชั้น ${clearedFloor} สำเร็จ! ได้รับ ${stars}★ (${this.towerTurnsUsed} เทิร์น)`);
         this.callbacks.onTowerCleared?.({ towerId: clearedTowerId, floor: clearedFloor, stars });
+        this.callbacks.onBattleFinished?.(report);
         this.rebuildActiveHeroes(true);
         this.spawnWave(1, false);
         this.emit();
@@ -907,11 +1350,23 @@ class CombatEngine {
       if (this.isBossChallenge) {
         const clearedIdx = this.stageIndex;
         const stage = CAMPAIGN_STAGES[clearedIdx];
+        const report = this.buildBattleReport(
+          'victory',
+          'campaign',
+          `ด่าน ${stage.code} · ${stage.bossNameTh}`,
+          [
+            { labelTh: 'เพชรดารา', amountText: `+${stage.firstClearReward.astralGems}`, colorClass: 'text-violet-300' },
+            { labelTh: 'ทอง (Gold)', amountText: `+${stage.firstClearReward.gold.toLocaleString()}`, colorClass: 'text-amber-300' },
+            { labelTh: 'ศิลาวิญญาณ', amountText: `+${stage.firstClearReward.soulShards}`, colorClass: 'text-cyan-300' },
+            { labelTh: 'อาร์ติแฟกต์ดรอป', amountText: '+1 ชิ้น', colorClass: 'text-emerald-300' },
+          ],
+        );
         this.isBossChallenge = false;
         soundEngine.setBossMode(false);
         this.energySuppressTurns = 0;
         this.pushLog('system', `🏆 พิชิตบอสด่าน ${stage.code} (${stage.bossNameTh}) สำเร็จ!`);
         this.callbacks.onBossDefeated?.(clearedIdx);
+        this.callbacks.onBattleFinished?.(report);
         this.spawnWave(1, false);
         this.emit();
         return;
@@ -931,11 +1386,77 @@ class CombatEngine {
         this.exitTrialBattle();
         return;
       }
+      if (this.combatMode === 'artifact_dungeon') {
+        const dId = this.activeArtifactDungeonId;
+        const dTier = this.activeArtifactDungeonTier;
+        const dungeon = ARTIFACT_DUNGEON_MAP[dId];
+        const cfg = ARTIFACT_DUNGEON_TIERS[dTier - 1] ?? ARTIFACT_DUNGEON_TIERS[0];
+        const report = this.buildBattleReport(
+          'defeat',
+          'artifact_dungeon',
+          `${dungeon.nameTh} · ระดับ ${cfg.roman}`,
+        );
+        this.combatMode = 'campaign';
+        this.isBossChallenge = false;
+        soundEngine.setBossMode(false);
+        this.rebuildActiveHeroes(true);
+        this.spawnWave(1, false);
+        this.pushLog('system', `พ่ายแพ้ใน ${dungeon.nameTh} ระดับ ${cfg.roman}! (ไม่เสียพลังงานดารา)`);
+        this.callbacks.onArtifactDungeonLost?.({ dungeonId: dId, tier: dTier });
+        this.callbacks.onBattleFinished?.(report);
+        this.emit();
+        return;
+      }
+
+      if (this.combatMode === 'labyrinth') {
+        const failedRoom = this.activeLabyrinthRoom;
+        const report = this.buildBattleReport(
+          'defeat',
+          'labyrinth',
+          `เขาวงกตดาราจักร · ห้องที่ ${failedRoom}`,
+        );
+        this.combatMode = 'campaign';
+        this.isBossChallenge = false;
+        this.activeLabyrinthBlessings = [];
+        soundEngine.setBossMode(false);
+        this.rebuildActiveHeroes(true);
+        this.spawnWave(1, false);
+        this.pushLog('system', `พ่ายแพ้ในเขาวงกตดาราจักร ห้องที่ ${failedRoom}!`);
+        this.callbacks.onLabyrinthRoomLost?.(failedRoom);
+        this.callbacks.onBattleFinished?.(report);
+        this.emit();
+        return;
+      }
+
+      if (this.combatMode === 'exploration') {
+        const stage = CAMPAIGN_STAGES[this.stageIndex] ?? CAMPAIGN_STAGES[0];
+        const report = this.buildBattleReport(
+          'defeat',
+          'exploration',
+          `ศึกสำรวจโซน บทที่ ${stage.chapter}`,
+          [],
+          true,
+        );
+        this.combatMode = 'campaign';
+        this.isBossChallenge = false;
+        soundEngine.setBossMode(false);
+        this.rebuildActiveHeroes(true);
+        this.spawnWave(1, false);
+        this.pushLog('system', 'พ่ายแพ้ในการปะทะ! กลับสู่จุดพักฟื้น');
+        this.callbacks.onBattleFinished?.(report);
+        this.emit();
+        return;
+      }
       if (this.combatMode === 'raid') {
         this.completeRaidAndReturn();
         return;
       }
       if (this.combatMode === 'tower') {
+        const report = this.buildBattleReport(
+          'defeat',
+          'tower',
+          `${this.activeTowerId === 'main' ? 'หอคอยแกนกลาง' : 'หอคอยฝ่าย'} ชั้น ${this.activeTowerFloor}`,
+        );
         this.combatMode = 'campaign';
         this.activeTowerAnomaly = null;
         this.activeTowerAnomalyTitle = null;
@@ -944,15 +1465,23 @@ class CombatEngine {
         this.rebuildActiveHeroes(true);
         this.spawnWave(1, false);
         this.pushLog('system', 'พ่ายแพ้ในหอคอยดาราจักร! กลับสู่การฟาร์มด่านเนื้อเรื่อง');
+        this.callbacks.onBattleFinished?.(report);
         this.emit();
         return;
       }
       const wasBoss = this.isBossChallenge;
+      const stage = CAMPAIGN_STAGES[this.stageIndex] ?? CAMPAIGN_STAGES[0];
+      const bossDefeatReport = wasBoss
+        ? this.buildBattleReport('defeat', 'campaign', `ด่าน ${stage.code} · ${stage.bossNameTh}`)
+        : null;
       this.isBossChallenge = false;
       this.energySuppressTurns = 0;
       this.rebuildActiveHeroes(true);
       this.spawnWave(1, false);
       this.pushLog('system', wasBoss ? 'พ่ายแพ้ต่อบอส! อัปเกรดตัวละครแล้วลองใหม่' : 'ทีมฟื้นคืนชีพและกลับเข้าสู่การฟาร์มอัตโนมัติ');
+      if (bossDefeatReport) {
+        this.callbacks.onBattleFinished?.(bossDefeatReport);
+      }
       this.emit();
       return;
     }
@@ -962,20 +1491,26 @@ class CombatEngine {
       const hero = this.heroes.find((h) => h.id === heroId);
       const def = CHARACTER_MAP[heroId];
       if (hero && def && hero.alive && hero.energy >= hero.maxEnergy) {
+        this.activeActorId = hero.id;
         this.activeActorName = def.name;
         this.activeActorIsHero = true;
         this.activeActorIsUltimate = true;
 
-        // Only Limited 5★ heroes (isLimited: true) trigger the full-screen 2D Ultimate Cut-in!
-        if (this.cutinEnabled && def.rarity === 5 && def.isLimited) {
+        // Snappy ~0.7s diagonal Ultimate Cut-in Banner scaled by 1x / 2x / 3x speed
+        if (this.cutinEnabled) {
+          const durationMs =
+            this.combatSpeed === 3 ? 400 : this.combatSpeed === 2 ? 540 : 720;
           this.pendingCutinHeroId = hero.id;
-          this.cutinTimerMs = 1200;
-          this.activeUltimateCutin = { heroId: hero.id, startedAt: Date.now() };
-          soundEngine.playUltimate5Star();
+          this.cutinTimerMs = durationMs;
+          this.activeUltimateCutin = { heroId: hero.id, startedAt: Date.now(), durationMs };
+          audioEngine.playUltimate();
+          if (def.rarity === 5) soundEngine.playUltimate5Star();
+          else soundEngine.playMagicSkill(def.element);
           this.emit();
           return;
         }
 
+        audioEngine.playUltimate();
         if (def.rarity === 5) {
           soundEngine.playUltimate5Star();
         } else {
@@ -991,6 +1526,7 @@ class CombatEngine {
       const heroId = this.followUpQueue.shift()!;
       const hero = this.heroes.find((h) => h.id === heroId);
       if (hero && hero.alive && this.getAliveEnemies().length > 0) {
+        this.activeActorId = hero.id;
         this.activeActorName = CHARACTER_MAP[hero.id]?.name ?? hero.id;
         this.activeActorIsHero = true;
         this.activeActorIsUltimate = false;
@@ -1007,10 +1543,12 @@ class CombatEngine {
     if (this.combatMode === 'tower') this.towerTurnsUsed += 1;
     this.activeActorIsUltimate = false;
     if (actor.type === 'hero') {
+      this.activeActorId = actor.hero.id;
       this.activeActorName = CHARACTER_MAP[actor.hero.id]?.name ?? actor.hero.id;
       this.activeActorIsHero = true;
       this.performHeroTurn(actor.hero);
     } else {
+      this.activeActorId = actor.enemy.id;
       this.activeActorName = actor.enemy.nameTh;
       this.activeActorIsHero = false;
       this.performEnemyTurn(actor.enemy);
@@ -1305,6 +1843,41 @@ class CombatEngine {
     hero.energy = 0;
     this.setActionBanner('ultimate', `${def.name} ปลดปล่อยอัลติเมท: ${def.ultimate.nameTh}`);
 
+    // Glacial Bastion 4-piece Set Effect: Grant 18% Max HP team shield after casting Ultimate!
+    if (this.hero4pcSets[hero.id]?.has('glacial_bastion')) {
+      this.getAliveHeroes().forEach((a) => {
+        a.shieldHp = Math.max(a.shieldHp, Math.round(a.maxHp * 0.18));
+      });
+      this.pushLog('heal', `❄️ [เซ็ตเกราะเหมันต์ 4/4] กางโล่ 18% Max HP ให้ทั้งทีมหลังใช้อัลติเมท!`);
+    }
+
+    // Seraphine Ult: Restore +28 Energy to allies + Team ATK/Crit Buff
+    if (def.id === 'seraphine') {
+      const alive = this.getAliveHeroes();
+      alive.forEach((a) => {
+        if (a.id !== hero.id) this.gainEnergy(a, 28);
+        a.atkBuffPct = Math.max(a.atkBuffPct, 0.35);
+        a.critBuffPct = Math.max(a.critBuffPct, 0.15);
+        a.atkBuffTurns = Math.max(a.atkBuffTurns, 2);
+      });
+      this.pushLog('ultimate', `★ ${def.name} ULTIMATE [${def.ultimate.nameTh}] ฟื้นพลังงานเพื่อนร่วมทีม +28 EN & บัฟ ATK +35%!`);
+      this.emitVisual({ kind: 'hero_heal', actorId: hero.id, targetIds: alive.map((a) => a.id), value: 28 });
+      return;
+    }
+
+    // Lyra Ult: Massive Team Heal + Cleanse
+    if (def.id === 'lyra') {
+      const alive = this.getAliveHeroes();
+      const healAmt = Math.round(hero.maxHp * mults.ultimate);
+      alive.forEach((a) => {
+        this.healHero(a, healAmt);
+        a.stunnedTurns = 0;
+      });
+      this.pushLog('ultimate', `★ ${def.name} ULTIMATE [${def.ultimate.nameTh}] ฟื้นฟู HP ทั้งทีม +${healAmt} & ล้างดีบัฟ!`);
+      this.emitVisual({ kind: 'hero_heal', actorId: hero.id, targetIds: alive.map((a) => a.id), value: healAmt });
+      return;
+    }
+
     // Aurelia Ult: Restore Energy +15 to all allies & Team ATK/DMG buff
     if (def.id === 'aurelia') {
       const alive = this.getAliveHeroes();
@@ -1536,6 +2109,11 @@ class CombatEngine {
     }
 
     if (reaction) {
+      // Artifact 4pc: Void Stalker — Elemental Reaction also builds +8% ATK stack (max 4)
+      if (this.hero4pcSets[hero.id]?.has('void_stalker')) {
+        const prev = this.voidStalkerStacks[hero.id] ?? 0;
+        if (prev < 4) this.voidStalkerStacks[hero.id] = prev + 1;
+      }
       let reactBonus = this.reactionAmpTurns > 0 ? 1.35 : 1.0;
       if (this.combatMode === 'tower' && this.activeTowerAnomaly === 'reaction_boost') reactBonus += 0.45;
       if (hasPassive(hero, 'caleb_p2_crit_fire_reaction') && def.element === 'fire') reactBonus += 0.35;
@@ -1654,6 +2232,37 @@ class CombatEngine {
         enemy.toughness = enemy.maxToughness;
       }
       this.pushLog('break', `${enemy.nameTh} มึนงงจาก Weakness Break! (ข้ามเทิร์นและฟื้นเกราะขาว)`);
+      if (this.combatMode === 'labyrinth') {
+        const clearedRoom = this.activeLabyrinthRoom;
+        const carryState: Record<string, { hpPct: number; energy: number }> = {};
+        this.heroes.forEach((h) => {
+          carryState[h.id] = {
+            hpPct: h.alive ? Math.max(0.01, h.hp / Math.max(1, h.maxHp)) : 0,
+            energy: h.energy,
+          };
+        });
+        this.combatMode = 'campaign';
+        this.isBossChallenge = false;
+        this.activeLabyrinthBlessings = [];
+        soundEngine.setBossMode(false);
+        this.rebuildActiveHeroes(true);
+        this.spawnWave(1, false);
+        this.pushLog('system', `🌀 ผ่านเขาวงกตดาราจักร ห้องที่ ${clearedRoom} สำเร็จ!`);
+        this.callbacks.onLabyrinthRoomWon?.({ room: clearedRoom, carryState });
+        this.emit();
+        return;
+      }
+
+      if (this.combatMode === 'exploration') {
+        this.combatMode = 'campaign';
+        this.isBossChallenge = false;
+        soundEngine.setBossMode(false);
+        this.rebuildActiveHeroes(true);
+        this.spawnWave(1, false);
+        this.pushLog('system', 'พ่ายแพ้ในการปะทะ! กลับสู่จุดพักฟื้น');
+        this.emit();
+        return;
+      }
       if (this.combatMode === 'raid') {
         this.raidBossTurnsRemaining = Math.max(0, this.raidBossTurnsRemaining - 1);
         if (this.raidBossTurnsRemaining === 0) this.completeRaidAndReturn();
@@ -1816,7 +2425,11 @@ class CombatEngine {
   }
 
   private dealEnemyDamageToHero(enemy: EnemyRuntimeState, target: HeroRuntimeState, mult: number): number {
-    const rawDmg = Math.max(8, Math.round(enemy.atk * mult * (100 / (100 + target.def * 1.4))));
+    const hasGlacialShieldDR =
+      target.shieldHp > 0 &&
+      this.heroes.some((h) => h.alive && this.hero4pcSets[h.id]?.has('glacial_bastion'));
+    const drMult = hasGlacialShieldDR ? 0.9 : 1.0;
+    const rawDmg = Math.max(8, Math.round(enemy.atk * mult * drMult * (100 / (100 + target.def * 1.4))));
     let remaining = rawDmg;
 
     const hadShield = target.shieldHp > 0;
@@ -1824,7 +2437,11 @@ class CombatEngine {
       const absorbed = Math.min(target.shieldHp, remaining);
       target.shieldHp -= absorbed;
       remaining -= absorbed;
+      if (absorbed > 0) {
+        this.ensureHeroStat(target.id).healingAndShield += absorbed;
+      }
     }
+    this.ensureHeroStat(target.id).damageTaken += rawDmg;
 
     // Luciana Lv.60 Passive: Heal ally when their shield breaks
     if (hadShield && target.shieldHp === 0) {
@@ -1876,17 +2493,40 @@ class CombatEngine {
     extraCritRate = 0,
     defIgnore = 0,
   ): { damage: number; isCrit: boolean } {
-    const effectiveAtk = hero.atk * (1 + hero.atkBuffPct);
-    const effectiveDef = enemy.def * (1 - defIgnore);
+    const hasVoid4pc = Boolean(this.hero4pcSets[hero.id]?.has('void_stalker'));
+    const voidStacks = hasVoid4pc ? (this.voidStalkerStacks[hero.id] ?? 0) : 0;
+    const effectiveAtk = hero.atk * (1 + hero.atkBuffPct + voidStacks * 0.08);
+    const totalDefIgnore = Math.min(0.85, defIgnore + (hasVoid4pc && this.activeActorIsUltimate ? 0.2 : 0));
+    const effectiveDef = enemy.def * (1 - totalDefIgnore);
     const defMult = 120 / (120 + effectiveDef);
     const isCrit = Math.random() < Math.min(1, hero.critRate + hero.critBuffPct + extraCritRate);
+    if (isCrit && hasVoid4pc) {
+      this.voidStalkerStacks[hero.id] = Math.min(4, (this.voidStalkerStacks[hero.id] ?? 0) + 1);
+    }
     const critMult = isCrit ? 1 + hero.critDmg : 1;
     const damage = Math.max(1, Math.round(effectiveAtk * multiplier * defMult * critMult * (0.96 + Math.random() * 0.08)));
+    if (this.combatMode === 'labyrinth') {
+      if (isCrit && this.activeLabyrinthBlessings.includes('crit_heal')) {
+        this.getAliveHeroes().forEach((ally) => {
+          this.healHero(ally, Math.max(1, Math.round(ally.maxHp * 0.05)));
+        });
+      }
+      if (this.activeLabyrinthBlessings.includes('lifesteal_blade')) {
+        this.healHero(hero, Math.max(1, Math.round(damage * 0.08)));
+      }
+    }
     return { damage, isCrit };
   }
 
   private applyDamageToEnemy(enemy: EnemyRuntimeState, damage: number, killer?: HeroRuntimeState): void {
     if (!enemy.alive) return;
+    const attackerId = killer?.id ?? (this.activeActorIsHero ? this.activeActorId : null);
+    if (this.combatMode === 'labyrinth' && this.activeLabyrinthBlessings.includes('reaction_amp') && this.latestActionBanner?.kind === 'reaction') {
+      damage = Math.round(damage * 1.4);
+    }
+    if (attackerId && damage > 0) {
+      this.ensureHeroStat(attackerId).damageDealt += damage;
+    }
     if (this.combatMode === 'raid') {
       this.raidTotalDamage += damage;
       return; // Infinite HP boss in Weekly Raid!
@@ -1936,7 +2576,13 @@ class CombatEngine {
   }
 
   private healHero(hero: HeroRuntimeState, amount: number): void {
-    if (hero.alive) hero.hp = Math.min(hero.maxHp, hero.hp + amount);
+    if (hero.alive) {
+      hero.hp = Math.min(hero.maxHp, hero.hp + amount);
+      const healerId = this.activeActorIsHero && this.activeActorId ? this.activeActorId : hero.id;
+      if (amount > 0) {
+        this.ensureHeroStat(healerId).healingAndShield += amount;
+      }
+    }
   }
 
   private gainEnergy(hero: HeroRuntimeState, baseAmount: number): void {

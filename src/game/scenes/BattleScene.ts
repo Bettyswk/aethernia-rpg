@@ -98,15 +98,9 @@ export class BattleScene extends Phaser.Scene {
   }
 
   create(): void {
-    // Configure Retina HD camera zoom matching config.ts DPR so logical coords stay 480x360
-    const { graphicsQuality } = performanceSettings.getSnapshot();
-    const dpr =
-      typeof window !== 'undefined'
-        ? graphicsQuality === 'low'
-          ? 1
-          : Math.min(2, window.devicePixelRatio || 1)
-        : 1;
-    this.cameras.main.setZoom(dpr);
+    // Configure camera zoom matching config.ts resolutionScale so logical coords stay 480x360
+    const { resolutionScale } = performanceSettings.getSnapshot();
+    this.cameras.main.setZoom(resolutionScale || 1.0);
     this.cameras.main.centerOn(VIRTUAL_W / 2, VIRTUAL_H / 2);
 
     // Smooth LINEAR filtering for crisp HD characters & bosses (no blocky pixelation)
@@ -531,7 +525,27 @@ export class BattleScene extends Phaser.Scene {
           yoyo: true,
         });
       }
-      if (event.kind === 'hero_ultimate' && event.label) this.spawnBanner(event.label, '#fde047', 66);
+      const perf = performanceSettings.getSnapshot();
+      if (event.kind === 'hero_ultimate') {
+        if (event.label) this.spawnBanner(event.label, '#fde047', 66);
+        if (perf.cameraShake) {
+          this.cameras.main.shake(190, 0.0065);
+        }
+        if (perf.bloomGlow && heroNode) {
+          const ultBloom = this.add
+            .circle(heroNode.container.x, heroNode.container.y - 12, 34, def?.accentHex ?? 0xfde047, 0.42)
+            .setBlendMode(Phaser.BlendModes.ADD)
+            .setDepth(840);
+          this.tweens.add({
+            targets: ultBloom,
+            scale: 2.6,
+            alpha: 0,
+            duration: 320,
+            ease: 'Cubic.easeOut',
+            onComplete: () => ultBloom.destroy(),
+          });
+        }
+      }
       if (event.kind === 'hero_fua' && event.label) this.spawnBanner(event.label, '#38bdf8', 92);
 
       event.targetIds.forEach((tid) => {
@@ -541,19 +555,44 @@ export class BattleScene extends Phaser.Scene {
           .circle(
             enemyNode.container.x,
             enemyNode.container.y - 10,
-            event.kind === 'hero_ultimate' ? 18 : 11,
+            event.kind === 'hero_ultimate' ? 20 : 12,
             event.kind === 'hero_ultimate' ? 0xfef08a : (def?.accentHex ?? 0xffffff),
             0.85,
           )
           .setDepth(850);
+        if (perf.bloomGlow) {
+          spark.setBlendMode(Phaser.BlendModes.ADD);
+        }
         this.tweens.add({
           targets: spark,
-          scale: 2.1,
+          scale: event.kind === 'hero_ultimate' ? 2.5 : 2.1,
           alpha: 0,
-          duration: 180,
+          duration: 190,
           onComplete: () => spark.destroy(),
         });
-        if (event.value) {
+
+        // Hit-Stop White Flash + subtle recoil on Critical Hit or Ultimate
+        if (event.isCrit || event.kind === 'hero_ultimate') {
+          const flash = this.add
+            .ellipse(enemyNode.container.x, enemyNode.container.y - 10, 74, 82, 0xffffff, 0.72)
+            .setBlendMode(Phaser.BlendModes.ADD)
+            .setDepth(865);
+          this.tweens.add({
+            targets: flash,
+            alpha: 0,
+            scale: 1.25,
+            duration: 105,
+            onComplete: () => flash.destroy(),
+          });
+          if (event.isCrit && perf.cameraShake) {
+            this.cameras.main.shake(95, 0.0028);
+          }
+        }
+
+        const showDamage =
+          perf.damageTextMode === 'all' ||
+          (perf.damageTextMode === 'crit_only' && Boolean(event.isCrit));
+        if (event.value && showDamage) {
           this.spawnFloatingNumber(
             enemyNode.container.x,
             enemyNode.container.y - 28,
@@ -565,16 +604,23 @@ export class BattleScene extends Phaser.Scene {
         }
       });
     } else if (event.kind === 'weakness_break') {
+      const perf = performanceSettings.getSnapshot();
       this.spawnBanner('เกราะแตก! WEAKNESS BREAK!', '#facc15', 68, '19px');
+      if (perf.cameraShake) {
+        this.cameras.main.shake(170, 0.0055);
+      }
       event.targetIds.forEach((tid) => {
         const enemyNode = this.enemyNodes.get(tid);
         if (enemyNode) {
           const ring = this.add
-            .circle(enemyNode.container.x, enemyNode.container.y - 8, 22, 0xf8fafc, 0.7)
+            .circle(enemyNode.container.x, enemyNode.container.y - 8, 24, 0xfef9c3, 0.78)
             .setDepth(860);
+          if (perf.bloomGlow) {
+            ring.setBlendMode(Phaser.BlendModes.ADD);
+          }
           this.tweens.add({
             targets: ring,
-            scale: 2.5,
+            scale: 2.7,
             alpha: 0,
             duration: 300,
             onComplete: () => ring.destroy(),

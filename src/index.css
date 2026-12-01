@@ -73,9 +73,16 @@
 
 html[data-graphics='low'] .arcane-glass,
 html[data-graphics='low'] .arcane-capsule,
-html[data-graphics='low'] [class*='backdrop-blur'] {
+html[data-graphics='low'] [class*='backdrop-blur'],
+html[data-glass-blur='off'] .arcane-glass,
+html[data-glass-blur='off'] .arcane-capsule,
+html[data-glass-blur='off'] [class*='backdrop-blur'] {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
+}
+
+html[data-bloom='off'] .shimmer-5star::after {
+  display: none !important;
 }
 
 html[data-graphics='low'] .arcane-glass,

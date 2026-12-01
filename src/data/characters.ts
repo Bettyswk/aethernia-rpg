@@ -1,5 +1,6 @@
 import type { CharacterDefinition } from '../types/character';
 import { CHARACTER_BANNER_TITLES, CHARACTER_CHRONICLES } from './characterChronicles';
+import { EXPANSION_CHARACTERS_RAW } from './expansionCharacters';
 import { NEW_CHARACTERS_RAW } from './newCharacters';
 
 const RAW_CHARACTERS: Omit<CharacterDefinition, 'bannerTitle' | 'chronicle' | 'isLimited'>[] = [
@@ -827,6 +828,11 @@ export const PLAYABLE_CHARACTERS: CharacterDefinition[] = [
     chronicle: CHARACTER_CHRONICLES[char.id],
   })),
   ...NEW_CHARACTERS_RAW.map((char) => ({
+    ...char,
+    bannerTitle: CHARACTER_BANNER_TITLES[char.id],
+    chronicle: CHARACTER_CHRONICLES[char.id],
+  })),
+  ...EXPANSION_CHARACTERS_RAW.map((char) => ({
     ...char,
     bannerTitle: CHARACTER_BANNER_TITLES[char.id],
     chronicle: CHARACTER_CHRONICLES[char.id],

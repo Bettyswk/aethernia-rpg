@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Gem, Gift, History, ShoppingBag, Sparkles, Star, Sword, X } from 'lucide-react';
 import { FantasyIcon } from '../components/FantasyIcon';
+import { GachaCinematicOverlay } from '../components/GachaCinematicOverlay';
 import { HeroPortrait } from '../components/HeroPortrait';
 import { useGame } from '../context/GameContext';
 import {
@@ -373,34 +374,37 @@ export function SummonView() {
               )}
 
               {/* Pity Counter & Rates Box */}
-              <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl bg-slate-950/80 p-2.5 text-[10px]">
-                <div>
-                  <p className="text-slate-400">Pity ปัจจุบัน (5★)</p>
-                  <p className="font-mono text-sm font-black text-amber-300">
-                    {bState.pity5} / {cfg.hardPity}
-                  </p>
-                  <p className="text-[9px] text-slate-400">
-                    Soft Pity เริ่มโรล {cfg.softPityStart} · เรทฐาน {(cfg.base5 * 100).toFixed(1)}%
-                  </p>
+              <div className="mt-3 space-y-2 rounded-xl border border-amber-400/25 bg-slate-950/85 p-2.5 text-[10px]">
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-300/35 bg-amber-500/10 px-2.5 py-1.5">
+                  <span className="leading-relaxed font-black text-amber-200">
+                    ✦ สุ่มอีก{' '}
+                    <span className="font-mono text-xs text-yellow-300">
+                      {Math.max(1, cfg.hardPity - bState.pity5)}
+                    </span>{' '}
+                    ครั้ง การันตี 5★
+                  </span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[9px] leading-relaxed font-black ${
+                      bState.isGuaranteed
+                        ? 'bg-emerald-400 text-slate-950'
+                        : 'bg-sky-500/25 text-sky-200'
+                    }`}
+                  >
+                    {activeBanner === 'standard'
+                      ? 'สุ่มรวม 5★'
+                      : bState.isGuaranteed
+                        ? 'การันตีหน้าตู้ 100%'
+                        : activeBanner === 'weapon'
+                          ? 'เรท 75/25'
+                          : 'เรท 50/50'}
+                  </span>
                 </div>
-                <div className="flex flex-col justify-between text-right">
-                  <div>
-                    <p className="text-slate-400">สถานะหน้าตู้</p>
-                    <p
-                      className={`font-bold ${
-                        bState.isGuaranteed ? 'text-emerald-300' : 'text-sky-300'
-                      }`}
-                    >
-                      {activeBanner === 'standard'
-                        ? 'สุ่มรวม 5★'
-                        : bState.isGuaranteed
-                          ? 'การันตีหน้าตู้ 100%!'
-                          : activeBanner === 'weapon'
-                            ? 'เรท 75/25'
-                            : 'เรท 50/50'}
-                    </p>
-                  </div>
-                  <p className="font-mono text-[9px] text-slate-400">สุ่มไปแล้ว {bState.totalPulls} โรล</p>
+
+                <div className="flex items-center justify-between text-[9.5px] text-slate-300">
+                  <span className="font-mono">
+                    Pity 5★: <strong className="text-amber-300">{bState.pity5}</strong> / {cfg.hardPity} · Soft Pity โรล {cfg.softPityStart}
+                  </span>
+                  <span className="font-mono text-slate-400">รวม {bState.totalPulls} โรล</span>
                 </div>
               </div>
             </div>
@@ -461,140 +465,76 @@ export function SummonView() {
         )}
       </div>
 
-      {/* Summon Result Modal with Ornate Panel & 5★/4★ Card Frames */}
-      {lastResults && (
-        <div className="absolute inset-0 z-40 flex flex-col bg-slate-950/92 p-3 backdrop-blur-xs">
-          <div className="rpg-panel-ornate rpg-bg-stone flex min-h-0 flex-1 flex-col rounded-2xl p-3">
-          <div className="mb-2 flex items-center justify-between border-b border-amber-400/25 pb-2">
-            <h3 className="font-display flex items-center gap-1.5 text-sm font-black text-amber-300">
-              <Sparkles className="h-4 w-4" />
-              ผลการอัญเชิญ ({lastResults.length} ครั้ง)
-            </h3>
-            <button
-              type="button"
-              onClick={() => setLastResults(null)}
-              className="cursor-pointer rounded-lg bg-slate-800 p-1 text-slate-300 hover:text-white"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
+      {/* HSR-Style Shooting Star + Card-by-Card Splash Reveal + 10-Pull Summary */}
+      <GachaCinematicOverlay results={lastResults} onClose={() => setLastResults(null)} />
 
-          <div className="grid min-h-0 flex-1 grid-cols-2 gap-2 overflow-y-auto py-1">
-            {lastResults.map((item, idx) => {
-              const cardStyle =
-                item.rarity === 5
-                  ? 'rpg-card-frame-5star animate-gold-burst shimmer-5star border-amber-300 bg-gradient-to-b from-amber-800/75 via-amber-950/80 to-slate-950'
-                  : item.rarity === 4
-                    ? 'rpg-card-frame-4star border-violet-400/80 bg-gradient-to-b from-violet-950/70 to-slate-950'
-                    : 'border-sky-400/45 bg-sky-950/35';
-
-              const badgeDisplay =
-                item.badgeText === 'EIDOLON UP!' ? 'EIDOLON +1' : item.badgeText;
-
-              return (
-                <div
-                  key={item.id}
-                  style={{ animationDelay: `${idx * 55}ms` }}
-                  className={`animate-gacha-card flex flex-col justify-between rounded-xl border-2 p-2.5 ${cardStyle}`}
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="flex items-center gap-0.5 font-mono text-[10px] font-black text-amber-300">
-                        {Array.from({ length: item.rarity }, (_, sIdx) => (
-                          <Star
-                            key={sIdx}
-                            className={`h-2.5 w-2.5 ${
-                              item.rarity === 5
-                                ? 'fill-amber-300 text-amber-300'
-                                : item.rarity === 4
-                                  ? 'fill-violet-300 text-violet-300'
-                                  : 'fill-sky-300 text-sky-300'
-                            }`}
-                          />
-                        ))}
-                      </span>
-                      {badgeDisplay && (
-                        <span
-                          className={`rounded-md px-1.5 py-0.5 font-mono text-[8px] font-black shadow ${
-                            badgeDisplay === 'NEW!'
-                              ? 'bg-emerald-400 text-slate-950'
-                              : badgeDisplay === 'EIDOLON +1'
-                                ? 'bg-amber-300 text-slate-950'
-                                : 'bg-fuchsia-400 text-slate-950'
-                          }`}
-                        >
-                          {badgeDisplay}
-                        </span>
-                      )}
-                    </div>
-                    {item.itemType === 'character' &&
-                      (() => {
-                        const matched = PLAYABLE_CHARACTERS.find((c) => c.name === item.nameTh);
-                        return matched ? (
-                          <HeroPortrait
-                            heroId={matched.id}
-                            variant="banner"
-                            className="mt-1.5 h-24 w-full rounded-lg border border-amber-300/50"
-                          />
-                        ) : null;
-                      })()}
-                    <p className="mt-1 text-xs font-black text-white">{item.nameTh}</p>
-                    <p className="mt-0.5 text-[9px] text-slate-300">{item.subText}</p>
-                  </div>
-                  <p className="tabular-nums mt-1.5 font-mono text-[8px] text-slate-400">
-                    {item.itemType === 'character' ? 'ตัวละคร' : 'อาวุธ'} · Pity #{item.pityAtPull}
-                  </p>
-                </div>
-              );
-            })}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setLastResults(null)}
-            className="rpg-btn-gold mt-2 w-full cursor-pointer rounded-xl py-2.5 text-xs font-black"
-          >
-            ยืนยัน
-          </button>
-          </div>
-        </div>
-      )}
-
-      {/* Summon History Modal */}
+      {/* Summon History Modal (Latest 50 Pulls) */}
       {showHistory && (
-        <div className="absolute inset-0 z-40 flex flex-col bg-slate-950/95 p-3">
-          <div className="mb-2 flex items-center justify-between border-b border-slate-800 pb-2">
-            <h3 className="text-sm font-black text-white">ประวัติการสุ่มล่าสุด ({state.gacha.history.length})</h3>
-            <button
-              type="button"
-              onClick={() => setShowHistory(false)}
-              className="cursor-pointer rounded-lg bg-slate-800 p-1 text-slate-300"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-          <div className="min-h-0 flex-1 space-y-1 overflow-y-auto font-mono text-[10px]">
-            {state.gacha.history.length === 0 ? (
-              <p className="p-4 text-center text-slate-500">ยังไม่มีประวัติการสุ่ม</p>
-            ) : (
-              state.gacha.history.map((h) => (
-                <div
-                  key={h.id}
-                  className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 ${
-                    h.rarity === 5
-                      ? 'border-amber-400/50 bg-amber-950/40 text-amber-200'
-                      : h.rarity === 4
-                        ? 'border-violet-500/40 bg-violet-950/30 text-violet-200'
-                        : 'border-slate-800 bg-slate-900 text-slate-400'
-                  }`}
-                >
-                  <span>
-                    [{h.rarity}★] {h.nameTh} {h.badgeText ? `(${h.badgeText})` : ''}
-                  </span>
-                  <span className="text-[9px] opacity-80">Pity {h.pityAtPull}</span>
-                </div>
-              ))
-            )}
+        <div className="absolute inset-0 z-40 flex flex-col bg-[#060910]/95 p-3 backdrop-blur-md">
+          <div className="rpg-bg-astral rpg-panel-ornate flex min-h-0 flex-1 flex-col rounded-3xl p-3.5">
+            <div className="mb-2.5 flex shrink-0 items-center justify-between border-b border-amber-400/25 pb-2">
+              <div>
+                <h3 className="font-display text-sm leading-relaxed font-black text-amber-200">
+                  ประวัติการสุ่มล่าสุด (สูงสุด 50 ครั้ง)
+                </h3>
+                <p className="text-[10px] leading-relaxed text-slate-400">
+                  บันทึกทั้งหมด {(state.gachaHistory ?? state.gacha.history ?? []).slice(0, 50).length} รายการ
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowHistory(false)}
+                className="cursor-pointer rounded-xl border border-slate-700 bg-slate-900 p-1.5 text-slate-300 hover:border-amber-300 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto text-[10px]">
+              {(state.gachaHistory ?? state.gacha.history ?? []).length === 0 ? (
+                <p className="p-6 text-center leading-relaxed text-slate-500">ยังไม่มีประวัติการสุ่ม</p>
+              ) : (
+                (state.gachaHistory ?? state.gacha.history ?? []).slice(0, 50).map((h) => {
+                  const bannerLabel =
+                    h.banner === 'character'
+                      ? 'ตู้ตัวละครลิมิเต็ด'
+                      : h.banner === 'weapon'
+                        ? 'ตู้อาวุธวิถี'
+                        : 'ตู้ถาวรดาราจักร';
+                  const dt = new Date(h.timestamp || Date.now());
+                  const timeStr = `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')} · ${dt.getDate()}/${dt.getMonth() + 1}`;
+
+                  return (
+                    <div
+                      key={h.id}
+                      className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 ${
+                        h.rarity === 5
+                          ? 'border-amber-300/65 bg-amber-950/45 text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.2)]'
+                          : h.rarity === 4
+                            ? 'border-violet-400/50 bg-violet-950/35 text-violet-200'
+                            : 'border-slate-800 bg-slate-900/80 text-slate-300'
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate leading-relaxed font-black">
+                          [{h.rarity}★] {h.nameTh}{' '}
+                          {h.badgeText ? (
+                            <span className="ml-1 rounded bg-black/40 px-1 py-0.2 font-mono text-[8.5px]">
+                              {h.badgeText}
+                            </span>
+                          ) : null}
+                        </p>
+                        <p className="text-[9px] leading-relaxed opacity-75">
+                          {bannerLabel} · {timeStr}
+                        </p>
+                      </div>
+                      <span className="shrink-0 font-mono text-[9.5px] font-bold opacity-85">
+                        Pity #{h.pityAtPull}
+                      </span>
+                    </div>
+                  );
+                })
+              )}
+            </div>
           </div>
         </div>
       )}

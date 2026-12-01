@@ -11,6 +11,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { useGame } from '../context/GameContext';
+import { UPCOMING_HUD_ICONS } from '../data/upcomingAssets';
 import { getChroniclerExpNeeded } from '../game/progressionCalculator';
 import { soundEngine } from '../utils/soundEngine';
 import { FantasyIcon } from './FantasyIcon';
@@ -66,10 +67,17 @@ export function TopResourceHud() {
               title="Astral Gems"
             >
               <FantasyIcon
-                src="/assets/ui/icon_astral_gem.png"
+                src={UPCOMING_HUD_ICONS.gem}
                 alt="Astral Gems"
                 className="h-4 w-4"
-                fallback={<Gem className="h-3.5 w-3.5 text-violet-400" />}
+                fallback={
+                  <FantasyIcon
+                    src="/assets/ui/icon_astral_gem.png"
+                    alt="Astral Gems"
+                    className="h-4 w-4"
+                    fallback={<Gem className="h-3.5 w-3.5 text-violet-400" />}
+                  />
+                }
               />
               <span className="tabular-nums text-[11px] font-black text-violet-100">
                 {astralGems.toLocaleString()}
@@ -109,10 +117,17 @@ export function TopResourceHud() {
         <div className={`grid gap-1.5 ${summonTickets > 0 ? 'grid-cols-4' : 'grid-cols-3'}`}>
           <div className="arcane-capsule flex items-center justify-center gap-1.5 rounded-xl px-2 py-1" title="Gold">
             <FantasyIcon
-              src="/assets/ui/icon_gold_coin.png"
+              src={UPCOMING_HUD_ICONS.gold}
               alt="Gold"
               className="h-4 w-4"
-              fallback={<Coins className="h-3.5 w-3.5 text-amber-400" />}
+              fallback={
+                <FantasyIcon
+                  src="/assets/ui/icon_gold_coin.png"
+                  alt="Gold"
+                  className="h-4 w-4"
+                  fallback={<Coins className="h-3.5 w-3.5 text-amber-400" />}
+                />
+              }
             />
             <span className="tabular-nums text-[11px] font-bold text-amber-100">
               {gold.toLocaleString()}
@@ -121,10 +136,17 @@ export function TopResourceHud() {
 
           <div className="arcane-capsule flex items-center justify-center gap-1.5 rounded-xl px-2 py-1" title="Soul Shards">
             <FantasyIcon
-              src="/assets/ui/icon_soul_shard.png"
+              src={UPCOMING_HUD_ICONS.soulShard}
               alt="Soul Shards"
               className="h-4 w-4"
-              fallback={<Sparkles className="h-3.5 w-3.5 text-cyan-400" />}
+              fallback={
+                <FantasyIcon
+                  src="/assets/ui/icon_soul_shard.png"
+                  alt="Soul Shards"
+                  className="h-4 w-4"
+                  fallback={<Sparkles className="h-3.5 w-3.5 text-cyan-400" />}
+                />
+              }
             />
             <span className="tabular-nums text-[11px] font-bold text-cyan-100">
               {soulShards.toLocaleString()}

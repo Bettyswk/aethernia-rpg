@@ -1,16 +1,23 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { App as CapApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { StatusBar, Style } from '@capacitor/status-bar';
+import { computeColorFilterCss, performanceSettings } from './utils/performanceSettings';
 import { AchievementsModal } from './components/AchievementsModal';
+import { ArtifactDungeonModal } from './components/ArtifactDungeonModal';
+import { AstralLabyrinthModal } from './components/AstralLabyrinthModal';
 import { AstralLoader } from './components/AstralLoader';
+import { BattleReportModal } from './components/BattleReportModal';
 import { BottomNavBar } from './components/BottomNavBar';
 import { CharacterSelectorModal } from './components/CharacterSelectorModal';
 import { CodexModal } from './components/CodexModal';
-import { CutsceneOverlay } from './components/CutsceneOverlay';
 import { EventsHubModal } from './components/EventsHubModal';
+import { MailboxModal } from './components/MailboxModal';
+import { McProfileModal } from './components/McProfileModal';
 import { OfflineRewardsModal } from './components/OfflineRewardsModal';
+import { ResonanceCrystalModal } from './components/ResonanceCrystalModal';
 import { ShopModal } from './components/ShopModal';
+import { StoryDialogueModal } from './components/StoryDialogueModal';
 import { TitleScreen } from './components/TitleScreen';
 import { TopResourceHud } from './components/TopResourceHud';
 import { GameProvider, useGame } from './context/GameContext';
@@ -46,8 +53,22 @@ function AetherniaShell() {
     finishActiveCutscene,
     starterSelectorOpen,
     setStarterSelectorOpen,
+    mcProfileOpen,
+    closeMcProfile,
+    sceneTransition,
+    pendingBattleReport,
+    dismissBattleReport,
+    labyrinthOpen,
+    closeLabyrinth,
+    mailboxOpen,
+    closeMailbox,
+    artifactDungeonOpen,
+    closeArtifactDungeon,
     showToast,
   } = useGame();
+  const isFullscreenTab = activeTab === 'battle' || activeTab === 'adventure';
+  const perf = useSyncExternalStore(performanceSettings.subscribe, performanceSettings.getSnapshot);
+  const colorFilterCss = computeColorFilterCss(perf.colorGrading, perf.brightness);
   const lastBackPressRef = useRef<number>(0);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
   const [preloadPct, setPreloadPct] = useState<number>(() => getPreloadProgress());
@@ -98,6 +119,26 @@ function AetherniaShell() {
       }
       if (activeCutsceneId) {
         finishActiveCutscene();
+        return;
+      }
+      if (mailboxOpen) {
+        closeMailbox();
+        return;
+      }
+      if (artifactDungeonOpen) {
+        closeArtifactDungeon();
+        return;
+      }
+      if (labyrinthOpen) {
+        closeLabyrinth();
+        return;
+      }
+      if (pendingBattleReport) {
+        dismissBattleReport();
+        return;
+      }
+      if (mcProfileOpen) {
+        closeMcProfile();
         return;
       }
       if (achievementsOpen) {
@@ -170,15 +211,18 @@ function AetherniaShell() {
   return (
     <main className="flex h-[100dvh] w-full items-center justify-center bg-[#060910]">
       {/* Mobile-first vertical Arcane Fantasy RPG shell (max-w-480px centered) */}
-      <div className="bg-arcane-night relative mx-auto flex h-[100dvh] w-full max-w-[480px] flex-col overflow-hidden shadow-[0_0_60px_rgba(0,0,0,0.85)] sm:h-[96dvh] sm:max-h-[920px] sm:rounded-3xl sm:border sm:border-amber-400/30 sm:shadow-[0_0_50px_rgba(245,158,11,0.12)]">
+      <div
+        className="bg-arcane-night relative mx-auto flex h-[100dvh] w-full max-w-[480px] flex-col overflow-hidden shadow-[0_0_60px_rgba(0,0,0,0.85)] sm:h-[96dvh] sm:max-h-[920px] sm:rounded-3xl sm:border sm:border-amber-400/30 sm:shadow-[0_0_50px_rgba(245,158,11,0.12)]"
+        style={colorFilterCss !== 'none' ? { filter: colorFilterCss } : undefined}
+      >
         {!inGame ? (
           <TitleScreen />
         ) : (
           <>
-            {activeTab !== 'battle' && <TopResourceHud />}
+            {!isFullscreenTab && <TopResourceHud />}
             <div
               className={
-                activeTab === 'battle'
+                isFullscreenTab
                   ? 'relative h-full w-full flex-1 overflow-hidden'
                   : 'min-h-0 flex-1 overflow-hidden'
               }
@@ -190,12 +234,18 @@ function AetherniaShell() {
               {activeTab === 'formation' && <FormationView />}
               {activeTab === 'inventory' && <InventoryView />}
             </div>
-            <BottomNavBar floating={activeTab === 'battle'} />
+            <BottomNavBar floating={isFullscreenTab} />
             <OfflineRewardsModal />
             <CodexModal />
             <EventsHubModal />
             <ShopModal />
             <AchievementsModal />
+            <ResonanceCrystalModal />
+            <AstralLabyrinthModal />
+            <ArtifactDungeonModal />
+            <MailboxModal />
+            <McProfileModal />
+            <BattleReportModal report={pendingBattleReport} onClose={dismissBattleReport} />
             <CharacterSelectorModal
               open={starterSelectorOpen}
               onClose={() => setStarterSelectorOpen(false)}
@@ -206,8 +256,8 @@ function AetherniaShell() {
         {/* Full-Screen Astral Magic Circle Preloader Overlay on initial app launch */}
         {showInitialLoader && <AstralLoader mode="fullscreen" progress={preloadPct} />}
 
-        {/* Visual Novel Cutscene Overlay */}
-        <CutsceneOverlay cutsceneId={activeCutsceneId} onFinish={finishActiveCutscene} />
+        {/* Visual Novel Story Dialogue Overlay (MC Male/Female <-> Bosses) */}
+        <StoryDialogueModal cutsceneId={activeCutsceneId} onFinish={finishActiveCutscene} />
 
         {/* Android Hardware Back Exit Confirmation Dialog */}
         {showExitConfirm && (
@@ -236,6 +286,21 @@ function AetherniaShell() {
                 </button>
               </div>
             </div>
+          </div>
+        )}
+
+        {/* Smooth Encounter Flash/Fade Transition Overlay (Exploration <-> Battle) */}
+        {sceneTransition !== 'idle' && (
+          <div
+            className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center transition-opacity duration-200"
+            style={{
+              background:
+                sceneTransition === 'to-battle'
+                  ? 'radial-gradient(circle at center, rgba(253,224,71,0.92) 0%, rgba(15,23,42,0.95) 68%)'
+                  : 'radial-gradient(circle at center, rgba(56,189,248,0.75) 0%, rgba(7,11,20,0.95) 70%)',
+            }}
+          >
+            <div className="h-28 w-28 animate-ping rounded-full border-4 border-amber-200/80" />
           </div>
         )}
 
