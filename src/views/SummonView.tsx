@@ -12,6 +12,7 @@ import {
 import { formatModifierLabel } from '../data/equipment';
 import { GACHA_WEAPONS_5STAR, PULL_COST_GEMS } from '../data/gacha';
 import { PATHS } from '../data/lore';
+import { UPCOMING_WEAPON_ICONS } from '../data/upcomingAssets';
 import { SIGNATURE_WEAPONS_5STAR } from '../data/weapons';
 import { getBannerPityConfig } from '../game/gachaEngine';
 import type { BannerType, SummonPullOutcome } from '../types/gacha';
@@ -292,8 +293,13 @@ export function SummonView() {
                         </p>
                       )}
                     </div>
-                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-amber-400/50 bg-amber-500/20 text-amber-300">
-                      <Sword className="h-6 w-6" />
+                    <div className="rpg-card-frame-5star shimmer-5star flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-slate-950/75 p-1.5 shadow-[0_0_20px_rgba(251,191,36,0.35)]">
+                      <FantasyIcon
+                        src={UPCOMING_WEAPON_ICONS[featuredWpn.id] ?? ''}
+                        alt={featuredWpn.name}
+                        className="h-full w-full object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.75)]"
+                        fallback={<Sword className="h-8 w-8 text-amber-300" />}
+                      />
                     </div>
                   </div>
 

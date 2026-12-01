@@ -8,7 +8,7 @@ import {
 } from '../data/endgame';
 import { createDefaultSkillLevels } from '../data/equipment';
 import { ELEMENTS, type ElementId, type FactionId } from '../data/lore';
-import type { OwnedWeaponItem } from '../data/weapons';
+import { SIGNATURE_WEAPONS_5STAR, type OwnedWeaponItem } from '../data/weapons';
 import { CAMPAIGN_STAGES } from '../data/world';
 import type {
   CharacterDefinition,
@@ -25,7 +25,7 @@ import type {
   HeroEquipmentLoadout,
   HeroSkillLevels,
 } from '../types/equipment';
-import { computeHeroTotalStats, getEffectiveSkillMultipliers } from './statCalculator';
+import { computeHeroTotalStats, computeTeamResonance, getEffectiveSkillMultipliers } from './statCalculator';
 import { soundEngine } from '../utils/soundEngine';
 
 export interface ActionOrderEntry {
@@ -37,10 +37,11 @@ export interface ActionOrderEntry {
   isUltimateInterrupt?: boolean;
 }
 
-export type CombatMode = 'campaign' | 'tower' | 'raid';
+export type CombatMode = 'campaign' | 'tower' | 'raid' | 'trial';
 
 export interface CombatSnapshot {
   combatMode: CombatMode;
+  trialHeroId: string | null;
   towerLabel: string | null;
   towerAnomalyTitle: string | null;
   towerTurnsUsed: number;
@@ -56,6 +57,7 @@ export interface CombatSnapshot {
   turn: number;
   sp: number;
   maxSp: number;
+  combatSpeed: 1 | 2 | 3;
   autoUltimate: boolean;
   cutinEnabled: boolean;
   activeUltimateCutin: { heroId: string; startedAt: number } | null;
@@ -80,6 +82,9 @@ export interface CombatCallbacks {
   onEnemiesEncountered?: (enemyDefIds: string[]) => void;
   onTowerCleared?: (payload: { towerId: 'main' | FactionId; floor: number; stars: number }) => void;
   onRaidFinished?: (payload: { bossIndex: number; difficultyLevel: number; totalDamage: number }) => void;
+  onTrialCleared?: (heroId: string) => void;
+  onWeaknessBreak?: () => void;
+  onElementalReaction?: () => void;
 }
 
 type StateListener = () => void;
@@ -235,6 +240,7 @@ class CombatEngine {
   private stageIndex = 0;
   private isBossChallenge = false;
   private combatMode: CombatMode = 'campaign';
+  private activeTrialHeroId: string | null = null;
   private activeTowerId: 'main' | FactionId = 'main';
   private activeTowerFloor = 1;
   private activeTowerAnomaly: TowerAnomalyId | null = null;
@@ -250,6 +256,7 @@ class CombatEngine {
   private reactionAmpTurns = 0;
   private turn = 0;
   private sp = INITIAL_SP;
+  private combatSpeed: 1 | 2 | 3 = 1;
   private autoUltimate = true;
   private cutinEnabled = true;
   private activeUltimateCutin: { heroId: string; startedAt: number } | null = null;
@@ -380,6 +387,7 @@ class CombatEngine {
     const raidBoss = WEEKLY_RAID_BOSSES[this.activeRaidBossIndex] ?? WEEKLY_RAID_BOSSES[0];
     return {
       combatMode: this.combatMode,
+      trialHeroId: this.combatMode === 'trial' ? this.activeTrialHeroId : null,
       towerLabel:
         this.combatMode === 'tower'
           ? `${this.activeTowerId === 'main' ? 'หอคอยแกนกลาง' : 'หอคอยฝ่าย'} ชั้น ${this.activeTowerFloor}`
@@ -398,6 +406,7 @@ class CombatEngine {
       turn: this.turn,
       sp: this.sp,
       maxSp: MAX_SP,
+      combatSpeed: this.combatSpeed,
       autoUltimate: this.autoUltimate,
       cutinEnabled: this.cutinEnabled,
       activeUltimateCutin: this.activeUltimateCutin ? { ...this.activeUltimateCutin } : null,
@@ -423,6 +432,8 @@ class CombatEngine {
   }
 
   private emitVisual(event: Omit<CombatVisualEvent, 'id'>): void {
+    if (event.kind === 'weakness_break') this.callbacks.onWeaknessBreak?.();
+    if (event.kind === 'elemental_reaction') this.callbacks.onElementalReaction?.();
     const fullEvent: CombatVisualEvent = { ...event, id: this.nextVisualId++ };
     this.visualListeners.forEach((l) => l(fullEvent));
   }
@@ -462,7 +473,9 @@ class CombatEngine {
       nextFormation.some((id, i) => id !== this.activeFormationIds[i]);
 
     this.activeFormationIds = nextFormation;
-    this.rebuildActiveHeroes(formationChanged);
+    if (this.combatMode !== 'trial') {
+      this.rebuildActiveHeroes(formationChanged);
+    }
 
     if (params.stageIndex !== this.stageIndex && !this.isBossChallenge) {
       this.stageIndex = Math.max(0, Math.min(CAMPAIGN_STAGES.length - 1, params.stageIndex));
@@ -493,6 +506,59 @@ class CombatEngine {
     this.spawnWave(1, true);
     const stage = CAMPAIGN_STAGES[this.stageIndex];
     this.pushLog('system', `⚔️ ท้าทายบอสด่าน ${stage.code}: ${stage.bossNameTh}! (SP ${this.sp}/${MAX_SP})`);
+    this.emit();
+  }
+
+  startTrialBattle(heroId: string): void {
+    const def = CHARACTER_MAP[heroId];
+    if (!def) return;
+    const sigWeaponDef = SIGNATURE_WEAPONS_5STAR.find((w) => w.signatureCharacterId === heroId);
+    const trialWeapon: OwnedWeaponItem | null = sigWeaponDef
+      ? { uid: `trial_wpn_${heroId}`, weaponId: sigWeaponDef.id, level: 80, refinement: 1 }
+      : null;
+
+    this.combatMode = 'trial';
+    this.activeTrialHeroId = heroId;
+    this.isBossChallenge = false;
+    this.energySuppressTurns = 0;
+    this.ultimateQueue = [];
+    this.followUpQueue = [];
+    this.cutinEnabled = true;
+    this.sp = MAX_SP;
+    soundEngine.setBossMode(false);
+
+    const trialHero = createRuntimeHero(def, 80, undefined, [], 0, trialWeapon);
+    // Start with 100% Energy so the player can unleash the 2D Ultimate Cut-in immediately!
+    trialHero.energy = trialHero.maxEnergy;
+    this.heroes = [trialHero];
+    if (this.autoUltimate) {
+      this.ultimateQueue.push(trialHero.id);
+    }
+
+    const pool = CHAPTER_ENEMIES[1];
+    const targetA = createRuntimeEnemy(pool[0], `trial_dummy_${heroId}_1`, 2.6, 'หุ่นจำลองดาราจักร I', 0);
+    const targetB = createRuntimeEnemy(pool[1], `trial_dummy_${heroId}_2`, 2.8, 'หุ่นจำลองดาราจักร II', 1400);
+    targetA.weaknesses = [def.element];
+    targetB.weaknesses = [def.element];
+    this.enemies = [targetA, targetB];
+
+    this.setActionBanner(
+      'ultimate',
+      `เวทีประลองดารา: ทดลอง ${def.name} Lv.80 + ${sigWeaponDef?.name ?? 'อาวุธประจำตัว'} (R1)`,
+    );
+    this.pushLog('system', `🌟 เริ่มเวทีประลองดารา: ${def.name} Lv.80 พร้อมอาวุธประจำตัว R1!`);
+    this.emit();
+  }
+
+  exitTrialBattle(): void {
+    if (this.combatMode !== 'trial') return;
+    this.combatMode = 'campaign';
+    this.activeTrialHeroId = null;
+    this.ultimateQueue = [];
+    this.followUpQueue = [];
+    this.rebuildActiveHeroes(true);
+    this.spawnWave(1, false);
+    this.pushLog('system', 'ออกจากเวทีประลองดารา กลับสู่การฟาร์มเนื้อเรื่อง');
     this.emit();
   }
 
@@ -642,6 +708,7 @@ class CombatEngine {
   private rebuildActiveHeroes(resetHpAndGauges: boolean): void {
     const prevMap = new Map(this.heroes.map((h) => [h.id, h]));
     const weaponMap = new Map(this.weaponBag.map((w) => [w.uid, w]));
+    const resonance = computeTeamResonance(this.activeFormationIds);
     this.heroes = this.activeFormationIds.map((id) => {
       const def = CHARACTER_MAP[id];
       const lv = this.heroLevels[id] ?? 1;
@@ -653,22 +720,36 @@ class CombatEngine {
       if (existing && !resetHpAndGauges) {
         const prevMaxHp = existing.maxHp;
         const stats = computeHeroTotalStats(def, lv, loadout, this.equipmentBag, eidolon, equippedWeapon);
+        const boostedHp = Math.round(stats.hp * (1 + resonance.hpPct));
+        const boostedAtk = Math.round(stats.atk * (1 + resonance.atkPct));
+        const boostedEn = Number((stats.energyRegen + resonance.energyRegenBonus).toFixed(3));
         return {
           ...existing,
           level: lv,
-          maxHp: stats.hp,
-          atk: stats.atk,
+          maxHp: boostedHp,
+          atk: boostedAtk,
           def: stats.def,
           speed: stats.speed,
           critRate: stats.critRate,
           critDmg: stats.critDmg,
           breakEffect: stats.breakEffect,
-          energyRegen: stats.energyRegen,
-          hp: Math.min(stats.hp, existing.hp + Math.max(0, stats.hp - prevMaxHp)),
+          energyRegen: boostedEn,
+          hp: Math.min(boostedHp, existing.hp + Math.max(0, boostedHp - prevMaxHp)),
         };
       }
-      return createRuntimeHero(def, lv, loadout, this.equipmentBag, eidolon, equippedWeapon);
+      const runtime = createRuntimeHero(def, lv, loadout, this.equipmentBag, eidolon, equippedWeapon);
+      runtime.maxHp = Math.round(runtime.maxHp * (1 + resonance.hpPct));
+      runtime.hp = runtime.maxHp;
+      runtime.atk = Math.round(runtime.atk * (1 + resonance.atkPct));
+      runtime.energyRegen = Number((runtime.energyRegen + resonance.energyRegenBonus).toFixed(3));
+      return runtime;
     });
+  }
+
+  cycleCombatSpeed(): void {
+    this.combatSpeed = this.combatSpeed === 1 ? 2 : this.combatSpeed === 2 ? 3 : 1;
+    this.pushLog('system', `ปรับความเร็วการต่อสู้เป็น ${this.combatSpeed}x`);
+    this.emit();
   }
 
   toggleAutoUltimate(): void {
@@ -779,7 +860,7 @@ class CombatEngine {
       return;
     }
 
-    this.actionTimerMs += deltaMs;
+    this.actionTimerMs += deltaMs * this.combatSpeed;
     const hasInterrupt = this.ultimateQueue.length > 0 || this.followUpQueue.length > 0;
     const requiredInterval = hasInterrupt ? 500 : 850;
     if (this.actionTimerMs < requiredInterval) return;
@@ -790,6 +871,22 @@ class CombatEngine {
 
   private executeNextStep(): void {
     if (this.getAliveEnemies().length === 0) {
+      if (this.combatMode === 'trial') {
+        const clearedHeroId = this.activeTrialHeroId;
+        this.combatMode = 'campaign';
+        this.activeTrialHeroId = null;
+        this.ultimateQueue = [];
+        this.followUpQueue = [];
+        this.rebuildActiveHeroes(true);
+        this.spawnWave(1, false);
+        if (clearedHeroId) {
+          this.pushLog('system', `🌟 ผ่านเวทีประลองดาราของ ${CHARACTER_MAP[clearedHeroId]?.name ?? clearedHeroId} สำเร็จ!`);
+          this.callbacks.onTrialCleared?.(clearedHeroId);
+        }
+        this.emit();
+        return;
+      }
+
       if (this.combatMode === 'tower') {
         const stars = 1 + (this.towerTurnsUsed <= 12 ? 1 : 0) + (!this.towerAnyHeroDied ? 1 : 0);
         const clearedTowerId = this.activeTowerId;
@@ -830,6 +927,10 @@ class CombatEngine {
     }
 
     if (this.getAliveHeroes().length === 0) {
+      if (this.combatMode === 'trial') {
+        this.exitTrialBattle();
+        return;
+      }
       if (this.combatMode === 'raid') {
         this.completeRaidAndReturn();
         return;

@@ -1,11 +1,12 @@
-import { Check, Plus, Shield, X } from 'lucide-react';
+import { Check, Plus, Shield, Sparkles, X } from 'lucide-react';
 import { HeroPortrait } from '../components/HeroPortrait';
 import { useGame } from '../context/GameContext';
 import { CHARACTER_MAP, PLAYABLE_CHARACTERS } from '../data/characters';
-import { computeHeroTotalStats } from '../game/statCalculator';
+import { computeHeroTotalStats, computeTeamResonance } from '../game/statCalculator';
 
 export function FormationView() {
   const { state, setFormationSlot, toggleHeroInFormation } = useGame();
+  const resonance = computeTeamResonance(state.formation);
 
   const teamPower = state.formation.reduce((sum, id) => {
     if (!id || !CHARACTER_MAP[id]) return sum;
@@ -14,8 +15,14 @@ export function FormationView() {
       state.heroLevels[id] ?? 1,
       state.heroEquipment[id],
       state.equipmentBag,
+      state.heroEidolons[id] ?? 0,
+      state.heroEquippedWeapons[id]
+        ? state.weaponBag.find((w) => w.uid === state.heroEquippedWeapons[id]) ?? null
+        : null,
     );
-    return sum + stats.atk * 5 + stats.hp;
+    const boostedAtk = Math.round(stats.atk * (1 + resonance.atkPct));
+    const boostedHp = Math.round(stats.hp * (1 + resonance.hpPct));
+    return sum + boostedAtk * 5 + boostedHp;
   }, 0);
 
   return (
@@ -87,6 +94,42 @@ export function FormationView() {
               </div>
             );
           })}
+        </div>
+
+        {/* Team Resonance Synergy Banner (Faction & Element Buffs) */}
+        <div className="rounded-2xl border border-amber-300/40 bg-gradient-to-r from-[#0e162e] to-[#0a1020] p-3 shadow-lg">
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5 text-xs font-black text-amber-200">
+              <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+              โบนัสผสานทีม (Team Resonance)
+            </span>
+            <span className="rounded-full border border-emerald-400/40 bg-emerald-950/50 px-2 py-0.5 font-mono text-[9.5px] font-bold text-emerald-300">
+              {resonance.badges.length > 0 ? `เปิดใช้งาน ${resonance.badges.length} เอฟเฟกต์` : 'ยังไม่ทำงาน'}
+            </span>
+          </div>
+          {resonance.badges.length === 0 ? (
+            <p className="mt-1 text-[10.5px] leading-relaxed text-slate-400">
+              จัดตัวละครจากฝ่ายเดียวกัน 2/3/4 ตัว หรือธาตุเดียวกัน 2 ตัวขึ้นไป เพื่อรับบัฟ ATK%, HP% และฟื้นพลังงานทั้งทีม
+            </p>
+          ) : (
+            <div className="mt-2 space-y-1.5">
+              {resonance.badges.map((b) => (
+                <div
+                  key={b.id}
+                  className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 text-[10.5px] leading-snug ${
+                    b.kind === 'faction'
+                      ? 'border-amber-400/45 bg-amber-950/35 text-amber-100'
+                      : 'border-cyan-400/45 bg-cyan-950/35 text-cyan-100'
+                  }`}
+                >
+                  <span className="font-black">✦ {b.titleTh}</span>
+                  <span className="shrink-0 font-mono text-[9.5px] font-bold text-emerald-300">
+                    {b.bonusDescTh}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Roster Selection */}

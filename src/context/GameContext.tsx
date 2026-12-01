@@ -1,4 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  ACHIEVEMENT_MILESTONE_CHESTS,
+  ACHIEVEMENTS_LIST,
+  DEFAULT_ACHIEVEMENT_STATS,
+  evaluateAchievementProgress,
+  formatAchievementRewardLabel,
+  type AchievementStats,
+  type RetroactiveProgressInput,
+} from '../data/achievements';
 import { CHARACTER_MAP, PLAYABLE_CHARACTERS } from '../data/characters';
 import type { CodexCategoryId } from '../data/codex';
 import { CONQUEROR_PATH_MILESTONES } from '../data/conquerorPath';
@@ -14,9 +23,13 @@ import type { FactionId } from '../data/lore';
 import {
   createDefaultSkillLevels,
   createEmptyLoadout,
+  EQUIP_SLOTS,
+  EQUIPMENT_SETS,
   EQUIPMENT_TEMPLATES,
 } from '../data/equipment';
 import { GACHA_WEAPONS_5STAR, PULL_COST_GEMS } from '../data/gacha';
+import { findRedeemCode, formatRedeemRewardSummary } from '../data/redeemCodes';
+import { GOLD_SUPPLY_OFFERS, SALVAGE_REWARDS, STARLIGHT_OFFERS } from '../data/shop';
 import { WEAPON_MAP, type OwnedWeaponItem } from '../data/weapons';
 import {
   CAMPAIGN_STAGES,
@@ -51,6 +64,7 @@ import {
 import type {
   EquipSlot,
   EquipmentItem,
+  EquipmentSetId,
   HeroEquipmentLoadout,
   HeroSkillLevels,
 } from '../types/equipment';
@@ -63,6 +77,15 @@ import type {
 } from '../types/progression';
 
 export type NavTab = 'battle' | 'adventure' | 'summon' | 'characters' | 'formation' | 'inventory';
+export type EventsHubTab = 'gift' | 'checkin' | 'conqueror' | 'trial' | 'redeem';
+export type ShopTab = 'supply' | 'starlight' | 'salvage';
+
+export interface ShopState {
+  dailyResetStr: string; // YYYY-MM-DD
+  monthResetStr: string; // YYYY-MM
+  dailyPurchases: Record<string, number>;
+  monthlyPurchases: Record<string, number>;
+}
 
 export interface ResourcesState {
   gold: number;
@@ -72,6 +95,8 @@ export interface ResourcesState {
   summonTickets: number;
   astralSeals: number;
   universalRefinementCores: number;
+  starlightDust: number;
+  relicEssence: number;
 }
 
 export interface EndgameState {
@@ -113,6 +138,13 @@ export interface PersistedGameState {
   seenCutscenes: string[];
   free5StarSelectors: number;
   claimedConquerorSteps: string[];
+  claimedChapterChests: number[];
+  claimedTrials: string[];
+  redeemedCodes: string[];
+  shop: ShopState;
+  achievementStats: AchievementStats;
+  claimedAchievements: string[];
+  claimedAchievementMilestones: number[];
   quickDispatchUsedToday: number;
   simulatedDayOffset: number;
   idleStartedAt: number;
@@ -210,6 +242,41 @@ interface GameContextValue {
   claimFree5StarSelector: (heroId: string) => { heroName: string; isEidolon: boolean; eidolonRank?: number } | null;
   claimConquerorMilestone: (stageCode: string) => { title: string; summary: string } | null;
   conquerorClaimableCount: number;
+  claimChapterChest: (chapter: 1 | 2 | 3 | 4) => void;
+  // Unified Events Hub, Hero Trials & Redeem Codes
+  eventsHubOpen: boolean;
+  eventsHubTab: EventsHubTab;
+  openEventsHub: (tab?: EventsHubTab) => void;
+  closeEventsHub: () => void;
+  setEventsHubTab: (tab: EventsHubTab) => void;
+  startHeroTrial: (heroId: string) => void;
+  redeemGiftCode: (codeInput: string) => { ok: boolean; message: string };
+  // Shop & Salvage System
+  shopOpen: boolean;
+  shopTab: ShopTab;
+  openShop: (tab?: ShopTab) => void;
+  closeShop: () => void;
+  setShopTab: (tab: ShopTab) => void;
+  canClaimDailyFreeSupply: boolean;
+  buyGoldSupplyItem: (offerId: string) => void;
+  buyStarlightItem: (offerId: string) => void;
+  salvageUnequippedArtifacts: () => void;
+  salvageExcess3StarWeapons: () => void;
+  craftCustom5StarArtifact: (setId: EquipmentSetId, slot: EquipSlot) => void;
+  // Hall of Achievements
+  achievementsOpen: boolean;
+  openAchievements: () => void;
+  closeAchievements: () => void;
+  achievementProgressInput: RetroactiveProgressInput;
+  totalAchievementPoints: number;
+  unclaimedAchievementsCount: number;
+  claimAchievement: (achievementId: string) => void;
+  claimAchievementMilestone: (pointsThreshold: number) => void;
+  claimAllAchievements: () => void;
+  // Save Backup (Export / Import JSON-Base64)
+  exportSaveCode: () => string;
+  importSaveCode: (rawCode: string) => { ok: boolean; message: string };
+  showToast: (msg: string) => void;
 }
 
 const SAVE_KEY = 'aethernia_rpg_save_v5';
@@ -260,6 +327,8 @@ function createDefaultState(): PersistedGameState {
       summonTickets: 10,
       astralSeals: 60,
       universalRefinementCores: 0,
+      starlightDust: 0,
+      relicEssence: 0,
     },
     currentStageIndex: 0,
     highestUnlockedStageIndex: 0,
@@ -293,6 +362,18 @@ function createDefaultState(): PersistedGameState {
     seenCutscenes: [],
     free5StarSelectors: 1,
     claimedConquerorSteps: [],
+    claimedChapterChests: [],
+    claimedTrials: [],
+    redeemedCodes: [],
+    shop: {
+      dailyResetStr: today,
+      monthResetStr: today.slice(0, 7),
+      dailyPurchases: {},
+      monthlyPurchases: {},
+    },
+    achievementStats: { ...DEFAULT_ACHIEVEMENT_STATS },
+    claimedAchievements: [],
+    claimedAchievementMilestones: [],
     quickDispatchUsedToday: 0,
     simulatedDayOffset: 0,
     idleStartedAt: now,
@@ -319,7 +400,16 @@ function loadSavedState(uid: string | null): { state: PersistedGameState; hasSav
       state: {
         ...defaults,
         ...parsed,
-        resources: { ...defaults.resources, ...(parsed.resources ?? {}) },
+        resources: {
+          ...defaults.resources,
+          ...(parsed.resources ?? {}),
+          starlightDust: Number.isFinite(parsed.resources?.starlightDust)
+            ? (parsed.resources?.starlightDust ?? 0)
+            : 0,
+          relicEssence: Number.isFinite(parsed.resources?.relicEssence)
+            ? (parsed.resources?.relicEssence ?? 0)
+            : 0,
+        },
         ownedHeroIds: Array.isArray(parsed.ownedHeroIds) ? parsed.ownedHeroIds : defaults.ownedHeroIds,
         heroLevels: { ...defaults.heroLevels, ...(parsed.heroLevels ?? {}) },
         heroEidolons: { ...defaults.heroEidolons, ...(parsed.heroEidolons ?? {}) },
@@ -365,6 +455,50 @@ function loadSavedState(uid: string | null): { state: PersistedGameState; hasSav
         claimedConquerorSteps: Array.isArray(parsed.claimedConquerorSteps)
           ? parsed.claimedConquerorSteps
           : [],
+        claimedChapterChests: Array.isArray(parsed.claimedChapterChests)
+          ? parsed.claimedChapterChests
+          : [],
+        claimedTrials: Array.isArray(parsed.claimedTrials) ? parsed.claimedTrials : [],
+        redeemedCodes: Array.isArray(parsed.redeemedCodes) ? parsed.redeemedCodes : [],
+        shop: {
+          dailyResetStr: today,
+          monthResetStr: today.slice(0, 7),
+          dailyPurchases:
+            parsed.shop?.dailyResetStr === today ? { ...(parsed.shop.dailyPurchases ?? {}) } : {},
+          monthlyPurchases:
+            parsed.shop?.monthResetStr === today.slice(0, 7)
+              ? { ...(parsed.shop.monthlyPurchases ?? {}) }
+              : {},
+        },
+        achievementStats: {
+          totalSummons: Number.isFinite(parsed.achievementStats?.totalSummons)
+            ? (parsed.achievementStats?.totalSummons ?? 0)
+            : 0,
+          totalBreaks: Number.isFinite(parsed.achievementStats?.totalBreaks)
+            ? (parsed.achievementStats?.totalBreaks ?? 0)
+            : 0,
+          totalReactions: Number.isFinite(parsed.achievementStats?.totalReactions)
+            ? (parsed.achievementStats?.totalReactions ?? 0)
+            : 0,
+          totalSalvaged: Number.isFinite(parsed.achievementStats?.totalSalvaged)
+            ? (parsed.achievementStats?.totalSalvaged ?? 0)
+            : 0,
+          totalAfkClaims: Number.isFinite(parsed.achievementStats?.totalAfkClaims)
+            ? (parsed.achievementStats?.totalAfkClaims ?? 0)
+            : 0,
+          totalShopPurchases: Number.isFinite(parsed.achievementStats?.totalShopPurchases)
+            ? (parsed.achievementStats?.totalShopPurchases ?? 0)
+            : 0,
+          weeklyBossWins: Number.isFinite(parsed.achievementStats?.weeklyBossWins)
+            ? (parsed.achievementStats?.weeklyBossWins ?? 0)
+            : 0,
+        },
+        claimedAchievements: Array.isArray(parsed.claimedAchievements)
+          ? parsed.claimedAchievements
+          : [],
+        claimedAchievementMilestones: Array.isArray(parsed.claimedAchievementMilestones)
+          ? parsed.claimedAchievementMilestones
+          : [],
         quickDispatchUsedToday,
       },
     };
@@ -389,6 +523,11 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const [pendingOfflinePopup, setPendingOfflinePopup] = useState<OfflineRewardSummary | null>(null);
   const [codexOpen, setCodexOpen] = useState<boolean>(false);
   const [codexCategory, setCodexCategory] = useState<CodexCategoryId>('elements');
+  const [eventsHubOpen, setEventsHubOpen] = useState<boolean>(false);
+  const [eventsHubTab, setEventsHubTab] = useState<EventsHubTab>('gift');
+  const [shopOpen, setShopOpen] = useState<boolean>(false);
+  const [shopTab, setShopTab] = useState<ShopTab>('supply');
+  const [achievementsOpen, setAchievementsOpen] = useState<boolean>(false);
   const [activeCutsceneId, setActiveCutsceneId] = useState<CutsceneId | null>(null);
   const cutsceneCallbackRef = useRef<(() => void) | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -547,9 +686,55 @@ export function GameProvider({ children }: { children: ReactNode }) {
             ...prev.endgame,
             raidBestScore: Math.max(prev.endgame.raidBestScore, totalDamage),
           },
+          achievementStats: {
+            ...prev.achievementStats,
+            weeklyBossWins: (prev.achievementStats?.weeklyBossWins ?? 0) + 1,
+          },
         }));
         soundEngine.playReward();
         showToast(`จบศึกบอสเรด! ทำคะแนนรวม ${totalDamage.toLocaleString()} แต้ม`);
+      },
+      onWeaknessBreak: () => {
+        setState((prev) => ({
+          ...prev,
+          achievementStats: {
+            ...prev.achievementStats,
+            totalBreaks: (prev.achievementStats?.totalBreaks ?? 0) + 1,
+          },
+        }));
+      },
+      onElementalReaction: () => {
+        setState((prev) => ({
+          ...prev,
+          achievementStats: {
+            ...prev.achievementStats,
+            totalReactions: (prev.achievementStats?.totalReactions ?? 0) + 1,
+          },
+        }));
+      },
+      onTrialCleared: (heroId) => {
+        const heroName = CHARACTER_MAP[heroId]?.name ?? heroId;
+        let wasFirstClear = false;
+        setState((prev) => {
+          if (prev.claimedTrials.includes(heroId)) return prev;
+          wasFirstClear = true;
+          return {
+            ...prev,
+            claimedTrials: [...prev.claimedTrials, heroId],
+            resources: {
+              ...prev.resources,
+              astralGems: prev.resources.astralGems + 100,
+            },
+          };
+        });
+        soundEngine.playReward();
+        setEventsHubTab('trial');
+        setEventsHubOpen(true);
+        showToast(
+          wasFirstClear
+            ? `ผ่านเวทีประลองดาราของ ${heroName}! รับรางวัลครั้งแรก +100 เพชรดารา!`
+            : `จบการทดลองเล่น ${heroName} เรียบร้อยแล้ว!`,
+        );
       },
       onGoldEarned: (amount) => {
         setState((prev) => ({
@@ -951,6 +1136,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
           skillTomes: prev.resources.skillTomes + idleChest.skillTomes,
         },
         equipmentBag: [...newBoxes, ...prev.equipmentBag],
+        achievementStats: {
+          ...prev.achievementStats,
+          totalAfkClaims: (prev.achievementStats?.totalAfkClaims ?? 0) + 1,
+        },
         dailyQuests: incrementDailyQuest(prev.dailyQuests, 'claim_idle', 1),
       };
     });
@@ -982,6 +1171,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
           skillTomes: prev.resources.skillTomes + reward.skillTomes,
         },
         equipmentBag: [...newBoxes, ...prev.equipmentBag],
+        achievementStats: {
+          ...prev.achievementStats,
+          totalAfkClaims: (prev.achievementStats?.totalAfkClaims ?? 0) + 1,
+        },
         dailyQuests: incrementDailyQuest(prev.dailyQuests, 'claim_idle', 1),
       };
     });
@@ -1499,12 +1692,17 @@ export function GameProvider({ children }: { children: ReactNode }) {
           ...prev.resources,
           summonTickets: prev.resources.summonTickets - ticketsUsed,
           astralGems: prev.resources.astralGems - gemCost,
+          starlightDust: (prev.resources.starlightDust ?? 0) + (result.starlightDustGained ?? 0),
         },
         ownedHeroIds: result.ownedHeroIds,
         heroEidolons: result.heroEidolons,
         equipmentBag: result.equipmentBag,
         weaponBag: result.weaponBag,
         gacha: result.gacha,
+        achievementStats: {
+          ...prev.achievementStats,
+          totalSummons: (prev.achievementStats?.totalSummons ?? 0) + count,
+        },
         dailyQuests: incrementDailyQuest(prev.dailyQuests, 'summon_or_dispatch', 1),
       }));
 
@@ -1935,6 +2133,630 @@ export function GameProvider({ children }: { children: ReactNode }) {
     soundEngine.playClick();
   }, [showToast]);
 
+  const claimChapterChest = useCallback(
+    (chapter: 1 | 2 | 3 | 4) => {
+      const chapterStages = CAMPAIGN_STAGES.filter((s) => s.chapter === chapter);
+      const clearedCount = chapterStages.filter((s) => state.clearedStageCodes.includes(s.code)).length;
+      if (clearedCount < 3) {
+        showToast(`ต้องผ่านด่านในบทที่ ${chapter} อย่างน้อย 3/5 ด่านเพื่อเปิดหีบโบนัส!`);
+        return;
+      }
+      if (state.claimedChapterChests.includes(chapter)) {
+        showToast(`รับหีบสมบัติโบนัสประจำบทที่ ${chapter} ไปแล้ว`);
+        return;
+      }
+      const gemReward = 200 + chapter * 100; // Ch1: 300, Ch2: 400, Ch3: 500, Ch4: 600
+      const goldReward = 1500 * chapter;
+      setState((prev) => {
+        if (prev.claimedChapterChests.includes(chapter)) return prev;
+        return {
+          ...prev,
+          claimedChapterChests: [...prev.claimedChapterChests, chapter],
+          resources: {
+            ...prev.resources,
+            astralGems: prev.resources.astralGems + gemReward,
+            gold: prev.resources.gold + goldReward,
+          },
+        };
+      });
+      soundEngine.playReward();
+      showToast(`เปิดหีบสมบัติบทที่ ${chapter} สำเร็จ! รับ +${gemReward} เพชรดารา และ +${goldReward.toLocaleString()} ทอง`);
+    },
+    [state.clearedStageCodes, state.claimedChapterChests, showToast],
+  );
+
+  const openEventsHub = useCallback((tab?: EventsHubTab) => {
+    if (tab) setEventsHubTab(tab);
+    setEventsHubOpen(true);
+  }, []);
+
+  const closeEventsHub = useCallback(() => {
+    setEventsHubOpen(false);
+  }, []);
+
+  const startHeroTrial = useCallback(
+    (heroId: string) => {
+      const def = CHARACTER_MAP[heroId];
+      if (!def) return;
+      soundEngine.playClick();
+      setEventsHubOpen(false);
+      setActiveTab('battle');
+      combatEngine.startTrialBattle(heroId);
+      showToast(`เข้าสู่เวทีประลองดารา: ${def.name} Lv.80 + อาวุธประจำตัว R1!`);
+    },
+    [showToast],
+  );
+
+  const redeemGiftCode = useCallback(
+    (codeInput: string): { ok: boolean; message: string } => {
+      const normalized = codeInput.trim().toUpperCase();
+      if (!normalized) {
+        return { ok: false, message: 'กรุณากรอกรหัสลับก่อนกดยืนยัน' };
+      }
+      const reward = findRedeemCode(normalized);
+      if (!reward) {
+        return { ok: false, message: 'รหัสลับไม่ถูกต้องหรือหมดอายุแล้ว' };
+      }
+      if (state.redeemedCodes.includes(reward.code)) {
+        return { ok: false, message: 'ไอดีนี้เคยใช้รหัสลับนี้ไปแล้ว ไม่สามารถรับซ้ำได้' };
+      }
+      const summary = formatRedeemRewardSummary(reward);
+      setState((prev) => {
+        if (prev.redeemedCodes.includes(reward.code)) return prev;
+        return {
+          ...prev,
+          redeemedCodes: [...prev.redeemedCodes, reward.code],
+          resources: {
+            ...prev.resources,
+            astralGems: prev.resources.astralGems + (reward.astralGems ?? 0),
+            gold: prev.resources.gold + (reward.gold ?? 0),
+            summonTickets: prev.resources.summonTickets + (reward.summonTickets ?? 0),
+            skillTomes: prev.resources.skillTomes + (reward.skillTomes ?? 0),
+            soulShards: prev.resources.soulShards + (reward.soulShards ?? 0),
+          },
+        };
+      });
+      soundEngine.playReward();
+      const msg = `แลกรหัส ${reward.code} สำเร็จ! รับ ${summary}`;
+      showToast(msg);
+      return { ok: true, message: msg };
+    },
+    [state.redeemedCodes, showToast],
+  );
+
+  const openShop = useCallback((tab?: ShopTab) => {
+    if (tab) setShopTab(tab);
+    setShopOpen(true);
+  }, []);
+
+  const closeShop = useCallback(() => {
+    setShopOpen(false);
+  }, []);
+
+  const canClaimDailyFreeSupply = useMemo(() => {
+    const today = effectiveDateStr;
+    const usedToday =
+      state.shop?.dailyResetStr === today ? (state.shop.dailyPurchases['supply_free_daily'] ?? 0) : 0;
+    return usedToday < 1;
+  }, [effectiveDateStr, state.shop]);
+
+  const buyGoldSupplyItem = useCallback(
+    (offerId: string) => {
+      const offer = GOLD_SUPPLY_OFFERS.find((o) => o.id === offerId);
+      if (!offer) return;
+      const today = effectiveDateStr;
+      const currentDaily =
+        state.shop?.dailyResetStr === today ? (state.shop.dailyPurchases ?? {}) : {};
+      const boughtCount = currentDaily[offer.id] ?? 0;
+
+      if (boughtCount >= offer.maxDaily) {
+        showToast('ซื้อสินค้านี้ครบโควตาประจำวันแล้ว');
+        return;
+      }
+      if (state.resources.gold < offer.goldCost) {
+        showToast(`ทองไม่พอ (ต้องการ ${offer.goldCost.toLocaleString()} Gold)`);
+        return;
+      }
+
+      let droppedArtifactName = '';
+      let droppedArtifact: EquipmentItem | null = null;
+      if (offer.reward.artifactBoxRarity === 'epic_or_legendary') {
+        const pool = EQUIPMENT_TEMPLATES.filter(
+          (t) => t.rarity === 'epic' || t.rarity === 'legendary',
+        );
+        const tpl = pool[Math.floor(Math.random() * pool.length)] ?? EQUIPMENT_TEMPLATES[0];
+        droppedArtifact = {
+          ...tpl,
+          uid: `eq_shop_${Date.now()}_${Math.floor(Math.random() * 10000)}`,
+          enhanceLevel: 0,
+        };
+        droppedArtifactName = `${droppedArtifact.nameTh} (${droppedArtifact.rarity === 'legendary' ? '5★' : '4★'})`;
+      }
+
+      setState((prev) => {
+        const prevDaily =
+          prev.shop?.dailyResetStr === today ? { ...(prev.shop.dailyPurchases ?? {}) } : {};
+        prevDaily[offer.id] = (prevDaily[offer.id] ?? 0) + 1;
+
+        return {
+          ...prev,
+          resources: {
+            ...prev.resources,
+            gold: prev.resources.gold - offer.goldCost + (offer.reward.gold ?? 0),
+            soulShards: prev.resources.soulShards + (offer.reward.soulShards ?? 0),
+            skillTomes: prev.resources.skillTomes + (offer.reward.skillTomes ?? 0),
+            astralGems: prev.resources.astralGems + (offer.reward.astralGems ?? 0),
+          },
+          equipmentBag: droppedArtifact ? [droppedArtifact, ...prev.equipmentBag] : prev.equipmentBag,
+          shop: {
+            dailyResetStr: today,
+            monthResetStr: prev.shop?.monthResetStr ?? today.slice(0, 7),
+            dailyPurchases: prevDaily,
+            monthlyPurchases: prev.shop?.monthlyPurchases ?? {},
+          },
+          achievementStats: {
+            ...prev.achievementStats,
+            totalShopPurchases: (prev.achievementStats?.totalShopPurchases ?? 0) + 1,
+          },
+        };
+      });
+
+      soundEngine.playReward();
+      showToast(
+        droppedArtifactName
+          ? `เปิดกล่องอาร์ติแฟกต์สำเร็จ! ได้รับ ${droppedArtifactName}`
+          : `รับ ${offer.nameTh} สำเร็จ!`,
+      );
+    },
+    [effectiveDateStr, state.shop, state.resources.gold, showToast],
+  );
+
+  const buyStarlightItem = useCallback(
+    (offerId: string) => {
+      const offer = STARLIGHT_OFFERS.find((o) => o.id === offerId);
+      if (!offer) return;
+      const monthKey = effectiveDateStr.slice(0, 7);
+      const currentMonthly =
+        state.shop?.monthResetStr === monthKey ? (state.shop.monthlyPurchases ?? {}) : {};
+      const boughtCount = currentMonthly[offer.id] ?? 0;
+
+      if (offer.maxMonthly !== undefined && boughtCount >= offer.maxMonthly) {
+        showToast('แลกสินค้านี้ครบโควตาประจำเดือนแล้ว');
+        return;
+      }
+      const curDust = state.resources.starlightDust ?? 0;
+      if (curDust < offer.dustCost) {
+        showToast(`เศษแสงดาราไม่พอ (ต้องการ ${offer.dustCost} เศษแสงดารา)`);
+        return;
+      }
+
+      let toastDetail = `แลก ${offer.nameTh} สำเร็จ!`;
+
+      setState((prev) => {
+        const prevMonthly =
+          prev.shop?.monthResetStr === monthKey ? { ...(prev.shop.monthlyPurchases ?? {}) } : {};
+        prevMonthly[offer.id] = (prevMonthly[offer.id] ?? 0) + 1;
+
+        let nextOwned = prev.ownedHeroIds;
+        let nextEidolons = prev.heroEidolons;
+        let nextWeaponBag = prev.weaponBag;
+
+        if (offer.heroId) {
+          if (!prev.ownedHeroIds.includes(offer.heroId)) {
+            nextOwned = [...prev.ownedHeroIds, offer.heroId];
+            toastDetail = `อัญเชิญ ${CHARACTER_MAP[offer.heroId]?.name ?? offer.heroId} (4★) เข้าทีมสำเร็จ!`;
+          } else {
+            const curE = prev.heroEidolons[offer.heroId] ?? 0;
+            const nextE = Math.min(6, curE + 1);
+            nextEidolons = { ...prev.heroEidolons, [offer.heroId]: nextE };
+            toastDetail = `ปลดล็อก Eidolon E${nextE} ให้ ${CHARACTER_MAP[offer.heroId]?.name ?? offer.heroId} สำเร็จ!`;
+          }
+        }
+
+        if (offer.weaponId) {
+          const existing = prev.weaponBag.find((w) => w.weaponId === offer.weaponId);
+          if (existing && existing.refinement < 5) {
+            nextWeaponBag = prev.weaponBag.map((w) =>
+              w.uid === existing.uid ? { ...w, refinement: w.refinement + 1 } : w,
+            );
+            toastDetail = `แลก ${offer.nameTh} สำเร็จ! ขัดเกลาเป็น R${existing.refinement + 1}`;
+          } else {
+            nextWeaponBag = [
+              {
+                uid: `wpn_sl_${offer.weaponId}_${Date.now()}`,
+                weaponId: offer.weaponId,
+                level: 1,
+                refinement: 1,
+              },
+              ...prev.weaponBag,
+            ];
+            toastDetail = `แลกอาวุธประจำตัว 5★ [${offer.nameTh}] สำเร็จ!`;
+          }
+        }
+
+        return {
+          ...prev,
+          resources: {
+            ...prev.resources,
+            starlightDust: Math.max(0, (prev.resources.starlightDust ?? 0) - offer.dustCost),
+            summonTickets: prev.resources.summonTickets + (offer.summonTickets ?? 0),
+            astralGems: prev.resources.astralGems + (offer.astralGems ?? 0),
+          },
+          ownedHeroIds: nextOwned,
+          heroEidolons: nextEidolons,
+          weaponBag: nextWeaponBag,
+          shop: {
+            dailyResetStr: prev.shop?.dailyResetStr ?? effectiveDateStr,
+            monthResetStr: monthKey,
+            dailyPurchases: prev.shop?.dailyPurchases ?? {},
+            monthlyPurchases: prevMonthly,
+          },
+          achievementStats: {
+            ...prev.achievementStats,
+            totalShopPurchases: (prev.achievementStats?.totalShopPurchases ?? 0) + 1,
+          },
+        };
+      });
+
+      soundEngine.playReward();
+      showToast(toastDetail);
+    },
+    [effectiveDateStr, state.shop, state.resources.starlightDust, showToast],
+  );
+
+  const salvageUnequippedArtifacts = useCallback(() => {
+    const equippedUids = new Set<string>();
+    Object.values(state.heroEquipment).forEach((loadout) => {
+      Object.values(loadout).forEach((uid) => {
+        if (uid) equippedUids.add(uid);
+      });
+    });
+
+    const targets = state.equipmentBag.filter(
+      (item) =>
+        !equippedUids.has(item.uid) && (item.rarity === 'rare' || item.rarity === 'epic'),
+    );
+
+    if (targets.length === 0) {
+      showToast('ไม่มีอาร์ติแฟกต์ 3★–4★ ที่ไม่ได้สวมใส่ให้ย่อย');
+      return;
+    }
+
+    const essenceGain = targets.reduce(
+      (sum, item) =>
+        sum +
+        (item.rarity === 'epic'
+          ? SALVAGE_REWARDS.artifactEpicEssence
+          : SALVAGE_REWARDS.artifactRareEssence),
+      0,
+    );
+    const targetUids = new Set(targets.map((t) => t.uid));
+
+    setState((prev) => ({
+      ...prev,
+      equipmentBag: prev.equipmentBag.filter((item) => !targetUids.has(item.uid)),
+      resources: {
+        ...prev.resources,
+        relicEssence: (prev.resources.relicEssence ?? 0) + essenceGain,
+      },
+      achievementStats: {
+        ...prev.achievementStats,
+        totalSalvaged: (prev.achievementStats?.totalSalvaged ?? 0) + targets.length,
+      },
+    }));
+
+    soundEngine.playReward();
+    showToast(`ย่อยอาร์ติแฟกต์ ${targets.length} ชิ้นสำเร็จ! รับ +${essenceGain.toLocaleString()} ผงผลึกอาร์ติแฟกต์`);
+  }, [state.heroEquipment, state.equipmentBag, showToast]);
+
+  const salvageExcess3StarWeapons = useCallback(() => {
+    const equippedWpnUids = new Set(
+      Object.values(state.heroEquippedWeapons).filter((uid): uid is string => Boolean(uid)),
+    );
+    const targets = state.weaponBag.filter((w) => {
+      if (equippedWpnUids.has(w.uid)) return false;
+      const def = WEAPON_MAP[w.weaponId];
+      return def?.rarity === 3 && w.refinement >= 5;
+    });
+
+    if (targets.length === 0) {
+      showToast('ไม่มีอาวุธ 3★ ขั้น R5 ที่ไม่ได้สวมใส่ให้ย่อย');
+      return;
+    }
+
+    const dustGain = targets.length * SALVAGE_REWARDS.weapon3ExcessDust;
+    const targetUids = new Set(targets.map((w) => w.uid));
+
+    setState((prev) => ({
+      ...prev,
+      weaponBag: prev.weaponBag.filter((w) => !targetUids.has(w.uid)),
+      resources: {
+        ...prev.resources,
+        starlightDust: (prev.resources.starlightDust ?? 0) + dustGain,
+      },
+      achievementStats: {
+        ...prev.achievementStats,
+        totalSalvaged: (prev.achievementStats?.totalSalvaged ?? 0) + targets.length,
+      },
+    }));
+
+    soundEngine.playReward();
+    showToast(`ย่อยอาวุธ 3★ R5 จำนวน ${targets.length} ชิ้นสำเร็จ! รับ +${dustGain} เศษแสงดารา`);
+  }, [state.heroEquippedWeapons, state.weaponBag, showToast]);
+
+  const craftCustom5StarArtifact = useCallback(
+    (setId: EquipmentSetId, slot: EquipSlot) => {
+      const cost = SALVAGE_REWARDS.custom5StarCraftCost;
+      const curEssence = state.resources.relicEssence ?? 0;
+      if (curEssence < cost) {
+        showToast(`ผงผลึกอาร์ติแฟกต์ไม่พอ (ต้องการ ${cost} ผงผลึก)`);
+        return;
+      }
+
+      const setDef = EQUIPMENT_SETS[setId];
+      const slotMeta = EQUIP_SLOTS.find((s) => s.id === slot);
+      const matchingTemplate =
+        EQUIPMENT_TEMPLATES.find((t) => t.setId === setId && t.slot === slot) ??
+        EQUIPMENT_TEMPLATES.find((t) => t.slot === slot) ??
+        EQUIPMENT_TEMPLATES[0];
+
+      const crafted: EquipmentItem = {
+        ...matchingTemplate,
+        uid: `eq_craft5_${setId}_${slot}_${Date.now()}`,
+        setId,
+        slot,
+        rarity: 'legendary',
+        nameTh: `${setDef?.nameTh ?? 'ดาราจักร'} · ${slotMeta?.labelTh ?? slot} (5★)`,
+        enhanceLevel: 0,
+        bonuses: [
+          { stat: slot === 'head' || slot === 'body' ? 'hp' : 'atk', mode: 'pct', value: 0.16 },
+          { stat: slot === 'feet' ? 'speed' : 'critRate', mode: slot === 'feet' ? 'flat' : 'pct', value: slot === 'feet' ? 12 : 0.1 },
+        ],
+      };
+
+      setState((prev) => ({
+        ...prev,
+        resources: {
+          ...prev.resources,
+          relicEssence: Math.max(0, (prev.resources.relicEssence ?? 0) - cost),
+        },
+        equipmentBag: [crafted, ...prev.equipmentBag],
+      }));
+
+      soundEngine.playReward();
+      showToast(`หลอมอาร์ติแฟกต์ 5★ [${crafted.nameTh}] สำเร็จ!`);
+    },
+    [state.resources.relicEssence, showToast],
+  );
+
+  // --- Hall of Achievements ---
+  const openAchievements = useCallback(() => setAchievementsOpen(true), []);
+  const closeAchievements = useCallback(() => setAchievementsOpen(false), []);
+
+  const achievementProgressInput: RetroactiveProgressInput = useMemo(() => {
+    const totalGachaPullsFallback =
+      (state.gacha.banners.character?.totalPulls ?? 0) +
+      (state.gacha.banners.weapon?.totalPulls ?? 0) +
+      (state.gacha.banners.standard?.totalPulls ?? 0);
+    return {
+      stats: state.achievementStats ?? DEFAULT_ACHIEVEMENT_STATS,
+      clearedStageCodes: state.clearedStageCodes,
+      mainTowerClearedFloor: state.endgame.mainTowerClearedFloor,
+      ownedHeroIds: state.ownedHeroIds,
+      heroLevels: state.heroLevels,
+      heroEquippedWeapons: state.heroEquippedWeapons,
+      weaponBag: state.weaponBag,
+      equipmentBag: state.equipmentBag,
+      totalGachaPullsFallback,
+    };
+  }, [
+    state.achievementStats,
+    state.clearedStageCodes,
+    state.endgame.mainTowerClearedFloor,
+    state.ownedHeroIds,
+    state.heroLevels,
+    state.heroEquippedWeapons,
+    state.weaponBag,
+    state.equipmentBag,
+    state.gacha.banners,
+  ]);
+
+  const totalAchievementPoints = useMemo(() => {
+    return ACHIEVEMENTS_LIST.reduce((sum, ach) => {
+      if (state.claimedAchievements.includes(ach.id)) return sum + ach.points;
+      return sum;
+    }, 0);
+  }, [state.claimedAchievements]);
+
+  const unclaimedAchievementsCount = useMemo(() => {
+    const achReady = ACHIEVEMENTS_LIST.filter((ach) => {
+      if (state.claimedAchievements.includes(ach.id)) return false;
+      return evaluateAchievementProgress(ach, achievementProgressInput) >= ach.targetCount;
+    }).length;
+    const chestReady = ACHIEVEMENT_MILESTONE_CHESTS.filter(
+      (c) =>
+        totalAchievementPoints >= c.points &&
+        !state.claimedAchievementMilestones.includes(c.points),
+    ).length;
+    return achReady + chestReady;
+  }, [
+    state.claimedAchievements,
+    state.claimedAchievementMilestones,
+    achievementProgressInput,
+    totalAchievementPoints,
+  ]);
+
+  const claimAchievement = useCallback(
+    (achievementId: string) => {
+      const ach = ACHIEVEMENTS_LIST.find((a) => a.id === achievementId);
+      if (!ach) return;
+      if (state.claimedAchievements.includes(ach.id)) return;
+      const cur = evaluateAchievementProgress(ach, achievementProgressInput);
+      if (cur < ach.targetCount) {
+        showToast('ยังไม่ครบเงื่อนไขความสำเร็จนี้');
+        return;
+      }
+      const ticketsGain = (ach.rewards.limitedTickets ?? 0) + (ach.rewards.standardTickets ?? 0);
+      setState((prev) => {
+        if (prev.claimedAchievements.includes(ach.id)) return prev;
+        return {
+          ...prev,
+          claimedAchievements: [...prev.claimedAchievements, ach.id],
+          resources: {
+            ...prev.resources,
+            astralGems: prev.resources.astralGems + (ach.rewards.starGems ?? 0),
+            starlightDust: (prev.resources.starlightDust ?? 0) + (ach.rewards.starlightDust ?? 0),
+            summonTickets: prev.resources.summonTickets + ticketsGain,
+          },
+        };
+      });
+      soundEngine.playReward();
+      showToast(`รับความสำเร็จ [${ach.titleTh}] สำเร็จ! ${formatAchievementRewardLabel(ach.rewards)}`);
+    },
+    [state.claimedAchievements, achievementProgressInput, showToast],
+  );
+
+  const claimAchievementMilestone = useCallback(
+    (pointsThreshold: number) => {
+      const chest = ACHIEVEMENT_MILESTONE_CHESTS.find((c) => c.points === pointsThreshold);
+      if (!chest) return;
+      if (totalAchievementPoints < chest.points) {
+        showToast(`ต้องการแต้มความสำเร็จครบ ${chest.points} แต้ม`);
+        return;
+      }
+      if (state.claimedAchievementMilestones.includes(chest.points)) return;
+      const ticketsGain = (chest.rewards.limitedTickets ?? 0) + (chest.rewards.standardTickets ?? 0);
+      setState((prev) => {
+        if (prev.claimedAchievementMilestones.includes(chest.points)) return prev;
+        return {
+          ...prev,
+          claimedAchievementMilestones: [...prev.claimedAchievementMilestones, chest.points],
+          resources: {
+            ...prev.resources,
+            astralGems: prev.resources.astralGems + (chest.rewards.starGems ?? 0),
+            starlightDust: (prev.resources.starlightDust ?? 0) + (chest.rewards.starlightDust ?? 0),
+            summonTickets: prev.resources.summonTickets + ticketsGain,
+          },
+        };
+      });
+      soundEngine.playReward();
+      showToast(`เปิด [${chest.titleTh}] สำเร็จ! ${formatAchievementRewardLabel(chest.rewards)}`);
+    },
+    [totalAchievementPoints, state.claimedAchievementMilestones, showToast],
+  );
+
+  const claimAllAchievements = useCallback(() => {
+    const readyAchs = ACHIEVEMENTS_LIST.filter((ach) => {
+      if (state.claimedAchievements.includes(ach.id)) return false;
+      return evaluateAchievementProgress(ach, achievementProgressInput) >= ach.targetCount;
+    });
+
+    const projectedPoints =
+      totalAchievementPoints + readyAchs.reduce((sum, a) => sum + a.points, 0);
+
+    const readyChests = ACHIEVEMENT_MILESTONE_CHESTS.filter(
+      (c) =>
+        projectedPoints >= c.points && !state.claimedAchievementMilestones.includes(c.points),
+    );
+
+    if (readyAchs.length === 0 && readyChests.length === 0) {
+      showToast('ไม่มีรางวัลความสำเร็จที่รอรับในขณะนี้');
+      return;
+    }
+
+    let gemsTotal = 0;
+    let dustTotal = 0;
+    let ticketsTotal = 0;
+    readyAchs.forEach((a) => {
+      gemsTotal += a.rewards.starGems ?? 0;
+      dustTotal += a.rewards.starlightDust ?? 0;
+      ticketsTotal += (a.rewards.limitedTickets ?? 0) + (a.rewards.standardTickets ?? 0);
+    });
+    readyChests.forEach((c) => {
+      gemsTotal += c.rewards.starGems ?? 0;
+      dustTotal += c.rewards.starlightDust ?? 0;
+      ticketsTotal += (c.rewards.limitedTickets ?? 0) + (c.rewards.standardTickets ?? 0);
+    });
+
+    const newAchIds = readyAchs.map((a) => a.id);
+    const newChestPts = readyChests.map((c) => c.points);
+
+    setState((prev) => ({
+      ...prev,
+      claimedAchievements: Array.from(new Set([...prev.claimedAchievements, ...newAchIds])),
+      claimedAchievementMilestones: Array.from(
+        new Set([...prev.claimedAchievementMilestones, ...newChestPts]),
+      ),
+      resources: {
+        ...prev.resources,
+        astralGems: prev.resources.astralGems + gemsTotal,
+        starlightDust: (prev.resources.starlightDust ?? 0) + dustTotal,
+        summonTickets: prev.resources.summonTickets + ticketsTotal,
+      },
+    }));
+
+    soundEngine.playReward();
+    const summaryParts: string[] = [];
+    if (gemsTotal > 0) summaryParts.push(`+${gemsTotal.toLocaleString()} เพชรดารา`);
+    if (ticketsTotal > 0) summaryParts.push(`+${ticketsTotal} ตั๋วอัญเชิญ`);
+    if (dustTotal > 0) summaryParts.push(`+${dustTotal} เศษแสงดารา`);
+    showToast(`รับรางวัลความสำเร็จทั้งหมด (${readyAchs.length + readyChests.length} รายการ): ${summaryParts.join(' · ')}`);
+  }, [
+    state.claimedAchievements,
+    state.claimedAchievementMilestones,
+    achievementProgressInput,
+    totalAchievementPoints,
+    showToast,
+  ]);
+
+  const exportSaveCode = useCallback((): string => {
+    const json = JSON.stringify(state);
+    try {
+      const bytes = new TextEncoder().encode(json);
+      let binary = '';
+      bytes.forEach((b) => {
+        binary += String.fromCharCode(b);
+      });
+      return `AETH1:${btoa(binary)}`;
+    } catch {
+      return json;
+    }
+  }, [state]);
+
+  const importSaveCode = useCallback(
+    (rawCode: string): { ok: boolean; message: string } => {
+      const trimmed = rawCode.trim();
+      if (!trimmed) return { ok: false, message: 'กรุณาวางรหัสเซฟก่อนกดนำเข้า' };
+      try {
+        let jsonStr = trimmed;
+        if (trimmed.startsWith('AETH1:')) {
+          const b64 = trimmed.slice(6).trim();
+          const binary = atob(b64);
+          const bytes = new Uint8Array(binary.length);
+          for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+          jsonStr = new TextDecoder().decode(bytes);
+        }
+        const parsed = JSON.parse(jsonStr) as Partial<PersistedGameState>;
+        if (!parsed || typeof parsed !== 'object' || !parsed.resources) {
+          return { ok: false, message: 'รูปแบบรหัสเซฟไม่ถูกต้อง' };
+        }
+        const saveKey = activeAccount ? getSaveKeyForUid(activeAccount.uid) : SAVE_KEY;
+        localStorage.setItem(saveKey, JSON.stringify(parsed));
+        const reloaded = loadSavedState(activeAccount?.uid ?? null);
+        setState(reloaded.state);
+        const formIds = reloaded.state.formation.filter((id): id is string => Boolean(id));
+        combatEngine.reset(reloaded.state.currentStageIndex, formIds);
+        soundEngine.playReward();
+        const msg = 'นำเข้าข้อมูลเซฟสำเร็จ! กู้คืนความคืบหน้าเรียบร้อยแล้ว';
+        showToast(msg);
+        return { ok: true, message: msg };
+      } catch {
+        return { ok: false, message: 'ไม่สามารถถอดรหัสเซฟได้ กรุณาตรวจสอบข้อความที่คัดลอกมา' };
+      }
+    },
+    [activeAccount, showToast],
+  );
+
   return (
     <GameContext.Provider
       value={{
@@ -2010,6 +2832,37 @@ export function GameProvider({ children }: { children: ReactNode }) {
         claimFree5StarSelector,
         claimConquerorMilestone,
         conquerorClaimableCount,
+        claimChapterChest,
+        eventsHubOpen,
+        eventsHubTab,
+        openEventsHub,
+        closeEventsHub,
+        setEventsHubTab,
+        startHeroTrial,
+        redeemGiftCode,
+        shopOpen,
+        shopTab,
+        openShop,
+        closeShop,
+        setShopTab,
+        canClaimDailyFreeSupply,
+        buyGoldSupplyItem,
+        buyStarlightItem,
+        salvageUnequippedArtifacts,
+        salvageExcess3StarWeapons,
+        craftCustom5StarArtifact,
+        achievementsOpen,
+        openAchievements,
+        closeAchievements,
+        achievementProgressInput,
+        totalAchievementPoints,
+        unclaimedAchievementsCount,
+        claimAchievement,
+        claimAchievementMilestone,
+        claimAllAchievements,
+        exportSaveCode,
+        importSaveCode,
+        showToast,
       }}
     >
       {children}

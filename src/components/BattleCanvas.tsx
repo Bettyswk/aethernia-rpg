@@ -1,9 +1,11 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import Phaser from 'phaser';
 import { createPhaserConfig } from '../game/config';
+import { performanceSettings } from '../utils/performanceSettings';
 
 export function BattleCanvas() {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const perf = useSyncExternalStore(performanceSettings.subscribe, performanceSettings.getSnapshot);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -14,13 +16,14 @@ export function BattleCanvas() {
     return () => {
       game.destroy(true);
     };
-  }, []);
+  }, [perf.graphicsQuality, perf.targetFps]);
 
   return (
     <div
       ref={containerRef}
-      className="pixel-canvas h-full w-full overflow-hidden bg-[#090d1f]"
-      aria-label="Aethernia Auto-Battle Scene"
+      className="h-full w-full overflow-hidden [&_canvas]:!image-rendering-auto"
+      style={{ imageRendering: 'auto' }}
+      aria-label="Aethernia HD Auto-Battle Scene"
     />
   );
 }

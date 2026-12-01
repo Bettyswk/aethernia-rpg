@@ -1,6 +1,22 @@
-import { useSyncExternalStore } from 'react';
-import { Clock, Cpu, Gauge, LogOut, Music, Settings, Sparkles, User, Volume2, VolumeX, X } from 'lucide-react';
+import { useState, useSyncExternalStore } from 'react';
+import {
+  Clock,
+  Copy,
+  Cpu,
+  Download,
+  Gauge,
+  LogOut,
+  Music,
+  Settings,
+  Sparkles,
+  Upload,
+  User,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
 import { useGame } from '../context/GameContext';
+import { audioEngine } from '../utils/audioEngine';
 import {
   performanceSettings,
   type GraphicsQuality,
@@ -21,14 +37,43 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
     simulateNextDay,
     debugResetRaidAndNextBoss,
     logoutAction,
+    exportSaveCode,
+    importSaveCode,
+    showToast,
   } = useGame();
   const audio = useSyncExternalStore(soundEngine.subscribe, soundEngine.getSnapshot);
+  const procAudio = useSyncExternalStore(audioEngine.subscribe, audioEngine.getSnapshot);
   const perf = useSyncExternalStore(
     performanceSettings.subscribe,
     performanceSettings.getSnapshot,
   );
+  const [importBoxOpen, setImportBoxOpen] = useState(false);
+  const [importInput, setImportInput] = useState('');
+  const [importMsg, setImportMsg] = useState<{ ok: boolean; message: string } | null>(null);
 
   if (!open) return null;
+
+  const handleCopySave = async () => {
+    const code = exportSaveCode();
+    try {
+      await navigator.clipboard.writeText(code);
+      audioEngine.playReward();
+      showToast('คัดลอกรหัสเซฟ (Base64) ลงคลิปบอร์ดแล้ว!');
+    } catch {
+      setImportBoxOpen(true);
+      setImportInput(code);
+      showToast('แสดงรหัสเซฟในช่องด้านล่าง (แตะค้างเพื่อคัดลอก)');
+    }
+  };
+
+  const handleImportSave = () => {
+    const res = importSaveCode(importInput);
+    setImportMsg(res);
+    if (res.ok) {
+      setImportInput('');
+      setImportBoxOpen(false);
+    }
+  };
 
   return (
     <div className="absolute inset-0 z-50 flex items-center justify-center bg-[#060910]/92 p-4 backdrop-blur-md">
@@ -91,45 +136,90 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
             />
           </label>
 
-          <label className="block space-y-1 text-xs">
-            <div className="flex justify-between">
+          <div className="space-y-1.5 rounded-xl border border-slate-800 bg-slate-950/75 p-2.5 text-xs">
+            <div className="flex items-center justify-between">
               <span className="flex items-center gap-1 font-bold text-sky-200">
-                <Music className="h-3 w-3" />
-                BGM Volume {audio.bossMode ? '(🔥 โหมดบอส)' : '(D Dorian)'}
+                <Music className="h-3.5 w-3.5" />
+                เสียงเพลง (BGM) {audio.bossMode ? '· โหมดบอส' : ''}
               </span>
-              <span className="tabular-nums font-mono text-[11px] text-slate-300">
-                {Math.round(audio.bgmVolume * 100)}%
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="tabular-nums font-mono text-[10px] text-slate-300">
+                  {procAudio.bgmEnabled ? `${Math.round(audio.bgmVolume * 100)}%` : 'ปิด'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !procAudio.bgmEnabled;
+                    audioEngine.setBgmEnabled(next);
+                    soundEngine.setBgmVolume(next ? (procAudio.bgmVolume || 0.45) : 0);
+                  }}
+                  className={`cursor-pointer rounded-md px-2 py-0.5 text-[9.5px] font-black ${
+                    procAudio.bgmEnabled
+                      ? 'bg-sky-400/25 text-sky-200'
+                      : 'bg-slate-800 text-slate-400'
+                  }`}
+                >
+                  {procAudio.bgmEnabled ? 'ON' : 'OFF'}
+                </button>
+              </div>
             </div>
             <input
               type="range"
               min={0}
               max={100}
-              value={Math.round(audio.bgmVolume * 100)}
-              onChange={(e) => soundEngine.setBgmVolume(Number(e.target.value) / 100)}
+              value={procAudio.bgmEnabled ? Math.round(audio.bgmVolume * 100) : 0}
+              onChange={(e) => {
+                const v = Number(e.target.value) / 100;
+                audioEngine.setBgmVolume(v);
+                audioEngine.setBgmEnabled(v > 0);
+                soundEngine.setBgmVolume(v);
+              }}
               className="h-1.5 w-full cursor-pointer accent-sky-400"
             />
-          </label>
+          </div>
 
-          <label className="block space-y-1 text-xs">
-            <div className="flex justify-between">
+          <div className="space-y-1.5 rounded-xl border border-slate-800 bg-slate-950/75 p-2.5 text-xs">
+            <div className="flex items-center justify-between">
               <span className="flex items-center gap-1 font-bold text-emerald-200">
-                <Sparkles className="h-3 w-3" />
-                SFX Volume
+                <Sparkles className="h-3.5 w-3.5" />
+                เสียงเอฟเฟกต์ (SFX)
               </span>
-              <span className="tabular-nums font-mono text-[11px] text-slate-300">
-                {Math.round(audio.sfxVolume * 100)}%
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="tabular-nums font-mono text-[10px] text-slate-300">
+                  {procAudio.sfxEnabled ? `${Math.round(audio.sfxVolume * 100)}%` : 'ปิด'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !procAudio.sfxEnabled;
+                    audioEngine.setSfxEnabled(next);
+                    soundEngine.setSfxVolume(next ? (procAudio.sfxVolume || 0.8) : 0);
+                    if (next) audioEngine.playUiTap();
+                  }}
+                  className={`cursor-pointer rounded-md px-2 py-0.5 text-[9.5px] font-black ${
+                    procAudio.sfxEnabled
+                      ? 'bg-emerald-400/25 text-emerald-200'
+                      : 'bg-slate-800 text-slate-400'
+                  }`}
+                >
+                  {procAudio.sfxEnabled ? 'ON' : 'OFF'}
+                </button>
+              </div>
             </div>
             <input
               type="range"
               min={0}
               max={100}
-              value={Math.round(audio.sfxVolume * 100)}
-              onChange={(e) => soundEngine.setSfxVolume(Number(e.target.value) / 100)}
+              value={procAudio.sfxEnabled ? Math.round(audio.sfxVolume * 100) : 0}
+              onChange={(e) => {
+                const v = Number(e.target.value) / 100;
+                audioEngine.setSfxVolume(v);
+                audioEngine.setSfxEnabled(v > 0);
+                soundEngine.setSfxVolume(v);
+              }}
               className="h-1.5 w-full cursor-pointer accent-emerald-400"
             />
-          </label>
+          </div>
 
           {/* Graphics Quality & Frame Rate Performance Controls */}
           <div className="space-y-2 rounded-xl border border-amber-400/30 bg-slate-950/75 p-2.5">
@@ -286,6 +376,64 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
             >
               รีเซ็ตตั๋วบอสเรดและสลับบอสสัปดาห์ถัดไป
             </button>
+          </div>
+
+          {/* Save Backup (Export / Import JSON-Base64) */}
+          <div className="space-y-2 rounded-xl border border-amber-400/35 bg-slate-950/80 p-2.5">
+            <p className="flex items-center gap-1 text-[10.5px] font-bold text-amber-200">
+              <Download className="h-3.5 w-3.5 text-amber-300" />
+              สำรองและย้ายเซฟ (Save Backup · JSON/Base64)
+            </p>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => void handleCopySave()}
+                className="flex min-h-[36px] cursor-pointer items-center justify-center gap-1 rounded-lg border border-amber-300/50 bg-amber-500/20 px-2 py-1.5 text-[10px] font-black text-amber-100 hover:bg-amber-500/30"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                คัดลอกรหัสเซฟ
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  audioEngine.playUiTap();
+                  setImportBoxOpen((v) => !v);
+                  setImportMsg(null);
+                }}
+                className="flex min-h-[36px] cursor-pointer items-center justify-center gap-1 rounded-lg border border-cyan-400/50 bg-cyan-500/20 px-2 py-1.5 text-[10px] font-black text-cyan-100 hover:bg-cyan-500/30"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                นำเข้าเซฟ
+              </button>
+            </div>
+
+            {importBoxOpen && (
+              <div className="space-y-1.5 pt-1">
+                <textarea
+                  value={importInput}
+                  onChange={(e) => setImportInput(e.target.value)}
+                  rows={3}
+                  placeholder="วางรหัสเซฟ AETH1:... หรือ JSON ที่นี่"
+                  className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2 font-mono text-[10px] text-amber-100 placeholder:text-slate-500 focus:border-amber-300 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={handleImportSave}
+                  className="rpg-btn-gold min-h-[36px] w-full cursor-pointer rounded-lg py-1.5 text-[10.5px] font-black"
+                >
+                  ยืนยันนำเข้าข้อมูลเซฟ
+                </button>
+                {importMsg && (
+                  <p
+                    className={`text-[10px] font-bold ${
+                      importMsg.ok ? 'text-emerald-300' : 'text-rose-300'
+                    }`}
+                  >
+                    {importMsg.message}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Account Info & Log Out */}

@@ -15,9 +15,11 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { FantasyIcon } from '../components/FantasyIcon';
 import { HeroPortrait } from '../components/HeroPortrait';
 import { useGame } from '../context/GameContext';
 import { CHARACTER_MAP, PLAYABLE_CHARACTERS } from '../data/characters';
+import { UPCOMING_WEAPON_ICONS } from '../data/upcomingAssets';
 import {
   createDefaultSkillLevels,
   createEmptyLoadout,
@@ -662,15 +664,26 @@ export function CharactersView() {
                           </span>
                         </div>
 
-                        <h3 className="font-display mt-1 text-sm font-black text-amber-100">
-                          {equippedWeaponDef.name}
-                        </h3>
-
-                        {isSignatureMatch && (
-                          <div className="mt-1 inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-400/25 px-2 py-0.5 text-[9px] font-black text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.4)]">
-                            ★ ปลดล็อกพลังประจำตัว ({def.name})
+                        <div className="mt-1.5 flex items-center gap-2.5">
+                          <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-amber-300/55 bg-slate-950/80 p-1">
+                            <FantasyIcon
+                              src={UPCOMING_WEAPON_ICONS[equippedWeaponDef.id] ?? ''}
+                              alt={equippedWeaponDef.name}
+                              className="h-full w-full object-contain"
+                              fallback={<Sword className="h-6 w-6 text-amber-300" />}
+                            />
                           </div>
-                        )}
+                          <div className="min-w-0">
+                            <h3 className="font-display text-sm font-black text-amber-100">
+                              {equippedWeaponDef.name}
+                            </h3>
+                            {isSignatureMatch && (
+                              <div className="mt-1 inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-400/25 px-2 py-0.5 text-[9px] font-black text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.4)]">
+                                ★ ปลดล็อกพลังประจำตัว ({def.name})
+                              </div>
+                            )}
+                          </div>
+                        </div>
                       </div>
 
                       <button

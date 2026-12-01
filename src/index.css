@@ -314,3 +314,14 @@ html[data-graphics='medium'] .arcane-capsule {
 .animate-gold-burst {
   animation: gold-burst 1.4s ease-out infinite;
 }
+
+/* Unified Gold-Midnight Tactile Press Feedback (Mobile-Friendly, Thai Vowel Safe) */
+button:not(:disabled) {
+  transition-property: transform, opacity, background-color, border-color, box-shadow;
+  transition-duration: 140ms;
+  transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+button:not(:disabled):active {
+  transform: scale(0.95);
+}

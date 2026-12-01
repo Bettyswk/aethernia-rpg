@@ -1,4 +1,6 @@
+import { CHARACTER_MAP } from '../data/characters';
 import { EQUIPMENT_SETS } from '../data/equipment';
+import { ELEMENTS, FACTIONS, type ElementId, type FactionId } from '../data/lore';
 import { computeWeaponBaseStats, WEAPON_MAP, type OwnedWeaponItem } from '../data/weapons';
 import type { CharacterDefinition } from '../types/character';
 import type {
@@ -223,4 +225,119 @@ export function computeHeroTotalStats(
     energyRegen: Number(computeStatFormula(base.energyRegen, pctBonus.energyRegen, flatBonus.energyRegen).toFixed(3)),
     activeSetBonuses,
   };
+}
+
+export interface TeamResonanceBadge {
+  id: string;
+  kind: 'faction' | 'element';
+  titleTh: string;
+  bonusDescTh: string;
+}
+
+export interface TeamResonanceResult {
+  atkPct: number;
+  hpPct: number;
+  energyRegenBonus: number;
+  badges: TeamResonanceBadge[];
+}
+
+/**
+ * Computes Faction & Element Team Resonance bonuses from deployed hero IDs.
+ * - Faction: 2 same (+8% ATK/HP), 3 same (+15% ATK/HP, +8% EN), 4 same (+22% ATK/HP, +15% EN),
+ *            or 4 distinct factions Rainbow Harmony (+12% ATK/HP, +10% EN).
+ * - Element: 2+ matching element (+10% ATK or +12% HP & +10% EN).
+ */
+export function computeTeamResonance(heroIds: (string | null | undefined)[]): TeamResonanceResult {
+  const validDefs = heroIds
+    .filter((id): id is string => Boolean(id && CHARACTER_MAP[id]))
+    .map((id) => CHARACTER_MAP[id]);
+
+  let atkPct = 0;
+  let hpPct = 0;
+  let energyRegenBonus = 0;
+  const badges: TeamResonanceBadge[] = [];
+
+  if (validDefs.length < 2) {
+    return { atkPct, hpPct, energyRegenBonus, badges };
+  }
+
+  const factionCounts: Partial<Record<FactionId, number>> = {};
+  const elementCounts: Partial<Record<ElementId, number>> = {};
+  validDefs.forEach((d) => {
+    factionCounts[d.faction] = (factionCounts[d.faction] ?? 0) + 1;
+    elementCounts[d.element] = (elementCounts[d.element] ?? 0) + 1;
+  });
+
+  const factionEntries = Object.entries(factionCounts) as [FactionId, number][];
+  if (validDefs.length === 4 && factionEntries.length === 4) {
+    atkPct += 0.12;
+    hpPct += 0.12;
+    energyRegenBonus += 0.1;
+    badges.push({
+      id: 'res_faction_rainbow',
+      kind: 'faction',
+      titleTh: 'ผสานสี่จักรวรรดิ (4 ฝ่ายต่างกัน)',
+      bonusDescTh: 'ATK +12% · HP +12% · ฟื้นพลังงาน +10%',
+    });
+  } else {
+    factionEntries.forEach(([fid, count]) => {
+      const fName = FACTIONS[fid]?.nameTh ?? fid;
+      if (count >= 4) {
+        atkPct += 0.22;
+        hpPct += 0.22;
+        energyRegenBonus += 0.15;
+        badges.push({
+          id: `res_faction_${fid}_4`,
+          kind: 'faction',
+          titleTh: `เอกภาพ${fName} (4/4)`,
+          bonusDescTh: 'ATK +22% · HP +22% · ฟื้นพลังงาน +15%',
+        });
+      } else if (count === 3) {
+        atkPct += 0.15;
+        hpPct += 0.15;
+        energyRegenBonus += 0.08;
+        badges.push({
+          id: `res_faction_${fid}_3`,
+          kind: 'faction',
+          titleTh: `พันธมิตร${fName} (3/4)`,
+          bonusDescTh: 'ATK +15% · HP +15% · ฟื้นพลังงาน +8%',
+        });
+      } else if (count === 2) {
+        atkPct += 0.08;
+        hpPct += 0.08;
+        badges.push({
+          id: `res_faction_${fid}_2`,
+          kind: 'faction',
+          titleTh: `ร่วมรบ${fName} (2/4)`,
+          bonusDescTh: 'ATK +8% · HP +8%',
+        });
+      }
+    });
+  }
+
+  (Object.entries(elementCounts) as [ElementId, number][]).forEach(([el, count]) => {
+    if (count < 2) return;
+    const elName = ELEMENTS[el]?.nameTh ?? el;
+    const isOffensive = el === 'fire' || el === 'lightning' || el === 'dark';
+    if (isOffensive) {
+      atkPct += 0.1;
+      badges.push({
+        id: `res_el_${el}`,
+        kind: 'element',
+        titleTh: `พ้องธาตุ${elName} (${count} ตัว)`,
+        bonusDescTh: 'ATK ทั้งทีม +10%',
+      });
+    } else {
+      hpPct += 0.1;
+      energyRegenBonus += 0.08;
+      badges.push({
+        id: `res_el_${el}`,
+        kind: 'element',
+        titleTh: `พ้องธาตุ${elName} (${count} ตัว)`,
+        bonusDescTh: 'HP ทั้งทีม +10% · ฟื้นพลังงาน +8%',
+      });
+    }
+  });
+
+  return { atkPct, hpPct, energyRegenBonus, badges };
 }

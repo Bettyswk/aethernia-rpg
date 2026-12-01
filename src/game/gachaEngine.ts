@@ -73,6 +73,7 @@ export interface ExecutePullsResult {
   equipmentBag: EquipmentItem[];
   weaponBag: OwnedWeaponItem[];
   outcomes: SummonPullOutcome[];
+  starlightDustGained: number;
 }
 
 export function executeGachaPulls(input: ExecutePullsInput): ExecutePullsResult {
@@ -91,6 +92,7 @@ export function executeGachaPulls(input: ExecutePullsInput): ExecutePullsResult 
   const nextBag: EquipmentItem[] = input.equipmentBag.map((item) => ({ ...item }));
   const nextWeaponBag: OwnedWeaponItem[] = input.weaponBag.map((w) => ({ ...w }));
   const outcomes: SummonPullOutcome[] = [];
+  let starlightDustGained = 0;
 
   const bState = nextGacha.banners[input.banner];
   const cfg = getBannerPityConfig(input.banner);
@@ -154,12 +156,14 @@ export function executeGachaPulls(input: ExecutePullsInput): ExecutePullsResult 
           if (curE < 6) {
             nextEidolons[heroId] = curE + 1;
             badgeText = 'EIDOLON UP!';
-            subText = `ปลดล็อก Eidolon E${curE + 1} · +10 ละอองดาว`;
+            subText = `ปลดล็อก Eidolon E${curE + 1} · +50 เศษแสงดารา`;
             stardustGained = 10;
+            starlightDustGained += 50;
           } else {
             badgeText = 'MAX E6 (+40 SD)';
-            subText = 'ซ้ำเกิน E6 แปลงเป็น +40 ละอองดาว';
+            subText = 'ซ้ำเกิน E6 รับ +80 เศษแสงดารา';
             stardustGained = 40;
+            starlightDustGained += 80; // +50 dup 5★ + 30 Max E6 bonus
           }
         }
 
@@ -241,6 +245,7 @@ export function executeGachaPulls(input: ExecutePullsInput): ExecutePullsResult 
       }
 
       nextGacha.stardust += stardustGained;
+      starlightDustGained += 20; // 4★ character pull grants +20 Starlight Dust
       outcomes.push({
         id: pullId,
         banner: input.banner,
@@ -264,6 +269,7 @@ export function executeGachaPulls(input: ExecutePullsInput): ExecutePullsResult 
     const baseDust = rarity === 4 ? 2 : 0;
     const totalDust = res.stardustGained + baseDust;
     nextGacha.stardust += totalDust;
+    starlightDustGained += rarity === 4 ? 20 : 5; // 4★ -> +20, 3★ -> +5 Starlight Dust
 
     outcomes.push({
       id: pullId,
@@ -289,6 +295,7 @@ export function executeGachaPulls(input: ExecutePullsInput): ExecutePullsResult 
     equipmentBag: nextBag,
     weaponBag: nextWeaponBag,
     outcomes,
+    starlightDustGained,
   };
 }
 

@@ -6,6 +6,7 @@ export interface WeaponDefinition {
   name: string;
   rarity: 3 | 4 | 5;
   path: PathId;
+  iconImage?: string;
   baseAtk: number;
   baseHp: number;
   passiveName: string;
@@ -335,7 +336,12 @@ export const WEAPONS_3STAR: WeaponDefinition[] = [
 ];
 
 export const ALL_WEAPONS: WeaponDefinition[] = [
-  ...SIGNATURE_WEAPONS_5STAR,
+  ...SIGNATURE_WEAPONS_5STAR.map((w) => ({
+    ...w,
+    iconImage: w.signatureCharacterId
+      ? `/assets/weapons/wpn_${w.signatureCharacterId}.png`
+      : undefined,
+  })),
   ...WEAPONS_4STAR,
   ...WEAPONS_3STAR,
 ];

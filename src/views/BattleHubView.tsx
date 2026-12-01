@@ -1,563 +1,797 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
 import {
   AlertTriangle,
-  BookMarked,
-  CalendarCheck,
-  ChevronDown,
-  ChevronUp,
+  ArrowUp,
   ClipboardList,
+  Crown,
   FastForward,
   Film,
+  Flame,
+  Gem,
   Gift,
+  LogOut,
   Pause,
   Play,
+  Settings,
   Shield,
+  ShoppingBag,
   Sparkles,
   Swords,
-  Trophy,
+  Volume2,
+  VolumeX,
   Zap,
 } from 'lucide-react';
-import { ActionOrderBar } from '../components/ActionOrderBar';
 import { BattleCanvas } from '../components/BattleCanvas';
-import { CheckInModal } from '../components/CheckInModal';
-import { ConquerorPathModal } from '../components/ConquerorPathModal';
 import { DailyQuestsModal } from '../components/DailyQuestsModal';
 import { FantasyIcon } from '../components/FantasyIcon';
 import { HeroPortrait } from '../components/HeroPortrait';
+import { SettingsModal } from '../components/SettingsModal';
 import { UltimateCutinOverlay } from '../components/UltimateCutinOverlay';
 import { useGame } from '../context/GameContext';
-import { CHARACTER_MAP } from '../data/characters';
+import { CHARACTER_MAP, LIMITED_5STAR_CHARACTERS } from '../data/characters';
 import { ELEMENTS, type ElementId } from '../data/lore';
-import { CAMPAIGN_STAGES } from '../data/world';
+import { CAMPAIGN_CHAPTERS, CAMPAIGN_STAGES } from '../data/world';
 import { combatEngine } from '../game/combatEngine';
 import { DAILY_MILESTONES, getQuickDispatchCostGems } from '../game/progressionCalculator';
-import type { CombatLogKind } from '../types/character';
+import { performanceSettings } from '../utils/performanceSettings';
 import { soundEngine } from '../utils/soundEngine';
 
-const LOG_COLOR_MAP: Record<CombatLogKind, string> = {
-  basic: 'text-slate-200',
-  skill: 'text-sky-300',
-  ultimate: 'text-amber-300 font-semibold',
-  talent: 'text-cyan-300 font-semibold',
-  dot: 'text-orange-300',
-  break: 'text-yellow-300 font-bold',
-  reaction: 'text-fuchsia-300 font-bold',
-  heal: 'text-emerald-300',
-  enemy: 'text-rose-300',
-  system: 'text-slate-400',
-};
-
-const ELEMENT_BADGE_STYLE: Record<ElementId, string> = {
-  fire: 'bg-orange-500/25 text-orange-300 border-orange-500/40',
-  water: 'bg-blue-500/25 text-blue-300 border-blue-500/40',
-  wind: 'bg-emerald-500/25 text-emerald-300 border-emerald-500/40',
-  earth: 'bg-lime-500/25 text-lime-300 border-lime-500/40',
-  lightning: 'bg-violet-500/25 text-violet-300 border-violet-500/40',
-  ice: 'bg-cyan-500/25 text-cyan-300 border-cyan-500/40',
-  light: 'bg-amber-400/25 text-amber-200 border-amber-400/40',
-  dark: 'bg-rose-500/25 text-rose-300 border-rose-500/40',
+const ELEMENT_DOT_COLOR: Record<ElementId, string> = {
+  fire: 'bg-orange-400',
+  water: 'bg-blue-400',
+  wind: 'bg-emerald-400',
+  earth: 'bg-lime-400',
+  lightning: 'bg-violet-400',
+  ice: 'bg-cyan-400',
+  light: 'bg-amber-300',
+  dark: 'bg-rose-400',
 };
 
 function formatDuration(sec: number): string {
-  const m = Math.floor(sec / 60);
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
   const s = sec % 60;
+  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
 export function BattleHubView() {
   const {
     state,
+    activeAccount,
     idleChest,
     claimIdleChest,
     runQuickDispatch,
     canClaimCheckInToday,
     challengeStageBoss,
-    openCodex,
-    unclaimedCodexCount,
     conquerorClaimableCount,
     setStarterSelectorOpen,
+    setActiveTab,
+    openEventsHub,
+    openShop,
+    canClaimDailyFreeSupply,
   } = useGame();
 
-  const [eventRailOpen, setEventRailOpen] = useState(false);
-  const [showQuests, setShowQuests] = useState(false);
-  const [showCheckIn, setShowCheckIn] = useState(false);
-  const [showConquerorPath, setShowConquerorPath] = useState(false);
-  const [showCombatLog, setShowCombatLog] = useState(false);
-
   const snap = useSyncExternalStore(combatEngine.subscribe, combatEngine.getSnapshot);
-  const stage = CAMPAIGN_STAGES[state.currentStageIndex] ?? CAMPAIGN_STAGES[0];
-  const hasIdleRewards = idleChest.gold > 0 || idleChest.soulShards > 0 || idleChest.skillTomes > 0;
-  const activeBoss = snap.enemies.find((e) => e.alive && e.isBoss);
+  const audio = useSyncExternalStore(soundEngine.subscribe, soundEngine.getSnapshot);
+  const perf = useSyncExternalStore(performanceSettings.subscribe, performanceSettings.getSnapshot);
 
-  const dispatchCost = getQuickDispatchCostGems(state.quickDispatchUsedToday);
-  const hasFreeDispatch = dispatchCost === 0;
-  const hasClaimableQuest =
-    Object.values(state.dailyQuests.quests).some((q) => q.progress >= q.target && !q.claimed) ||
-    DAILY_MILESTONES.some(
+  const [showQuests, setShowQuests] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+
+  const isLowGfx = perf.graphicsQuality === 'low';
+  const glassClass = isLowGfx
+    ? 'bg-slate-950/85 border-amber-300/30'
+    : 'bg-slate-950/50 backdrop-blur-md border-amber-300/35';
+  const cardGlassClass = isLowGfx
+    ? 'bg-slate-950/85 border-amber-300/30'
+    : 'bg-slate-950/45 backdrop-blur-md border-amber-300/35';
+
+  const stage = CAMPAIGN_STAGES[state.currentStageIndex] ?? CAMPAIGN_STAGES[0];
+  const chapterMeta =
+    CAMPAIGN_CHAPTERS.find((c) => c.chapter === snap.chapter) ?? CAMPAIGN_CHAPTERS[0];
+  const quickCost = getQuickDispatchCostGems(state.quickDispatchUsedToday);
+  const hasIdleRewards = idleChest.gold > 0 || idleChest.soulShards > 0;
+  const isIdleChestFull = idleChest.elapsedSeconds >= idleChest.maxCapMinutes * 60;
+
+  // Compute live Team Combat Power (CP) from active heroes
+  const teamCombatPower = useMemo(() => {
+    if (snap.heroes.length === 0) return 0;
+    return Math.round(
+      snap.heroes.reduce(
+        (sum, h) =>
+          sum +
+          h.atk * 5.2 +
+          h.maxHp * 0.48 +
+          h.def * 3.1 +
+          h.speed * 4 +
+          h.critRate * 900 +
+          h.critDmg * 450,
+        0,
+      ),
+    );
+  }, [snap.heroes]);
+
+  const leadHeroId = snap.heroes[0]?.id ?? state.ownedHeroIds[0] ?? 'luciana';
+
+  const claimableQuestCount =
+    Object.values(state.dailyQuests.quests).filter((q) => q.progress >= q.target && !q.claimed)
+      .length +
+    DAILY_MILESTONES.filter(
       (m) =>
         state.dailyQuests.activityPoints >= m.points &&
         !state.dailyQuests.claimedMilestones.includes(m.points),
-    );
+    ).length;
 
-  const totalEventAlerts =
-    (state.free5StarSelectors > 0 ? 1 : 0) +
-    (conquerorClaimableCount > 0 ? 1 : 0) +
+  const unclaimedTrialsCount = LIMITED_5STAR_CHARACTERS.filter(
+    (h) => !state.claimedTrials.includes(h.id),
+  ).length;
+
+  const eventsHubBadgeCount =
+    (state.free5StarSelectors > 0 ? state.free5StarSelectors : 0) +
     (canClaimCheckInToday ? 1 : 0) +
-    (hasClaimableQuest ? 1 : 0) +
-    (hasFreeDispatch ? 1 : 0) +
-    (unclaimedCodexCount > 0 ? 1 : 0);
+    conquerorClaimableCount +
+    unclaimedTrialsCount;
+
+  const defaultEventsTab =
+    state.free5StarSelectors > 0
+      ? 'gift'
+      : canClaimCheckInToday
+        ? 'checkin'
+        : conquerorClaimableCount > 0
+          ? 'conqueror'
+          : 'trial';
+
+  // 4 Chapter Radar Dot positions (around 64x64 circular Mini-Radar)
+  const radarNodes: { chapter: 1 | 2 | 3 | 4; cx: number; cy: number; color: string }[] = [
+    { chapter: 1, cx: 46, cy: 18, color: '#fbbf24' },
+    { chapter: 2, cx: 48, cy: 44, color: '#34d399' },
+    { chapter: 3, cx: 18, cy: 46, color: '#38bdf8' },
+    { chapter: 4, cx: 18, cy: 18, color: '#f472b6' },
+  ];
+
+  const activeBoss = snap.enemies.find((e) => e.isBoss && e.alive);
 
   return (
-    <div className="rpg-bg-stone relative flex h-full flex-col overflow-hidden">
-      {/* 1. Spacious Phaser 3 Pixel Art Arena + Action Order Bar + Collapsible Top-Right Event Menu */}
-      <div className="relative min-h-[210px] w-full flex-1 border-b border-amber-400/25 bg-[#090d1f]">
-        {/* Top Arena Info Strip */}
-        <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between bg-gradient-to-b from-slate-950/90 via-slate-950/55 to-transparent px-3 py-1.5 text-[10px]">
-          <span className="flex items-center gap-1 font-bold text-amber-300">
-            <Swords className="h-3.5 w-3.5 text-rose-400" />
-            {snap.combatMode === 'tower'
-              ? `🗼 ${snap.towerLabel ?? 'หอคอยดาราจักร'}`
-              : snap.combatMode === 'raid'
-                ? `☄️ RAID: ${snap.raidBossName ?? 'บอสเรด'}`
-                : snap.isBossChallenge
-                  ? `⚔️ BOSS ${stage.code}`
-                  : `บท ${stage.chapter} · ${stage.code} (W${snap.wave})`}
-          </span>
+    <div className="relative h-full w-full overflow-hidden bg-[#070b14] text-slate-100 select-none">
+      {/* ================================================================ */}
+      {/* LAYER 0: EDGE-TO-EDGE FULLSCREEN SCENIC BACKDROP + PHASER ARENA  */}
+      {/* ================================================================ */}
+      <div className="absolute inset-0 z-0">
+        {/* Full-bleed HD chapter environment sky-to-ground */}
+        <img
+          src={`./assets/backgrounds/bg_chapter${snap.chapter}.png`}
+          alt={`Chapter ${snap.chapter}`}
+          className="h-full w-full object-cover object-center opacity-90"
+        />
+        {/* Soft atmospheric top & bottom vignette so floating HUD stays crisp */}
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#060913]/75 via-transparent to-[#060913]/92" />
 
-          <span
-            className={`rounded-full border px-2.5 py-0.5 text-[10px] font-black shadow ${
-              snap.activeActorIsUltimate
-                ? 'border-amber-300 bg-amber-400 text-slate-950'
-                : snap.activeActorIsHero
-                  ? 'border-amber-400/50 bg-slate-950/90 text-amber-200'
-                  : 'border-rose-500/60 bg-rose-950/90 text-rose-200'
-            }`}
-          >
-            {snap.activeActorIsUltimate
-              ? `★ ULTIMATE: ${snap.activeActorName}`
-              : `▶ ${snap.activeActorName}`}
-          </span>
+        {/* Centered HD Antialiased Phaser 3 Battle Stage (transparent over HD backdrop!) */}
+        <div className="absolute inset-x-0 top-[9%] bottom-[25%] flex items-center justify-center">
+          <div className="relative h-full w-full">
+            <BattleCanvas />
+          </div>
+        </div>
+      </div>
 
-          <span className="w-14" />
+      {/* ================================================================ */}
+      {/* LAYER 1: TOP-LEFT FLOATING PROFILE CAPSULE + GEMS & SETTINGS     */}
+      {/* ================================================================ */}
+      <div
+        className="absolute top-0 left-2.5 z-20 flex max-w-[235px] flex-col gap-1.5"
+        style={{ paddingTop: 'max(0.65rem, env(safe-area-inset-top))' }}
+      >
+        {/* Translucent Profile Capsule */}
+        <div
+          className={`flex items-center gap-2 rounded-2xl border px-2 py-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.45)] ${glassClass}`}
+        >
+          <div className="relative shrink-0">
+            <HeroPortrait
+              heroId={leadHeroId}
+              variant="avatar"
+              className="h-10 w-10 rounded-xl border border-amber-300/70 shadow-[0_0_12px_rgba(251,191,36,0.35)]"
+            />
+            <span className="absolute -right-1 -bottom-1 flex items-center rounded-md border border-amber-300/60 bg-slate-950/95 px-1 py-0.2 font-mono text-[8px] font-black text-amber-200">
+              Lv.{state.chroniclerLevel}
+            </span>
+          </div>
+
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[11px] leading-snug font-black text-amber-100">
+              {activeAccount ? activeAccount.displayName : 'ผู้จารึกแห่งเอเธอร์เนีย'}
+            </p>
+            <div className="mt-0.5 flex items-center gap-1 text-[10px] font-bold text-amber-300">
+              <Crown className="h-3 w-3 shrink-0 text-amber-400" />
+              <span className="tabular-nums font-mono">
+                พลังรบ {teamCombatPower.toLocaleString()}
+              </span>
+            </div>
+          </div>
         </div>
 
-        {/* Collapsible Top-Right Event & Utility Icon Rail */}
-        <div className="absolute top-1.5 right-2 z-30 flex flex-col items-end gap-1.5">
+        {/* Minimal Astral Gems + Audio & Settings Row */}
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => {
               soundEngine.playClick();
-              setEventRailOpen((v) => !v);
+              setActiveTab('summon');
             }}
-            className="arcane-glass relative flex cursor-pointer items-center gap-1 rounded-full border-amber-400/55 px-2.5 py-1 text-[10px] font-black text-amber-200 shadow-lg hover:border-amber-300"
+            className={`flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 shadow-md transition-colors hover:border-violet-300/70 ${glassClass}`}
+            title="เพชรดารา (Astral Gems)"
           >
-            <Sparkles className="h-3 w-3 text-amber-300" />
-            กิจกรรม
-            {eventRailOpen ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
-            {totalEventAlerts > 0 && (
-              <span className="absolute -top-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 font-mono text-[9px] font-black text-white shadow">
-                {totalEventAlerts}
-              </span>
-            )}
+            <FantasyIcon
+              src="/assets/ui/icon_astral_gem.png"
+              alt="Astral Gems"
+              className="h-3.5 w-3.5"
+              fallback={<Gem className="h-3.5 w-3.5 text-violet-400" />}
+            />
+            <span className="tabular-nums font-mono text-[11px] font-black text-violet-100">
+              {state.resources.astralGems.toLocaleString()}
+            </span>
           </button>
 
-          {eventRailOpen && (
-            <div className="arcane-glass flex flex-col gap-1.5 rounded-2xl border-amber-400/40 p-1.5 shadow-2xl">
-              {state.free5StarSelectors > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEventRailOpen(false);
-                    setStarterSelectorOpen(true);
-                  }}
-                  className="rpg-btn-gold relative flex cursor-pointer items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[10px] font-black"
-                >
-                  <Gift className="h-3.5 w-3.5" />
-                  เลือก 5★ ฟรี ({state.free5StarSelectors})
-                  <span className="h-2 w-2 rounded-full bg-rose-500" />
-                </button>
-              )}
+          <button
+            type="button"
+            onClick={() => soundEngine.toggleMute()}
+            className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border shadow-md transition-colors ${glassClass} ${
+              audio.muted ? 'border-rose-400/60 text-rose-300' : 'text-amber-200 hover:border-amber-300'
+            }`}
+            title={audio.muted ? 'เปิดเสียง' : 'ปิดเสียง'}
+            aria-label="Toggle Mute"
+          >
+            {audio.muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+          </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setEventRailOpen(false);
-                  setShowConquerorPath(true);
-                }}
-                className="relative flex cursor-pointer items-center gap-1.5 rounded-xl border border-amber-400/35 bg-slate-950/85 px-2.5 py-1.5 text-[10px] font-bold text-amber-200 hover:border-amber-300"
-              >
-                <Trophy className="h-3.5 w-3.5 text-amber-300" />
-                พิชิตด่านแจก 5★
-                {conquerorClaimableCount > 0 && (
-                  <span className="ml-auto h-2 w-2 rounded-full bg-rose-500" />
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setEventRailOpen(false);
-                  setShowCheckIn(true);
-                }}
-                className="relative flex cursor-pointer items-center gap-1.5 rounded-xl border border-amber-400/35 bg-slate-950/85 px-2.5 py-1.5 text-[10px] font-bold text-amber-100 hover:border-amber-300"
-              >
-                <CalendarCheck className="h-3.5 w-3.5 text-amber-300" />
-                ล็อกอิน 7 วัน
-                {canClaimCheckInToday && <span className="ml-auto h-2 w-2 rounded-full bg-rose-500" />}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setEventRailOpen(false);
-                  setShowQuests(true);
-                }}
-                className="relative flex cursor-pointer items-center gap-1.5 rounded-xl border border-emerald-400/35 bg-slate-950/85 px-2.5 py-1.5 text-[10px] font-bold text-emerald-200 hover:border-emerald-300"
-              >
-                <ClipboardList className="h-3.5 w-3.5 text-emerald-300" />
-                ภารกิจ ({state.dailyQuests.activityPoints})
-                {hasClaimableQuest && <span className="ml-auto h-2 w-2 rounded-full bg-rose-500" />}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setEventRailOpen(false);
-                  runQuickDispatch();
-                }}
-                className="relative flex cursor-pointer items-center gap-1.5 rounded-xl border border-cyan-400/35 bg-slate-950/85 px-2.5 py-1.5 text-[10px] font-bold text-cyan-200 hover:border-cyan-300"
-              >
-                <FastForward className="h-3.5 w-3.5 text-cyan-300" />
-                เร่ง 2 ชม. ({hasFreeDispatch ? 'ฟรี!' : `${dispatchCost}G`})
-                {hasFreeDispatch && <span className="ml-auto h-2 w-2 rounded-full bg-rose-500" />}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setEventRailOpen(false);
-                  openCodex();
-                }}
-                className="relative flex cursor-pointer items-center gap-1.5 rounded-xl border border-violet-400/35 bg-slate-950/85 px-2.5 py-1.5 text-[10px] font-bold text-violet-200 hover:border-violet-300"
-              >
-                <FantasyIcon
-                  src="/assets/ui/icon_grimoire_codex.png"
-                  alt="Codex"
-                  className="h-3.5 w-3.5"
-                  fallback={<BookMarked className="h-3.5 w-3.5 text-amber-300" />}
-                />
-                คัมภีร์ไร้หน้า
-                {unclaimedCodexCount > 0 && <span className="ml-auto h-2 w-2 rounded-full bg-rose-500" />}
-              </button>
-            </div>
-          )}
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              setShowSettings(true);
+            }}
+            className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border text-cyan-200 shadow-md transition-colors hover:border-cyan-300 ${glassClass}`}
+            title="ตั้งค่าเสียง กราฟิก 30/60 FPS & บัญชี"
+            aria-label="Open Settings"
+          >
+            <Settings className="h-3.5 w-3.5" />
+          </button>
         </div>
-
-        <ActionOrderBar entries={snap.actionOrder} />
-        <BattleCanvas />
       </div>
 
-      {/* Mode Banners (Tower / Weekly Raid / Boss Status) */}
-      {snap.combatMode === 'tower' && (
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-violet-500/40 bg-violet-950/70 px-3 py-1.5 text-[10px]">
+      {/* ================================================================ */}
+      {/* LAYER 2: TOP-RIGHT MINI-RADAR (64x64) + QUEST TRACKER PILL       */}
+      {/* ================================================================ */}
+      <div
+        className="absolute top-0 right-2.5 z-20 flex flex-col items-end gap-1.5"
+        style={{ paddingTop: 'max(0.65rem, env(safe-area-inset-top))' }}
+      >
+        {/* 64x64px Astral Mini-Radar Widget */}
+        <button
+          type="button"
+          onClick={() => {
+            soundEngine.playClick();
+            setActiveTab('adventure');
+          }}
+          className={`group relative flex h-16 w-16 cursor-pointer items-center justify-center overflow-hidden rounded-full border-2 border-amber-300/60 shadow-[0_0_20px_rgba(251,191,36,0.28)] transition-transform hover:scale-105 ${
+            isLowGfx ? 'bg-slate-950/90' : 'bg-slate-950/65 backdrop-blur-md'
+          }`}
+          title={`เรดาร์ดาราจักร · ${chapterMeta.titleTh} (แตะเพื่อเปิดแผนที่ผจญภัย)`}
+          aria-label="เรดาร์ดาราจักร"
+        >
+          <svg viewBox="0 0 64 64" className="h-full w-full">
+            {/* Concentric Astral Rings */}
+            <circle cx="32" cy="32" r="28" fill="none" stroke="rgba(251,191,36,0.22)" strokeWidth="1" />
+            <circle cx="32" cy="32" r="18" fill="none" stroke="rgba(56,189,248,0.24)" strokeWidth="0.9" strokeDasharray="3 2" />
+            <circle cx="32" cy="32" r="8" fill="none" stroke="rgba(251,191,36,0.35)" strokeWidth="0.8" />
+            <line x1="32" y1="4" x2="32" y2="60" stroke="rgba(148,163,184,0.18)" strokeWidth="0.7" />
+            <line x1="4" y1="32" x2="60" y2="32" stroke="rgba(148,163,184,0.18)" strokeWidth="0.7" />
+
+            {/* Chapter Nodes */}
+            {radarNodes.map((n) => {
+              const isCurrent = n.chapter === snap.chapter;
+              return (
+                <g key={n.chapter}>
+                  {isCurrent && (
+                    <circle
+                      cx={n.cx}
+                      cy={n.cy}
+                      r="6"
+                      fill={n.color}
+                      opacity="0.28"
+                      className={isLowGfx ? '' : 'animate-ping'}
+                    />
+                  )}
+                  <circle
+                    cx={n.cx}
+                    cy={n.cy}
+                    r={isCurrent ? '3.5' : '2'}
+                    fill={isCurrent ? n.color : '#64748b'}
+                  />
+                </g>
+              );
+            })}
+            {/* Center Star */}
+            <circle cx="32" cy="32" r="2.2" fill="#fde68a" />
+          </svg>
+          <span className="pointer-events-none absolute bottom-1 rounded-full bg-slate-950/85 px-1.5 font-mono text-[8px] font-black text-amber-200">
+            CH.{snap.chapter}
+          </span>
+        </button>
+
+        {/* Quest Tracker Pill (1-tap Boss Challenge!) */}
+        <button
+          type="button"
+          onClick={() => {
+            soundEngine.playClick();
+            if (!snap.isBossChallenge) {
+              challengeStageBoss(state.currentStageIndex);
+            } else {
+              setActiveTab('adventure');
+            }
+          }}
+          className={`flex max-w-[190px] cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-left shadow-lg transition-all hover:border-amber-300 ${
+            snap.isBossChallenge
+              ? 'border-rose-400/70 bg-rose-950/75 text-rose-100'
+              : `${glassClass} text-amber-100`
+          }`}
+          title="แตะเพื่อท้าทายบอสด่านนี้ทันที"
+        >
+          <Swords
+            className={`h-3.5 w-3.5 shrink-0 ${
+              snap.isBossChallenge ? 'animate-pulse text-rose-300' : 'text-amber-300'
+            }`}
+          />
           <div className="min-w-0 flex-1">
-            <span className="font-black text-amber-300">{snap.towerLabel}</span>
-            {snap.towerAnomalyTitle && (
-              <span className="ml-1.5 rounded bg-cyan-500/20 px-1.5 py-0.5 text-[9px] font-bold text-cyan-200">
-                กฎพิเศษ: {snap.towerAnomalyTitle}
+            <p className="truncate text-[10px] leading-snug font-black">
+              {snap.combatMode === 'tower'
+                ? snap.towerLabel
+                : snap.combatMode === 'raid'
+                  ? snap.raidBossName
+                  : `${chapterMeta.titleTh} · ${stage.code}`}
+            </p>
+            <p className="truncate text-[8.5px] leading-tight text-amber-200/85">
+              {snap.isBossChallenge ? '⚔️ กำลังสู้บอสประจำด่าน...' : 'แตะเพื่อท้าทายบอสทันที'}
+            </p>
+          </div>
+        </button>
+      </div>
+
+      {/* Trial Mode Active Banner (with Exit button) */}
+      {snap.combatMode === 'trial' && snap.trialHeroId && (
+        <div className="absolute top-[118px] right-12 left-12 z-20 flex justify-center">
+          <div className="flex items-center gap-2 rounded-full border border-amber-300/75 bg-[#090e1c]/92 px-3 py-1 text-[10px] font-black text-amber-200 shadow-[0_0_18px_rgba(251,191,36,0.4)]">
+            <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+            <span>เวทีประลองดารา: {CHARACTER_MAP[snap.trialHeroId]?.name} Lv.80</span>
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                combatEngine.exitTrialBattle();
+                openEventsHub('trial');
+              }}
+              className="ml-1 flex cursor-pointer items-center gap-0.5 rounded-full bg-rose-500/25 px-2 py-0.5 text-[9px] text-rose-200 hover:bg-rose-500/40"
+            >
+              <LogOut className="h-2.5 w-2.5" />
+              ออก
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Boss Charging / Alert Banner (Floating Top-Center when active) */}
+      {activeBoss && activeBoss.chargingUltimate && (
+        <div className="pointer-events-none absolute top-[122px] right-12 left-12 z-20 flex justify-center">
+          <div className="flex items-center gap-1.5 rounded-full border border-rose-400/70 bg-rose-950/85 px-3 py-1 text-[10px] font-black text-rose-100 shadow-[0_0_16px_rgba(244,63,94,0.45)]">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+            <span className="truncate">
+              {activeBoss.nameTh} กำลังชาร์จท่าใหญ่! ทำลายเกราะ (Toughness) ด่วน!
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================ */}
+      {/* LAYER 3: CLEAN RIGHT-EDGE FLOATING ACTION RAIL (AFK Journey)     */}
+      {/* ================================================================ */}
+      <div className="absolute top-[134px] right-2.5 z-20 flex flex-col items-center gap-2.5">
+        {/* Unified [กิจกรรม] Glowing Gift Box Button (consolidates Gift, 7-Day, Conqueror, Trials, Redeem) */}
+        <button
+          type="button"
+          onClick={() => {
+            soundEngine.playClick();
+            openEventsHub(defaultEventsTab);
+          }}
+          className="group relative flex cursor-pointer flex-col items-center"
+          title="ศูนย์รวมกิจกรรม (ของขวัญ 5★, ล็อกอิน 7 วัน, เส้นทางผู้พิชิต, ทดลองตัวละคร, กรอกโค้ด)"
+          aria-label="ศูนย์รวมกิจกรรม"
+        >
+          <div
+            className={`relative flex h-11 w-11 items-center justify-center rounded-2xl border-2 border-amber-300 bg-gradient-to-br from-amber-500/85 via-amber-600/80 to-orange-600/85 text-white transition-transform group-hover:scale-105 ${
+              isLowGfx ? '' : 'shadow-[0_0_20px_rgba(251,191,36,0.65)]'
+            }`}
+          >
+            <Gift className={`h-5 w-5 ${eventsHubBadgeCount > 0 && !isLowGfx ? 'animate-chest-wiggle' : ''}`} />
+            {eventsHubBadgeCount > 0 && (
+              <span className="absolute -top-1.5 -right-1.5 flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-rose-500 px-1 font-mono text-[9px] font-black text-white ring-2 ring-slate-950">
+                {eventsHubBadgeCount}
               </span>
             )}
           </div>
-          <span className="tabular-nums shrink-0 font-mono text-[10px] font-bold text-violet-200">
-            เทิร์น {snap.towerTurnsUsed}/12
+          <span className="mt-0.5 rounded-full border border-amber-300/40 bg-slate-950/90 px-1.5 py-0.2 text-[9px] leading-snug font-black text-amber-200 shadow">
+            กิจกรรม
           </span>
-        </div>
-      )}
+        </button>
 
-      {snap.combatMode === 'raid' && (
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-rose-500/50 bg-rose-950/75 px-3 py-1.5 text-[10px]">
-          <div className="flex items-center gap-2">
-            <span className="font-black text-amber-300">
-              คะแนน: {snap.raidTotalDamage.toLocaleString()} DMG
-            </span>
-            <span className="rounded bg-rose-500/30 px-1.5 py-0.5 font-mono text-[9px] font-black text-rose-200">
-              เหลือ {snap.raidBossTurnsRemaining}/15 เทิร์น
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => combatEngine.finishRaidEarly()}
-            className="rpg-btn-gold shrink-0 cursor-pointer rounded-lg px-2.5 py-1 text-[10px] font-black"
+        {/* Shop & Salvage Button */}
+        <button
+          type="button"
+          onClick={() => {
+            soundEngine.playClick();
+            openShop('supply');
+          }}
+          className="group relative flex cursor-pointer flex-col items-center"
+          title="ร้านค้าดารา & โรงหลอม (มีถุงเสบียงฟรีประจำวัน!)"
+          aria-label="ร้านค้าดารา"
+        >
+          <div
+            className={`relative flex h-10 w-10 items-center justify-center rounded-full border text-amber-200 shadow-lg transition-transform group-hover:scale-105 group-hover:border-amber-300 ${glassClass}`}
           >
-            สรุปคะแนน
-          </button>
-        </div>
-      )}
+            <ShoppingBag className="h-4.5 w-4.5 text-amber-300" />
+            {canClaimDailyFreeSupply && (
+              <span className="absolute -top-0.5 -right-0.5 h-3 w-3 rounded-full bg-rose-500 ring-2 ring-slate-950" />
+            )}
+          </div>
+          <span className="mt-0.5 rounded-full bg-slate-950/85 px-1.5 text-[8.5px] leading-snug font-bold text-amber-200">
+            ร้านค้า
+          </span>
+        </button>
 
-      {activeBoss && (
-        <div className="shrink-0 space-y-1.5 border-b border-rose-500/45 bg-gradient-to-r from-rose-950/65 via-[#1a0b1e] to-rose-950/65 px-3 py-2">
-          <div className="flex items-center justify-between gap-2 text-[11px]">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-black text-amber-300">{activeBoss.nameTh}</span>
-              {activeBoss.weaknesses.map((w) => (
-                <span
-                  key={w}
-                  className={`rounded border px-1.5 py-0.2 text-[9px] font-bold ${ELEMENT_BADGE_STYLE[w]}`}
-                >
-                  {ELEMENTS[w].nameTh}
-                </span>
-              ))}
-            </div>
-            <span className="tabular-nums font-mono text-[10px] text-slate-200">
-              {snap.combatMode === 'raid' ? 'HP ∞' : `${activeBoss.hp}/${activeBoss.maxHp}`}
-            </span>
+        {/* Daily Quests */}
+        <button
+          type="button"
+          onClick={() => {
+            soundEngine.playClick();
+            setShowQuests(true);
+          }}
+          className="group relative flex cursor-pointer flex-col items-center"
+          title="ภารกิจรายวัน"
+          aria-label="ภารกิจรายวัน"
+        >
+          <div
+            className={`relative flex h-10 w-10 items-center justify-center rounded-full border text-sky-200 shadow-lg transition-transform group-hover:scale-105 group-hover:border-sky-300 ${glassClass}`}
+          >
+            <ClipboardList className="h-4.5 w-4.5 text-sky-300" />
+            {claimableQuestCount > 0 && (
+              <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 font-mono text-[9px] font-black text-white">
+                {claimableQuestCount}
+              </span>
+            )}
           </div>
-          <div className="h-2 w-full overflow-hidden rounded-full border border-slate-700 bg-slate-950">
-            <div
-              className={`h-full transition-all ${activeBoss.isBroken ? 'bg-amber-400' : 'bg-white'}`}
-              style={{ width: `${Math.round((activeBoss.toughness / activeBoss.maxToughness) * 100)}%` }}
-            />
-          </div>
-          {activeBoss.chargingUltimate && activeBoss.chargeWarningTh && (
-            <div className="flex animate-pulse items-center gap-1.5 rounded-lg border border-rose-400/70 bg-rose-500/30 px-2 py-1 text-[10px] font-bold text-rose-100">
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-300" />
-              <span>⚠️ {activeBoss.chargeWarningTh}</span>
-            </div>
-          )}
-        </div>
-      )}
+          <span className="mt-0.5 rounded-full bg-slate-950/85 px-1.5 text-[8.5px] leading-snug font-bold text-slate-200">
+            ภารกิจ
+          </span>
+        </button>
 
-      {/* 2. Clean Bottom Battle Control Deck */}
-      <div className="shrink-0 space-y-2.5 bg-[#080c17]/96 px-3 py-2.5">
-        {/* RPG Skill Action Banner + Combat Log Toggle */}
-        <div className="arcane-capsule flex items-center justify-between gap-2 rounded-xl px-3 py-1.5">
-          <div className="flex min-w-0 flex-1 items-center gap-1.5">
-            <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-300" />
-            <p
-              className={`truncate text-xs font-bold ${
-                snap.latestActionBanner?.kind === 'ultimate'
-                  ? 'text-amber-300'
-                  : snap.latestActionBanner?.kind === 'reaction'
-                    ? 'text-fuchsia-300'
-                    : 'text-sky-200'
-              }`}
-              style={{ fontFamily: "'Noto Serif Thai', Georgia, serif" }}
-            >
-              {snap.heroes.length === 0
-                ? 'เลือกตัวละคร 5★ เริ่มต้นเพื่อเข้าสู่สนามรบ!'
-                : snap.latestActionBanner?.text ?? `กำลังต่อสู้อัตโนมัติ · ด่าน ${stage.code}`}
-            </p>
+        {/* Quick Dispatch 2h */}
+        <button
+          type="button"
+          onClick={() => {
+            soundEngine.playClick();
+            runQuickDispatch();
+          }}
+          className="group relative flex cursor-pointer flex-col items-center"
+          title={quickCost === 0 ? 'เร่งฟาร์ม 2 ชม. (ฟรี!)' : `เร่งฟาร์ม 2 ชม. (${quickCost} เพชร)`}
+          aria-label="เร่งฟาร์ม 2 ชั่วโมง"
+        >
+          <div
+            className={`relative flex h-10 w-10 items-center justify-center rounded-full border text-cyan-200 shadow-lg transition-transform group-hover:scale-105 group-hover:border-cyan-300 ${glassClass}`}
+          >
+            <FastForward className="h-4 w-4 text-cyan-300" />
+            {quickCost === 0 && (
+              <span className="absolute -bottom-1 rounded-full bg-emerald-400 px-1.5 text-[7.5px] font-black text-slate-950">
+                ฟรี
+              </span>
+            )}
           </div>
+          <span className="mt-0.5 rounded-full bg-slate-950/85 px-1.5 text-[8.5px] leading-snug font-bold text-slate-200">
+            เร่ง 2 ชม.
+          </span>
+        </button>
+      </div>
+
+      {/* ================================================================ */}
+      {/* LAYER 4: FLOATING BOTTOM DOCK (AFK CHEST + SP + 4 HERO CARDS)    */}
+      {/* ================================================================ */}
+      <div
+        className="pointer-events-none absolute right-0 bottom-0 left-0 z-20 flex flex-col gap-2 px-2.5"
+        style={{ paddingBottom: 'max(68px, calc(62px + env(safe-area-inset-bottom)))' }}
+      >
+        {/* Row A: Glowing AFK Chest (Bottom-Left) + Compact Combat Controls (Bottom-Right) */}
+        <div className="flex items-end justify-between gap-2">
+          {/* Bottom-Left: Glowing AFK Treasure Chest Widget */}
           <button
             type="button"
-            onClick={() => setShowCombatLog((v) => !v)}
-            className={`shrink-0 cursor-pointer rounded-lg border px-2 py-0.5 text-[9px] font-bold ${
-              showCombatLog
-                ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
-                : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-200'
+            onClick={() => {
+              soundEngine.playClick();
+              claimIdleChest();
+            }}
+            className={`pointer-events-auto relative flex cursor-pointer items-center gap-2 rounded-2xl border px-2.5 py-1.5 text-left transition-transform hover:scale-[1.02] ${
+              hasIdleRewards
+                ? `border-amber-300/80 shadow-[0_0_20px_rgba(251,191,36,0.35)] ${
+                    isLowGfx ? 'bg-slate-950/90' : 'bg-amber-950/50 backdrop-blur-md'
+                  }`
+                : glassClass
             }`}
+            title="แตะเพื่อรับรางวัลฟาร์มออฟไลน์ AFK"
           >
-            {showCombatLog ? 'ซ่อนบันทึก' : 'บันทึก'}
-          </button>
-        </div>
-
-        {/* Optional Expandable Combat Log */}
-        {showCombatLog && (
-          <div className="max-h-24 space-y-0.5 overflow-y-auto rounded-xl border border-slate-800 bg-[#050811] px-2.5 py-2 font-mono text-[10px]">
-            {snap.logs.map((entry) => (
-              <div key={entry.id} className={LOG_COLOR_MAP[entry.kind]}>
-                <span className="mr-1 text-slate-500">[T{entry.turn}]</span>
-                {entry.message}
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* 5 SP Orbs + Compact Battle Controls */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5">
-            <span className="text-[10px] font-black text-amber-300">SP</span>
-            <div className="flex items-center gap-1">
-              {Array.from({ length: snap.maxSp }, (_, idx) => {
-                const filled = idx < snap.sp;
-                return (
-                  <span
-                    key={idx}
-                    className={`h-3 w-3 rounded-full border transition-all ${
-                      filled
-                        ? 'border-amber-200 bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.9)]'
-                        : 'border-slate-700 bg-slate-900'
-                    }`}
-                  />
-                );
-              })}
+            {(hasIdleRewards || isIdleChestFull) && (
+              <span className="absolute -top-1 -right-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-rose-500 ring-2 ring-slate-950">
+                <span className="h-1.5 w-1.5 rounded-full bg-white" />
+              </span>
+            )}
+            <FantasyIcon
+              src="/assets/ui/icon_idle_chest.png"
+              alt="หีบสมบัติ AFK"
+              className={`h-8 w-8 shrink-0 ${hasIdleRewards && !isLowGfx ? 'animate-chest-wiggle' : ''}`}
+              fallback={<Gift className="h-6 w-6 text-amber-300" />}
+            />
+            <div>
+              <p className="tabular-nums text-[10px] leading-snug font-black text-amber-100">
+                หีบ AFK · {formatDuration(idleChest.elapsedSeconds)}
+              </p>
+              <p className="tabular-nums text-[9px] leading-tight text-amber-200/85">
+                +{idleChest.gold.toLocaleString()} ทอง · +{idleChest.soulShards} ศิลา
+              </p>
             </div>
-          </div>
+          </button>
 
-          <div className="flex items-center gap-1.5">
+          {/* Compact Combat Controls (1x/2x/3x Speed / Auto-Ult / Cut-in / Pause) */}
+          <div className="pointer-events-auto flex items-center gap-1">
             <button
               type="button"
-              onClick={() => combatEngine.toggleCutin()}
-              className={`flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-[9px] font-bold ${
-                snap.cutinEnabled
-                  ? 'border-fuchsia-400/50 bg-fuchsia-500/20 text-fuchsia-200'
-                  : 'border-slate-700 bg-slate-900 text-slate-400'
+              onClick={() => {
+                soundEngine.playClick();
+                combatEngine.cycleCombatSpeed();
+              }}
+              className={`flex h-8 cursor-pointer items-center justify-center rounded-full border px-2.5 font-mono text-[10px] font-black shadow-md ${
+                snap.combatSpeed === 3
+                  ? 'border-amber-300 bg-amber-500/30 text-amber-100'
+                  : snap.combatSpeed === 2
+                    ? 'border-cyan-400/70 bg-cyan-950/75 text-cyan-200'
+                    : `${glassClass} text-slate-200`
               }`}
+              title="สลับความเร็วการต่อสู้ (1x / 2x / 3x)"
             >
-              <Film className="h-3 w-3" />
-              Cut-in
+              {snap.combatSpeed}x
             </button>
             <button
               type="button"
               onClick={() => combatEngine.toggleAutoUltimate()}
-              className={`cursor-pointer rounded-lg border px-2 py-1 text-[9px] font-bold ${
+              className={`flex h-8 cursor-pointer items-center gap-1 rounded-full border px-2.5 text-[10px] font-black shadow-md ${
                 snap.autoUltimate
-                  ? 'border-amber-400/50 bg-amber-500/20 text-amber-200'
-                  : 'border-sky-400/50 bg-sky-500/20 text-sky-200'
+                  ? 'border-emerald-400/60 bg-emerald-950/75 text-emerald-200'
+                  : `${glassClass} text-slate-300`
               }`}
+              title="สลับอัลติเมทอัตโนมัติ"
             >
-              Ult: {snap.autoUltimate ? 'AUTO' : 'MANUAL'}
+              <Zap className="h-3 w-3" />
+              {snap.autoUltimate ? 'AUTO' : 'MAN'}
+            </button>
+            <button
+              type="button"
+              onClick={() => combatEngine.toggleCutin()}
+              className={`flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border shadow-md ${
+                snap.cutinEnabled
+                  ? 'border-amber-400/60 bg-amber-950/75 text-amber-200'
+                  : `${glassClass} text-slate-400`
+              }`}
+              title="เปิด/ปิด 2D Cut-in"
+              aria-label="Toggle Cut-in"
+            >
+              <Film className="h-3.5 w-3.5" />
             </button>
             <button
               type="button"
               onClick={() => combatEngine.togglePause()}
-              className="flex cursor-pointer items-center rounded-lg border border-slate-700 bg-slate-900 p-1.5 text-slate-200"
+              className={`flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border shadow-md ${
+                snap.paused
+                  ? 'border-rose-400/70 bg-rose-950/80 text-rose-200'
+                  : `${glassClass} text-slate-200`
+              }`}
+              title={snap.paused ? 'เล่นต่อ' : 'หยุดชั่วคราว'}
               aria-label="Toggle Pause"
             >
-              {snap.paused ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
+              {snap.paused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
             </button>
           </div>
         </div>
 
-        {/* 4-Hero Party Cards (Spacious 2x2 Grid with HP & Energy Ring) */}
-        <div className="grid grid-cols-2 gap-2">
-          {snap.heroes.map((hero) => {
-            const def = CHARACTER_MAP[hero.id];
-            if (!def) return null;
-            const hpPct = Math.round((hero.hp / hero.maxHp) * 100);
-            const enRatio = Math.min(1, hero.energy / hero.maxEnergy);
-            const ultReady = hero.alive && hero.energy >= hero.maxEnergy;
-            const circumference = 2 * Math.PI * 13;
-            const strokeDashoffset = circumference * (1 - enRatio);
+        {/* Row B: Gold-Midnight RPG Skill Action Banner + 5 SP Orbs */}
+        <div className="flex items-center justify-between gap-2 px-0.5">
+          <div
+            className={`flex min-w-0 flex-1 items-center gap-1.5 rounded-full border border-amber-300/50 px-3 py-1 text-[10px] leading-snug font-semibold shadow-[0_4px_14px_rgba(0,0,0,0.45)] ${
+              isLowGfx ? 'bg-[#090e1c]/95' : 'bg-[#090e1c]/75 backdrop-blur-md'
+            }`}
+          >
+            <Sparkles className="h-3 w-3 shrink-0 text-amber-300" />
+            <span className="truncate text-amber-100">
+              {snap.latestActionBanner?.text ??
+                `ด่าน ${stage.code} · Wave ${snap.wave} · เทิร์น ${snap.turn}`}
+            </span>
+          </div>
 
-            return (
-              <div
-                key={hero.id}
-                className={`arcane-glass flex items-center justify-between gap-2 rounded-2xl px-2.5 py-2 ${
-                  ultReady ? 'border-amber-300/80 shadow-[0_0_14px_rgba(251,191,36,0.28)]' : ''
+          <div
+            className={`flex shrink-0 items-center gap-1 rounded-full border border-amber-300/45 px-2.5 py-1 ${
+              isLowGfx ? 'bg-[#090e1c]/95' : 'bg-[#090e1c]/75 backdrop-blur-md'
+            }`}
+            title={`Skill Points: ${snap.sp}/${snap.maxSp}`}
+          >
+            <span className="text-[9px] font-black text-amber-200">SP</span>
+            {Array.from({ length: snap.maxSp }).map((_, i) => (
+              <span
+                key={i}
+                className={`h-2 w-2 rounded-full transition-all ${
+                  i < snap.sp
+                    ? 'bg-amber-300 shadow-[0_0_6px_rgba(251,191,36,0.9)]'
+                    : 'bg-slate-700/80'
                 }`}
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <HeroPortrait
-                      heroId={hero.id}
-                      variant="avatar"
-                      className="h-8 w-8 shrink-0 rounded-xl border border-amber-300/70"
-                    />
-                    <div className="min-w-0">
-                      <p className="truncate text-[11px] font-bold text-white">{def.name}</p>
-                      <p className="tabular-nums font-mono text-[9px] text-amber-300">
-                        Lv.{hero.level}
-                        {hero.shieldHp > 0 && (
-                          <span className="ml-1 text-cyan-300">
-                            <Shield className="inline h-2.5 w-2.5" />
-                          </span>
-                        )}
+              />
+            ))}
+          </div>
+        </div>
+
+        {/* Row C: 4 Translucent Interactive Glass Hero Cards (auto-switches to bg-slate-950/85 in Low Graphics) */}
+        <div className="pointer-events-auto grid grid-cols-4 gap-1.5">
+          {snap.heroes.length === 0 ? (
+            <button
+              type="button"
+              onClick={() => setStarterSelectorOpen(true)}
+              className={`col-span-4 flex min-h-[64px] cursor-pointer items-center justify-center gap-2 rounded-2xl border border-amber-400/60 px-3 py-2 text-xs font-black text-amber-200 shadow-lg transition-transform duration-150 active:scale-95 ${cardGlassClass}`}
+            >
+              <Sparkles className="h-4 w-4 text-amber-300" />
+              แตะเพื่อเลือกตัวละคร 5★ เริ่มต้นเข้าทีม!
+            </button>
+          ) : (
+            snap.heroes.map((h) => {
+              const def = CHARACTER_MAP[h.id];
+              if (!def) return null;
+              const hpPct = Math.max(0, Math.min(100, Math.round((h.hp / Math.max(1, h.maxHp)) * 100)));
+              const enPct = Math.max(
+                0,
+                Math.min(100, Math.round((h.energy / Math.max(1, h.maxEnergy)) * 100)),
+              );
+              const ultReady = h.alive && h.energy >= h.maxEnergy;
+
+              return (
+                <button
+                  key={h.id}
+                  type="button"
+                  onClick={() => {
+                    if (ultReady) {
+                      soundEngine.playClick();
+                      combatEngine.triggerManualUltimate(h.id);
+                    }
+                  }}
+                  className={`relative flex flex-col rounded-2xl border p-1.5 text-left transition-all duration-150 ${cardGlassClass} ${
+                    ultReady
+                      ? isLowGfx
+                        ? 'cursor-pointer border-amber-300 ring-1 ring-amber-300 active:scale-95'
+                        : 'cursor-pointer border-amber-300 shadow-[0_0_20px_rgba(251,191,36,0.7)] ring-1 ring-amber-300/80 active:scale-95'
+                      : 'cursor-default'
+                  } ${!h.alive ? 'opacity-45 grayscale' : ''}`}
+                  title={
+                    ultReady
+                      ? `แตะเพื่อปล่อยอัลติเมท: ${def.ultimate.nameTh}`
+                      : `${def.name} (${ELEMENTS[def.element].nameTh})`
+                  }
+                >
+                  {/* Top-Right Corner: Clean Buff / Debuff Micro-Icons (zero overlap with hero name) */}
+                  <div className="pointer-events-none absolute top-1 right-1 flex items-center gap-0.5">
+                    {h.shieldHp > 0 && (
+                      <span className="flex h-3.5 w-3.5 items-center justify-center rounded-full bg-sky-500/30 text-sky-300">
+                        <Shield className="h-2.5 w-2.5" />
+                      </span>
+                    )}
+                    {h.atkBuffTurns > 0 && (
+                      <span className="flex h-3.5 w-3.5 items-center justify-center rounded-full bg-amber-500/30 text-amber-300">
+                        <ArrowUp className="h-2.5 w-2.5" />
+                      </span>
+                    )}
+                    {h.berserkTurns > 0 && (
+                      <span className="flex h-3.5 w-3.5 items-center justify-center rounded-full bg-orange-500/30 text-orange-300">
+                        <Flame className="h-2.5 w-2.5" />
+                      </span>
+                    )}
+                    {h.stunnedTurns > 0 && (
+                      <span className="flex h-3.5 w-3.5 items-center justify-center rounded-full bg-rose-500/35 text-rose-300">
+                        <AlertTriangle className="h-2.5 w-2.5" />
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Top: Portrait + Element Gem + Name & Lv */}
+                  <div className="flex items-center gap-1.5 pr-3">
+                    <div className="relative shrink-0">
+                      <HeroPortrait
+                        heroId={h.id}
+                        variant="avatar"
+                        className={`h-8 w-8 rounded-lg border ${
+                          ultReady ? 'border-amber-300' : 'border-amber-200/45'
+                        }`}
+                      />
+                      <span
+                        className={`absolute -top-0.5 -left-0.5 h-2.5 w-2.5 rounded-full border border-slate-950 ${ELEMENT_DOT_COLOR[def.element]}`}
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[10px] leading-snug font-black text-white">
+                        {def.name}
+                      </p>
+                      <p className="font-mono text-[8.5px] leading-tight text-amber-200/90">
+                        Lv.{h.level}
                       </p>
                     </div>
                   </div>
-                  <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-900">
+
+                  {/* Luminous HP Bar */}
+                  <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-900/90">
                     <div
-                      className="h-full bg-gradient-to-r from-emerald-500 to-emerald-300 transition-all"
+                      className={`h-full rounded-full bg-gradient-to-r from-emerald-500 to-lime-300 transition-all ${
+                        isLowGfx ? '' : 'shadow-[0_0_6px_rgba(52,211,153,0.6)]'
+                      }`}
                       style={{ width: `${hpPct}%` }}
                     />
                   </div>
-                </div>
 
-                <button
-                  type="button"
-                  disabled={!ultReady}
-                  onClick={() => combatEngine.triggerManualUltimate(hero.id)}
-                  className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
-                    ultReady ? 'cursor-pointer animate-pulse' : 'cursor-default'
-                  }`}
-                  title={`Energy ${hero.energy}/${hero.maxEnergy}`}
-                >
-                  <svg className="h-9 w-9 -rotate-90" viewBox="0 0 32 32">
-                    <circle cx="16" cy="16" r="13" fill="none" stroke="rgba(30,41,59,0.9)" strokeWidth="2.8" />
-                    <circle
-                      cx="16"
-                      cy="16"
-                      r="13"
-                      fill="none"
-                      stroke={ultReady ? '#facc15' : '#38bdf8'}
-                      strokeWidth="2.8"
-                      strokeLinecap="round"
-                      strokeDasharray={circumference}
-                      strokeDashoffset={strokeDashoffset}
+                  {/* Luminous Energy Gauge */}
+                  <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-900/90">
+                    <div
+                      className={`h-full rounded-full transition-all ${
+                        ultReady
+                          ? `bg-gradient-to-r from-amber-300 via-yellow-100 to-amber-400 ${
+                              isLowGfx ? '' : 'shadow-[0_0_8px_rgba(251,191,36,0.95)]'
+                            }`
+                          : `bg-gradient-to-r from-sky-500 to-cyan-300 ${
+                              isLowGfx ? '' : 'shadow-[0_0_6px_rgba(56,189,248,0.65)]'
+                            }`
+                      }`}
+                      style={{ width: `${enPct}%` }}
                     />
-                  </svg>
-                  <span
-                    className={`rpg-orb-btn absolute flex h-6.5 w-6.5 items-center justify-center rounded-full text-[8px] font-black ${
-                      ultReady ? 'text-slate-950' : 'text-white opacity-75'
-                    }`}
-                  >
-                    {ultReady ? <Zap className="h-3.5 w-3.5 fill-slate-950" /> : `${Math.round(enRatio * 100)}`}
-                  </span>
+                  </div>
+
+                  {/* Ult Ready Flashing Tap Prompt or Shield Value */}
+                  {ultReady ? (
+                    <span
+                      className={`mt-1 flex items-center justify-center gap-0.5 rounded-md border border-amber-300/70 bg-gradient-to-r from-amber-400/35 to-yellow-300/30 py-0.5 text-[8px] font-black text-amber-100 ${
+                        isLowGfx ? '' : 'animate-pulse'
+                      }`}
+                    >
+                      <Zap className="h-2.5 w-2.5 text-amber-200" />
+                      แตะปล่อยอัลติ!
+                    </span>
+                  ) : h.shieldHp > 0 ? (
+                    <span className="mt-1 flex items-center justify-center gap-0.5 font-mono text-[8px] font-bold text-sky-300">
+                      <Shield className="h-2.5 w-2.5" />
+                      {Math.round(h.shieldHp)}
+                    </span>
+                  ) : (
+                    <span className="mt-1 text-center font-mono text-[8px] text-slate-400">
+                      EN {enPct}%
+                    </span>
+                  )}
                 </button>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Balanced Bottom Action Bar: Idle Farm Chest + Challenge Stage Boss (min-h-44px) */}
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={claimIdleChest}
-            className={`arcane-glass relative flex min-h-[46px] flex-1 cursor-pointer items-center justify-between rounded-2xl px-3 py-2 text-left transition-all hover:border-amber-300/65 active:scale-[0.98] ${
-              hasIdleRewards ? 'border-amber-400/65 shadow-[0_0_16px_rgba(251,191,36,0.2)]' : ''
-            }`}
-          >
-            {hasIdleRewards && (
-              <span className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-rose-500 shadow" />
-            )}
-            <div className="flex items-center gap-2.5">
-              <FantasyIcon
-                src="/assets/ui/icon_idle_chest.png"
-                alt="Idle Chest"
-                className={`h-7 w-7 ${hasIdleRewards ? 'animate-chest-wiggle' : ''}`}
-                fallback={<Gift className="h-5 w-5 text-amber-300" />}
-              />
-              <div>
-                <p className="tabular-nums text-[11px] font-black text-amber-100">
-                  หีบฟาร์ม Idle ({formatDuration(idleChest.elapsedSeconds)})
-                </p>
-                <p className="tabular-nums text-[10px] text-slate-300">
-                  +{idleChest.gold} ทอง · +{idleChest.soulShards} ศิลา
-                </p>
-              </div>
-            </div>
-            <span className="rpg-btn-gold rounded-xl px-2.5 py-1 text-[10px] font-black">รับ</span>
-          </button>
-
-          {!snap.isBossChallenge && (
-            <button
-              type="button"
-              onClick={() => challengeStageBoss(state.currentStageIndex)}
-              className="rpg-btn-gold flex min-h-[46px] shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-2xl px-4 text-xs font-black"
-            >
-              <Swords className="h-4 w-4" />
-              ท้าทายบอส
-            </button>
+              );
+            })
           )}
         </div>
       </div>
 
-      {/* Modals & Overlays */}
+      {/* ================================================================ */}
+      {/* MODALS & OVERLAYS                                                */}
+      {/* ================================================================ */}
       <DailyQuestsModal open={showQuests} onClose={() => setShowQuests(false)} />
-      <CheckInModal open={showCheckIn} onClose={() => setShowCheckIn(false)} />
-      <ConquerorPathModal open={showConquerorPath} onClose={() => setShowConquerorPath(false)} />
+      <SettingsModal open={showSettings} onClose={() => setShowSettings(false)} />
       <UltimateCutinOverlay cutin={snap.activeUltimateCutin} />
     </div>
   );

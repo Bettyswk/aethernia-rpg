@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import { CHARACTER_MAP } from '../data/characters';
+import { AstralLoader } from './AstralLoader';
 
 export type HeroPortraitVariant = 'avatar' | 'showcase' | 'cutin' | 'banner';
 
@@ -29,9 +30,11 @@ export function HeroPortrait({
 }: HeroPortraitProps) {
   const def = CHARACTER_MAP[heroId];
   const [failed, setFailed] = useState(false);
+  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     setFailed(false);
+    setLoaded(false);
   }, [heroId]);
 
   if (!def) {
@@ -69,12 +72,20 @@ export function HeroPortrait({
 
   return (
     <div className={`relative overflow-hidden ${className}`}>
+      {!loaded && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-slate-950/75">
+          <AstralLoader mode="compact" className="scale-75" />
+        </div>
+      )}
       <img
         src={def.cutinImage.startsWith('/') ? `.${def.cutinImage}` : def.cutinImage}
         alt={def.name}
         loading="lazy"
+        onLoad={() => setLoaded(true)}
         onError={() => setFailed(true)}
-        className={`${autoCropClass} ${imgClassName}`}
+        className={`${autoCropClass} ${imgClassName} transition-opacity duration-200 ${
+          loaded ? 'opacity-100' : 'opacity-0'
+        }`}
       />
     </div>
   );

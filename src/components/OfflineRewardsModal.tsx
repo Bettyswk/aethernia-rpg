@@ -10,8 +10,8 @@ export function OfflineRewardsModal() {
   const mins = pendingOfflinePopup.cappedMinutes % 60;
 
   return (
-    <div className="absolute inset-0 z-50 flex items-center justify-center bg-slate-950/90 p-4 backdrop-blur-xs">
-      <div className="rpg-panel-ornate rpg-bg-stone w-full max-w-[360px] rounded-2xl p-5 shadow-2xl shadow-amber-500/20">
+    <div className="absolute inset-0 z-50 flex items-center justify-center bg-slate-950/88 p-4 backdrop-blur-xs">
+      <div className="w-full max-w-[360px] rounded-2xl border border-amber-300/60 bg-gradient-to-b from-[#0c1326] to-[#070b15] p-5 shadow-[0_0_32px_rgba(251,191,36,0.22)]">
         <div className="flex items-center justify-between border-b border-amber-400/25 pb-2.5">
           <div className="flex items-center gap-2">
             <FantasyIcon
@@ -92,7 +92,7 @@ export function OfflineRewardsModal() {
         <button
           type="button"
           onClick={claimOfflineRewards}
-          className="rpg-btn-gold w-full cursor-pointer rounded-xl py-3 text-xs font-black"
+          className="rpg-btn-gold min-h-[44px] w-full cursor-pointer rounded-xl py-3 text-xs font-black transition-transform duration-150 active:scale-95"
         >
           กดรับรางวัลทั้งหมด
         </button>

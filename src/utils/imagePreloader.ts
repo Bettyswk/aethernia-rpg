@@ -6,7 +6,7 @@ const PRELOAD_IMAGE_URLS: string[] = [
   '/assets/backgrounds/bg_chapter3.png',
   '/assets/backgrounds/bg_chapter4.png',
 
-  // 8 Limited 5★ Main Characters (Cut-in 2D Art + Pixel Sprites)
+  // 8 Limited 5★ Main Characters (Cut-in 2D Art + Sprites)
   '/assets/characters/luciana_cutin.png',
   '/assets/characters/luciana_pixel.png',
   '/assets/characters/caleb_cutin.png',
@@ -24,7 +24,7 @@ const PRELOAD_IMAGE_URLS: string[] = [
   '/assets/characters/mordred_cutin.png',
   '/assets/characters/mordred_pixel.png',
 
-  // 8 New Standard 5★ & 4★ Characters (Cut-in 2D Art + Pixel Sprites)
+  // 8 New Standard 5★ & 4★ Characters
   '/assets/characters/aurelia_cutin.png',
   '/assets/characters/aurelia_pixel.png',
   '/assets/characters/orion_cutin.png',
@@ -42,13 +42,31 @@ const PRELOAD_IMAGE_URLS: string[] = [
   '/assets/characters/vesper_cutin.png',
   '/assets/characters/vesper_pixel.png',
 
-  // 4 Chapter Bosses
+  // 4 Chapter Bosses + 2 Endgame Bosses + 4 Chapter Mobs
   '/assets/enemies/boss_valerian.png',
   '/assets/enemies/boss_sylvanus.png',
   '/assets/enemies/boss_omega.png',
   '/assets/enemies/boss_malakor.png',
+  '/assets/enemies/boss_tower_warden.png',
+  '/assets/enemies/boss_astral_dragon.png',
+  '/assets/enemies/mob_void_slime.png',
+  '/assets/enemies/mob_thorn_wolf.png',
+  '/assets/enemies/mob_steam_automaton.png',
+  '/assets/enemies/mob_moon_wraith.png',
 
-  // Fantasy UI Textures, Frames & Icons
+  // 8 Signature 5★ Weapons
+  '/assets/weapons/wpn_luciana.png',
+  '/assets/weapons/wpn_caleb.png',
+  '/assets/weapons/wpn_sylphia.png',
+  '/assets/weapons/wpn_fenris.png',
+  '/assets/weapons/wpn_vulcan.png',
+  '/assets/weapons/wpn_electra.png',
+  '/assets/weapons/wpn_serena.png',
+  '/assets/weapons/wpn_mordred.png',
+
+  // Fantasy UI Textures, Frames, NPC & World Map
+  '/assets/ui/npc_merchant.png',
+  '/assets/ui/world_map.png',
   '/assets/ui/tex_astral_stone.png',
   '/assets/ui/tex_grimoire_parchment.png',
   '/assets/ui/btn_primary_gold.png',
@@ -68,19 +86,43 @@ const PRELOAD_IMAGE_URLS: string[] = [
 ];
 
 let preloadStarted = false;
+let loadedCount = 0;
 const retainedImages: HTMLImageElement[] = [];
+const progressListeners = new Set<(pct: number) => void>();
+
+export function getPreloadProgress(): number {
+  if (PRELOAD_IMAGE_URLS.length === 0) return 100;
+  return Math.min(100, Math.round((loadedCount / PRELOAD_IMAGE_URLS.length) * 100));
+}
+
+export function subscribePreloadProgress(listener: (pct: number) => void): () => void {
+  progressListeners.add(listener);
+  listener(getPreloadProgress());
+  return () => progressListeners.delete(listener);
+}
 
 /**
  * Preloads all game character, background, boss, and UI images into browser cache
- * right from the Title Screen so Cut-ins and modals open instantaneously with zero delay.
+ * right from startup while emitting live 0-100% progress for AstralLoader.
  */
 export function preloadGameImages(): void {
   if (preloadStarted || typeof window === 'undefined' || typeof Image === 'undefined') return;
   preloadStarted = true;
 
+  const notify = () => {
+    const pct = getPreloadProgress();
+    progressListeners.forEach((cb) => cb(pct));
+  };
+
   PRELOAD_IMAGE_URLS.forEach((url) => {
     const img = new Image();
     img.decoding = 'async';
+    const done = () => {
+      loadedCount += 1;
+      notify();
+    };
+    img.onload = done;
+    img.onerror = done;
     img.src = url.startsWith('/') ? `.${url}` : url;
     retainedImages.push(img);
   });
