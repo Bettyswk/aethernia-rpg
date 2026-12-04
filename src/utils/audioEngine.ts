@@ -1,3 +1,6 @@
+import { haptics } from './haptics';
+import { nativeStorage } from './nativeStorage';
+
 export interface ProceduralAudioSettings {
   bgmEnabled: boolean;
   sfxEnabled: boolean;
@@ -60,11 +63,7 @@ class ProceduralAudioEngine {
 
   private commit(next: ProceduralAudioSettings): void {
     this.settings = next;
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // ignore storage quota errors
-    }
+    nativeStorage.setItem(STORAGE_KEY, JSON.stringify(next));
     this.listeners.forEach((l) => l());
   }
 
@@ -132,12 +131,14 @@ class ProceduralAudioEngine {
 
   /** Crisp UI button tap */
   playUiTap(): void {
+    haptics.lightTap();
     this.playTone(620, 880, 0.065, 'triangle', 0.14);
   }
 
   /** Attack / Critical Hit slash */
   playAttack(isCrit = false): void {
     if (isCrit) {
+      haptics.mediumImpact();
       this.playTone(540, 140, 0.11, 'sawtooth', 0.22);
       this.playTone(1046, 1568, 0.14, 'triangle', 0.18, 0.03);
     } else {
@@ -147,6 +148,7 @@ class ProceduralAudioEngine {
 
   /** Dramatic Ultimate Activation burst */
   playUltimate(): void {
+    haptics.mediumImpact();
     this.playTone(220, 880, 0.28, 'sawtooth', 0.2);
     this.playTone(440, 1320, 0.34, 'triangle', 0.22, 0.08);
     this.playTone(659.25, 1318.5, 0.4, 'sine', 0.18, 0.15);

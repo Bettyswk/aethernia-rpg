@@ -55,6 +55,8 @@ const BOSS_MECHANIC_TEXTURE_KEY: Record<BossMechanicId, string> = {
 export class BattleScene extends Phaser.Scene {
   private heroNodes = new Map<string, HeroSpriteNode>();
   private enemyNodes = new Map<string, EnemySpriteNode>();
+  private damageTextPool: Phaser.GameObjects.Text[] = [];
+  private hitSparkPool: Phaser.GameObjects.Arc[] = [];
   private unsubVisuals: (() => void) | null = null;
   private animPhase = 0;
   private frameAccumMs = 0;
@@ -448,6 +450,81 @@ export class BattleScene extends Phaser.Scene {
     });
   }
 
+  /** Acquires a recycled floating damage Text object from the pool (eliminates GC spikes at 2x/3x speed). */
+  private acquireDamageText(): Phaser.GameObjects.Text {
+    while (this.damageTextPool.length > 0) {
+      const reused = this.damageTextPool.pop()!;
+      if (reused && reused.scene) {
+        reused.setActive(true).setVisible(true).setAlpha(1);
+        return reused;
+      }
+    }
+    return this.add
+      .text(0, 0, '', {
+        fontFamily: 'system-ui, sans-serif',
+        fontSize: '17px',
+        fontStyle: 'bold',
+        color: '#ffffff',
+        stroke: '#020617',
+        strokeThickness: 4,
+      })
+      .setOrigin(0.5)
+      .setDepth(900);
+  }
+
+  private releaseDamageText(label: Phaser.GameObjects.Text): void {
+    if (!label || !label.scene) return;
+    if (this.damageTextPool.length < 24) {
+      label.setActive(false).setVisible(false);
+      this.damageTextPool.push(label);
+    } else {
+      label.destroy();
+    }
+  }
+
+  /** Acquires a recycled hit/spark Arc particle from the pool. */
+  private acquireHitSpark(
+    x: number,
+    y: number,
+    radius: number,
+    color: number,
+    alpha: number,
+    depth: number,
+    additive: boolean,
+  ): Phaser.GameObjects.Arc {
+    let spark: Phaser.GameObjects.Arc | undefined;
+    while (this.hitSparkPool.length > 0) {
+      const candidate = this.hitSparkPool.pop()!;
+      if (candidate && candidate.scene) {
+        spark = candidate;
+        break;
+      }
+    }
+    if (!spark) {
+      spark = this.add.circle(x, y, radius, color, alpha);
+    } else {
+      spark.setPosition(x, y);
+      spark.setRadius(radius);
+      spark.setFillStyle(color, alpha);
+      spark.setScale(1);
+      spark.setAlpha(1);
+      spark.setActive(true).setVisible(true);
+    }
+    spark.setDepth(depth);
+    spark.setBlendMode(additive ? Phaser.BlendModes.ADD : Phaser.BlendModes.NORMAL);
+    return spark;
+  }
+
+  private releaseHitSpark(spark: Phaser.GameObjects.Arc): void {
+    if (!spark || !spark.scene) return;
+    if (this.hitSparkPool.length < 24) {
+      spark.setActive(false).setVisible(false);
+      this.hitSparkPool.push(spark);
+    } else {
+      spark.destroy();
+    }
+  }
+
   private spawnFloatingNumber(
     x: number,
     y: number,
@@ -459,18 +536,14 @@ export class BattleScene extends Phaser.Scene {
     const { targetFps } = performanceSettings.getSnapshot();
     const duration = targetFps === 30 ? 640 : 780;
     const jitterX = Phaser.Math.Between(-14, 14);
-    const label = this.add
-      .text(Math.round(x + jitterX), Math.round(y), text, {
-        fontFamily: 'system-ui, sans-serif',
-        fontSize: size,
-        fontStyle: 'bold',
-        color,
-        stroke: '#020617',
-        strokeThickness: 4,
-      })
-      .setOrigin(0.5)
+    const label = this.acquireDamageText();
+    label
+      .setPosition(Math.round(x + jitterX), Math.round(y))
+      .setText(text)
+      .setFontSize(size)
+      .setColor(color)
       .setScale(popScale)
-      .setDepth(900);
+      .setAlpha(1);
 
     this.tweens.add({
       targets: label,
@@ -479,7 +552,7 @@ export class BattleScene extends Phaser.Scene {
       alpha: 0,
       duration,
       ease: 'Cubic.easeOut',
-      onComplete: () => label.destroy(),
+      onComplete: () => this.releaseDamageText(label),
     });
   }
 
@@ -551,24 +624,21 @@ export class BattleScene extends Phaser.Scene {
       event.targetIds.forEach((tid) => {
         const enemyNode = this.enemyNodes.get(tid);
         if (!enemyNode) return;
-        const spark = this.add
-          .circle(
-            enemyNode.container.x,
-            enemyNode.container.y - 10,
-            event.kind === 'hero_ultimate' ? 20 : 12,
-            event.kind === 'hero_ultimate' ? 0xfef08a : (def?.accentHex ?? 0xffffff),
-            0.85,
-          )
-          .setDepth(850);
-        if (perf.bloomGlow) {
-          spark.setBlendMode(Phaser.BlendModes.ADD);
-        }
+        const spark = this.acquireHitSpark(
+          enemyNode.container.x,
+          enemyNode.container.y - 10,
+          event.kind === 'hero_ultimate' ? 20 : 12,
+          event.kind === 'hero_ultimate' ? 0xfef08a : (def?.accentHex ?? 0xffffff),
+          0.85,
+          850,
+          perf.bloomGlow,
+        );
         this.tweens.add({
           targets: spark,
           scale: event.kind === 'hero_ultimate' ? 2.5 : 2.1,
           alpha: 0,
           duration: 190,
-          onComplete: () => spark.destroy(),
+          onComplete: () => this.releaseHitSpark(spark),
         });
 
         // Hit-Stop White Flash + subtle recoil on Critical Hit or Ultimate
@@ -612,18 +682,21 @@ export class BattleScene extends Phaser.Scene {
       event.targetIds.forEach((tid) => {
         const enemyNode = this.enemyNodes.get(tid);
         if (enemyNode) {
-          const ring = this.add
-            .circle(enemyNode.container.x, enemyNode.container.y - 8, 24, 0xfef9c3, 0.78)
-            .setDepth(860);
-          if (perf.bloomGlow) {
-            ring.setBlendMode(Phaser.BlendModes.ADD);
-          }
+          const ring = this.acquireHitSpark(
+            enemyNode.container.x,
+            enemyNode.container.y - 8,
+            24,
+            0xfef9c3,
+            0.78,
+            860,
+            perf.bloomGlow,
+          );
           this.tweens.add({
             targets: ring,
             scale: 2.7,
             alpha: 0,
             duration: 300,
-            onComplete: () => ring.destroy(),
+            onComplete: () => this.releaseHitSpark(ring),
           });
         }
       });

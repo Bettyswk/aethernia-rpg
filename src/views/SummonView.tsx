@@ -1,8 +1,13 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Gem, Gift, History, ShoppingBag, Sparkles, Star, Sword, X } from 'lucide-react';
 import { FantasyIcon } from '../components/FantasyIcon';
-import { GachaCinematicOverlay } from '../components/GachaCinematicOverlay';
 import { HeroPortrait } from '../components/HeroPortrait';
+
+const GachaCinematicOverlay = lazy(() =>
+  import('../components/GachaCinematicOverlay').then((m) => ({
+    default: m.GachaCinematicOverlay,
+  })),
+);
 import { useGame } from '../context/GameContext';
 import {
   CHARACTER_MAP,
@@ -465,8 +470,12 @@ export function SummonView() {
         )}
       </div>
 
-      {/* HSR-Style Shooting Star + Card-by-Card Splash Reveal + 10-Pull Summary */}
-      <GachaCinematicOverlay results={lastResults} onClose={() => setLastResults(null)} />
+      {/* HSR-Style Shooting Star + Card-by-Card Splash Reveal + 10-Pull Summary (Lazy Loaded) */}
+      {lastResults && (
+        <Suspense fallback={null}>
+          <GachaCinematicOverlay results={lastResults} onClose={() => setLastResults(null)} />
+        </Suspense>
+      )}
 
       {/* Summon History Modal (Latest 50 Pulls) */}
       {showHistory && (

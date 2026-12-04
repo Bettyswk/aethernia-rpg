@@ -1,22 +1,14 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { App as CapApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { StatusBar, Style } from '@capacitor/status-bar';
+import { Smartphone } from 'lucide-react';
 import { computeColorFilterCss, performanceSettings } from './utils/performanceSettings';
-import { AchievementsModal } from './components/AchievementsModal';
-import { ArtifactDungeonModal } from './components/ArtifactDungeonModal';
-import { AstralLabyrinthModal } from './components/AstralLabyrinthModal';
 import { AstralLoader } from './components/AstralLoader';
-import { BattleReportModal } from './components/BattleReportModal';
 import { BottomNavBar } from './components/BottomNavBar';
 import { CharacterSelectorModal } from './components/CharacterSelectorModal';
-import { CodexModal } from './components/CodexModal';
-import { EventsHubModal } from './components/EventsHubModal';
-import { MailboxModal } from './components/MailboxModal';
 import { McProfileModal } from './components/McProfileModal';
 import { OfflineRewardsModal } from './components/OfflineRewardsModal';
-import { ResonanceCrystalModal } from './components/ResonanceCrystalModal';
-import { ShopModal } from './components/ShopModal';
 import { StoryDialogueModal } from './components/StoryDialogueModal';
 import { TitleScreen } from './components/TitleScreen';
 import { TopResourceHud } from './components/TopResourceHud';
@@ -32,6 +24,56 @@ import {
   preloadGameImages,
   subscribePreloadProgress,
 } from './utils/imagePreloader';
+
+// Code-Split Heavy Modals via React.lazy to reduce initial RAM & startup time
+const CodexModal = lazy(() =>
+  import('./components/CodexModal').then((m) => ({ default: m.CodexModal })),
+);
+const ArtifactDungeonModal = lazy(() =>
+  import('./components/ArtifactDungeonModal').then((m) => ({ default: m.ArtifactDungeonModal })),
+);
+const AstralLabyrinthModal = lazy(() =>
+  import('./components/AstralLabyrinthModal').then((m) => ({ default: m.AstralLabyrinthModal })),
+);
+const ShopModal = lazy(() =>
+  import('./components/ShopModal').then((m) => ({ default: m.ShopModal })),
+);
+const AchievementsModal = lazy(() =>
+  import('./components/AchievementsModal').then((m) => ({ default: m.AchievementsModal })),
+);
+const ResonanceCrystalModal = lazy(() =>
+  import('./components/ResonanceCrystalModal').then((m) => ({ default: m.ResonanceCrystalModal })),
+);
+const MailboxModal = lazy(() =>
+  import('./components/MailboxModal').then((m) => ({ default: m.MailboxModal })),
+);
+const EventsHubModal = lazy(() =>
+  import('./components/EventsHubModal').then((m) => ({ default: m.EventsHubModal })),
+);
+const BattleReportModal = lazy(() =>
+  import('./components/BattleReportModal').then((m) => ({ default: m.BattleReportModal })),
+);
+
+function NativeAppOnlyLockScreen() {
+  return (
+    <main className="flex min-h-[100dvh] w-full items-center justify-center bg-[#060912] p-6 text-slate-100">
+      <div className="rpg-bg-astral rpg-panel-ornate w-full max-w-[380px] rounded-3xl border-2 border-amber-300/60 p-6 text-center shadow-[0_0_40px_rgba(251,191,36,0.2)]">
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-amber-300/60 bg-amber-500/20 text-amber-300">
+          <Smartphone className="h-7 w-7" />
+        </div>
+        <h1 className="mt-4 font-display text-lg leading-relaxed font-black text-amber-200">
+          AETHERNIA
+        </h1>
+        <p className="mt-2 text-sm leading-relaxed font-bold text-white">
+          กรุณาเล่นผ่านแอปพลิเคชัน Aethernia บนมือถือเท่านั้น
+        </p>
+        <p className="mt-2 text-xs leading-relaxed text-slate-400">
+          แอปนี้ถูกออกแบบและปรับจูนเพื่อประสบการณ์เกมมือถือ Native Android แบบเต็มหน้าจอ
+        </p>
+      </div>
+    </main>
+  );
+}
 
 function AetherniaShell() {
   const {
@@ -93,14 +135,15 @@ function AetherniaShell() {
     };
   }, []);
 
-  // Configure native StatusBar color (#090D16) on Android/iOS
+  // Configure native Immersive StatusBar on Android/iOS
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
     void (async () => {
       try {
-        await StatusBar.setOverlaysWebView({ overlay: false });
+        await StatusBar.setOverlaysWebView({ overlay: true });
         await StatusBar.setStyle({ style: Style.Dark });
         await StatusBar.setBackgroundColor({ color: '#090D16' });
+        await StatusBar.hide();
       } catch {
         // Ignore on unsupported web environments
       }
@@ -236,16 +279,20 @@ function AetherniaShell() {
             </div>
             <BottomNavBar floating={isFullscreenTab} />
             <OfflineRewardsModal />
-            <CodexModal />
-            <EventsHubModal />
-            <ShopModal />
-            <AchievementsModal />
-            <ResonanceCrystalModal />
-            <AstralLabyrinthModal />
-            <ArtifactDungeonModal />
-            <MailboxModal />
+            <Suspense fallback={null}>
+              {codexOpen && <CodexModal />}
+              {eventsHubOpen && <EventsHubModal />}
+              {shopOpen && <ShopModal />}
+              {achievementsOpen && <AchievementsModal />}
+              <ResonanceCrystalModal />
+              {labyrinthOpen && <AstralLabyrinthModal />}
+              {artifactDungeonOpen && <ArtifactDungeonModal />}
+              {mailboxOpen && <MailboxModal />}
+              {pendingBattleReport && (
+                <BattleReportModal report={pendingBattleReport} onClose={dismissBattleReport} />
+              )}
+            </Suspense>
             <McProfileModal />
-            <BattleReportModal report={pendingBattleReport} onClose={dismissBattleReport} />
             <CharacterSelectorModal
               open={starterSelectorOpen}
               onClose={() => setStarterSelectorOpen(false)}
@@ -316,6 +363,11 @@ function AetherniaShell() {
 }
 
 export default function App() {
+  // App-Only Guard: in production builds, block web browsers and allow only Native Mobile App
+  if (import.meta.env.PROD && !Capacitor.isNativePlatform()) {
+    return <NativeAppOnlyLockScreen />;
+  }
+
   return (
     <GameProvider>
       <AetherniaShell />

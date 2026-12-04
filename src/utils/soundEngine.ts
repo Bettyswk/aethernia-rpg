@@ -1,4 +1,6 @@
 import type { ElementId } from '../data/lore';
+import { haptics } from './haptics';
+import { nativeStorage } from './nativeStorage';
 
 export interface AudioSettings {
   muted: boolean;
@@ -206,19 +208,15 @@ class SoundEngine {
 
   private emit(): void {
     this.settings = { ...this.settings };
-    try {
-      localStorage.setItem(
-        AUDIO_STORAGE_KEY,
-        JSON.stringify({
-          muted: this.settings.muted,
-          masterVolume: this.settings.masterVolume,
-          bgmVolume: this.settings.bgmVolume,
-          sfxVolume: this.settings.sfxVolume,
-        }),
-      );
-    } catch {
-      // ignore storage errors
-    }
+    nativeStorage.setItem(
+      AUDIO_STORAGE_KEY,
+      JSON.stringify({
+        muted: this.settings.muted,
+        masterVolume: this.settings.masterVolume,
+        bgmVolume: this.settings.bgmVolume,
+        sfxVolume: this.settings.sfxVolume,
+      }),
+    );
     this.listeners.forEach((l) => l());
   }
 
@@ -450,6 +448,7 @@ class SoundEngine {
 
   /** Short soft UI click: Triangle wave 600Hz -> 900Hz, 0.05s */
   playClick(): void {
+    haptics.lightTap();
     const ctx = this.ensureContext();
     if (!ctx || !this.sfxGain || this.settings.muted) return;
     if (ctx.state === 'suspended') void ctx.resume();
@@ -593,6 +592,7 @@ class SoundEngine {
 
   /** Weakness Break: Crystal shatter sound */
   playBreak(): void {
+    haptics.mediumImpact();
     const ctx = this.ensureContext();
     if (!ctx || !this.sfxGain || !this.noiseBuffer || this.settings.muted || ctx.state !== 'running') return;
 

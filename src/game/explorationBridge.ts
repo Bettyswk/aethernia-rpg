@@ -547,6 +547,7 @@ export interface ExplorationCallbacks {
 }
 
 class ExplorationBridge {
+  private lastPosEmitAt = 0;
   private snapshot: ExplorationSnapshot = {
     chapter: 1,
     playerX: 600,
@@ -637,14 +638,20 @@ class ExplorationBridge {
     nearbyAnchor: ZoneAnchorSpec | null;
     nearbySwitch: ZoneSwitchSpec | null;
   }): void {
-    const movedEnough =
-      Math.abs(params.x - this.snapshot.playerX) >= 3 ||
-      Math.abs(params.y - this.snapshot.playerY) >= 3 ||
+    const interactionChanged =
       params.nearbyEnemy?.id !== this.snapshot.nearbyEnemy?.id ||
       params.nearbyChest?.id !== this.snapshot.nearbyChest?.id ||
       params.nearbyAnchor?.id !== this.snapshot.nearbyAnchor?.id ||
       params.nearbySwitch?.id !== this.snapshot.nearbySwitch?.id;
-    if (!movedEnough) return;
+
+    const now = Date.now();
+    const movedEnough =
+      Math.abs(params.x - this.snapshot.playerX) >= 6 ||
+      Math.abs(params.y - this.snapshot.playerY) >= 6;
+
+    // Emit immediately when interaction prompts change; throttle pure position updates to ~10 Hz
+    if (!interactionChanged && (!movedEnough || now - this.lastPosEmitAt < 100)) return;
+    this.lastPosEmitAt = now;
 
     this.snapshot = {
       ...this.snapshot,

@@ -1,3 +1,5 @@
+import { nativeStorage } from './nativeStorage';
+
 export interface AccountRecord {
   uid: string; // 9-digit unique numeric UID
   username: string;
@@ -25,30 +27,18 @@ export function listAccounts(): AccountRecord[] {
 }
 
 function saveAccounts(accounts: AccountRecord[]): void {
-  try {
-    localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts));
-  } catch {
-    // ignore storage quota errors
-  }
+  nativeStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts));
 }
 
 export function getActiveUid(): string | null {
-  try {
-    return localStorage.getItem(ACTIVE_UID_KEY);
-  } catch {
-    return null;
-  }
+  return nativeStorage.getItem(ACTIVE_UID_KEY);
 }
 
 export function setActiveUid(uid: string | null): void {
-  try {
-    if (uid) {
-      localStorage.setItem(ACTIVE_UID_KEY, uid);
-    } else {
-      localStorage.removeItem(ACTIVE_UID_KEY);
-    }
-  } catch {
-    // ignore
+  if (uid) {
+    nativeStorage.setItem(ACTIVE_UID_KEY, uid);
+  } else {
+    nativeStorage.removeItem(ACTIVE_UID_KEY);
   }
 }
 

@@ -1,3 +1,5 @@
+import { nativeStorage } from './nativeStorage';
+
 export type GraphicsQuality = 'low' | 'medium' | 'high' | 'custom';
 export type TargetFps = 30 | 60;
 export type ResolutionScale = 0.75 | 1.0 | 1.5;
@@ -17,6 +19,7 @@ export interface PerformanceSettings {
   damageTextMode: DamageTextMode;
   colorGrading: ColorGradingPreset;
   brightness: number; // 80..120
+  hapticsEnabled: boolean;
 }
 
 const PERF_STORAGE_KEY = 'aethernia_perf_settings_v2';
@@ -24,7 +27,13 @@ const LEGACY_PERF_KEY = 'aethernia_perf_settings_v1';
 
 type PerfListener = () => void;
 
-const PRESET_VALUES: Record<'low' | 'medium' | 'high', Omit<PerformanceSettings, 'graphicsQuality' | 'colorGrading' | 'brightness' | 'damageTextMode' | 'cutinEnabled'>> = {
+const PRESET_VALUES: Record<
+  'low' | 'medium' | 'high',
+  Omit<
+    PerformanceSettings,
+    'graphicsQuality' | 'colorGrading' | 'brightness' | 'damageTextMode' | 'cutinEnabled' | 'hapticsEnabled'
+  >
+> = {
   low: {
     targetFps: 30,
     resolutionScale: 0.75,
@@ -58,6 +67,7 @@ export const DEFAULT_PERFORMANCE_SETTINGS: PerformanceSettings = {
   damageTextMode: 'all',
   colorGrading: 'midnight',
   brightness: 100,
+  hapticsEnabled: true,
 };
 
 function loadPerfSettings(): PerformanceSettings {
@@ -105,6 +115,9 @@ function loadPerfSettings(): PerformanceSettings {
         ? Math.max(80, Math.min(120, Math.round(parsed.brightness)))
         : 100;
 
+    const hapticsEnabled =
+      typeof parsed.hapticsEnabled === 'boolean' ? parsed.hapticsEnabled : true;
+
     return {
       graphicsQuality,
       targetFps,
@@ -117,6 +130,7 @@ function loadPerfSettings(): PerformanceSettings {
       damageTextMode,
       colorGrading,
       brightness,
+      hapticsEnabled,
     };
   } catch {
     return { ...DEFAULT_PERFORMANCE_SETTINGS };
@@ -164,11 +178,7 @@ class PerformanceSettingsStore {
   private commit(next: PerformanceSettings): void {
     this.settings = next;
     applyDomAttributes(next);
-    try {
-      localStorage.setItem(PERF_STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // ignore quota errors
-    }
+    nativeStorage.setItem(PERF_STORAGE_KEY, JSON.stringify(next));
     this.listeners.forEach((l) => l());
   }
 
@@ -234,6 +244,11 @@ class PerformanceSettingsStore {
     const clamped = Math.max(80, Math.min(120, Math.round(brightness)));
     if (this.settings.brightness === clamped) return;
     this.commit({ ...this.settings, brightness: clamped });
+  }
+
+  setHapticsEnabled(enabled: boolean): void {
+    if (this.settings.hapticsEnabled === enabled) return;
+    this.commit({ ...this.settings, hapticsEnabled: enabled });
   }
 }
 

@@ -308,6 +308,12 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                     onToggle: () => performanceSettings.setCameraShake(!perf.cameraShake),
                   },
                   {
+                    label: 'ระบบสั่นมือถือ (Haptic Feedback)',
+                    icon: Vibrate,
+                    active: perf.hapticsEnabled,
+                    onToggle: () => performanceSettings.setHapticsEnabled(!perf.hapticsEnabled),
+                  },
+                  {
                     label: 'คัตอินท่าไม้ตาย (Ultimate Cut-in)',
                     icon: Film,
                     active: perf.cutinEnabled,

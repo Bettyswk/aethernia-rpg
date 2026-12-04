@@ -4,6 +4,7 @@ import { CHARACTER_MAP, PLAYABLE_CHARACTERS } from '../data/characters';
 import { UPCOMING_WEAPON_ICONS } from '../data/upcomingAssets';
 import type { SummonPullOutcome } from '../types/gacha';
 import { audioEngine } from '../utils/audioEngine';
+import { haptics } from '../utils/haptics';
 import { performanceSettings } from '../utils/performanceSettings';
 import { soundEngine } from '../utils/soundEngine';
 import { HeroPortrait } from './HeroPortrait';
@@ -39,9 +40,14 @@ export function GachaCinematicOverlay({ results, onClose }: GachaCinematicOverla
     setRevealIdx(0);
     setSplashImgError(false);
 
-    // Play shooting star + rarity chime
+    // Play shooting star + rarity chime + special 5★ haptic pattern
     audioEngine.playUiTap();
     soundEngine.playGachaPull(maxRarity);
+    if (maxRarity === 5) {
+      haptics.gacha5StarPattern();
+    } else if (maxRarity === 4) {
+      haptics.mediumImpact();
+    }
 
     const meteorDuration = perf.targetFps === 30 ? 1150 : 1350;
     const timer = window.setTimeout(() => {

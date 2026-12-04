@@ -9,6 +9,7 @@ import {
   type RetroactiveProgressInput,
 } from '../data/achievements';
 import { CHARACTER_MAP, PLAYABLE_CHARACTERS } from '../data/characters';
+import { nativeStorage } from '../utils/nativeStorage';
 import type { CodexCategoryId } from '../data/codex';
 import { CONQUEROR_PATH_MILESTONES } from '../data/conquerorPath';
 import type { CutsceneId } from '../data/cutscenes';
@@ -898,7 +899,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     try {
       const saveKey = currentUid ? getSaveKeyForUid(currentUid) : SAVE_KEY;
       const payload: PersistedGameState = { ...state, lastSavedAt: Date.now() };
-      localStorage.setItem(saveKey, JSON.stringify(payload));
+      nativeStorage.setItem(saveKey, JSON.stringify(payload));
       setHasExistingSave(true);
     } catch {
       // ignore quota errors
@@ -1351,7 +1352,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
   const resetSave = useCallback(() => {
     const saveKey = activeAccount ? getSaveKeyForUid(activeAccount.uid) : SAVE_KEY;
-    localStorage.removeItem(saveKey);
+    nativeStorage.removeItem(saveKey);
     const fresh = createDefaultState();
     setState(fresh);
     setHasExistingSave(false);
@@ -1390,11 +1391,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       const res = registerAccount(username, password, displayName);
       if (!res.ok) return { ok: false, error: res.error };
       const fresh = createDefaultState();
-      try {
-        localStorage.setItem(getSaveKeyForUid(res.account.uid), JSON.stringify(fresh));
-      } catch {
-        // ignore
-      }
+      nativeStorage.setItem(getSaveKeyForUid(res.account.uid), JSON.stringify(fresh));
       applyAccountSwitch(
         res.account,
         `สมัครไอดีสำเร็จ! ยินดีต้อนรับ ${res.account.displayName} (UID: ${res.account.uid})`,
@@ -3207,7 +3204,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
           return { ok: false, message: 'รูปแบบรหัสเซฟไม่ถูกต้อง' };
         }
         const saveKey = activeAccount ? getSaveKeyForUid(activeAccount.uid) : SAVE_KEY;
-        localStorage.setItem(saveKey, JSON.stringify(parsed));
+        nativeStorage.setItem(saveKey, JSON.stringify(parsed));
         const reloaded = loadSavedState(activeAccount?.uid ?? null);
         setState(reloaded.state);
         const formIds = reloaded.state.formation.filter((id): id is string => Boolean(id));
