@@ -131,6 +131,16 @@ export const CAMPAIGN_CHAPTERS: ChapterMeta[] = [
     accentClass: 'text-fuchsia-300',
     backgroundImage: '/assets/ui/bg_chapter4.png',
   },
+  {
+    chapter: 8,
+    titleTh: 'บทที่ 8: กระจกเงาแห่งกาลเวลาที่พังทลาย',
+    factionTh: 'Shattered Mirror Timeline',
+    bossNameTh: 'จักรพรรดินีแอสเทรีย (Hollow Empress)',
+    dropSetId: 'all',
+    dropSummaryTh: 'ดรอปเซ็ตตำนานระดับสูงสุด + บอส 2 เฟส นาฬิกาสูญสลาย',
+    accentClass: 'text-cyan-300',
+    backgroundImage: '/assets/backgrounds/bg_abyssal_trench.png',
+  },
 ];
 
 const STAGE_NAMES: Record<ChapterId, string[]> = {
@@ -218,6 +228,18 @@ const STAGE_NAMES: Record<ChapterId, string[]> = {
     'แท่นบูชาแห่งปฐมกาล',
     'ใจกลางวิหารวงโคจรที่ศูนย์ (บอสน็อกซ์ เอเทอร์นัม)',
   ],
+  8: [
+    'ผลึกความทรงจำ & คำเตือน 72 ชม.',
+    'ปากทางร่องลึกอะบิสซัล',
+    'การเผชิญหน้ากับซิริอุส',
+    'นครจมสมุทรแห่งลอเรไล',
+    'ความจริงเส้นเวลาคู่ขนาน (มินิบอส)',
+    'ค่ายบัญชาการใต้กระจกแตก',
+    'แนวรบแยกทีม A / ทีม B',
+    'หอคอยสมอเวลาโครนอส',
+    'บัลลังก์แห่งน้ำแข็งไร้กาล',
+    'กระจกเงาแห่งกาลเวลา (บอสจักรพรรดินีแอสเทรีย)',
+  ],
 };
 
 const CHAPTER_BOSS_NAMES: Record<ChapterId, string> = {
@@ -228,6 +250,7 @@ const CHAPTER_BOSS_NAMES: Record<ChapterId, string> = {
   5: 'ผู้พิทักษ์หอคอยดาราจักร',
   6: 'มังกรดาราจักรนิรันดร์',
   7: 'น็อกซ์ เอเทอร์นัม (2 เฟส)',
+  8: 'จักรพรรดินีแอสเทรีย (2 เฟส)',
 };
 
 const CHAPTER_DROP_HIGHLIGHT: Record<ChapterId, string> = {
@@ -238,12 +261,13 @@ const CHAPTER_DROP_HIGHLIGHT: Record<ChapterId, string> = {
   5: 'เซ็ตเกราะเหมันต์ · ผงผลึกและเพชรสูง',
   6: 'อาร์ติแฟกต์ตำนานทุกเซ็ต · โหมดฝันร้าย',
   7: 'อาร์ติแฟกต์ตำนานสูงสุด · บอส 2 เฟส',
+  8: 'อาร์ติแฟกต์ตำนานสูงสุด · รางวัล Post-Credit บทที่ 8',
 };
 
 export const NIGHTMARE_ENEMY_SCALE_MULT = 2.6;
 export const NIGHTMARE_REWARD_MULT = 1.85;
 
-export const CAMPAIGN_STAGES: CampaignStage[] = ([1, 2, 3, 4, 5, 6, 7] as const).flatMap((chapter) =>
+export const CAMPAIGN_STAGES: CampaignStage[] = ([1, 2, 3, 4, 5, 6, 7, 8] as const).flatMap((chapter) =>
   ([1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const).map((stageInChapter) => {
     const index = (chapter - 1) * 10 + (stageInChapter - 1);
     const isMiniBoss = stageInChapter === 5;

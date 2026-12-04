@@ -23,6 +23,7 @@ const ELEMENT_BEAM_GRADIENT: Record<ElementId, string> = {
 
 const HERO_VIDEO_CUTSCENES: Record<string, string> = {
   astrea: './assets/videos/ult_astrea.mp4',
+  sirius: './assets/videos/ult_sirius.mp4',
 };
 
 /**
@@ -73,6 +74,8 @@ export function UltimateCutinOverlay({ cutin }: UltimateCutinOverlayProps) {
         video.muted = true;
         if (cutin.heroId === 'astrea') {
           audioEngine.playAstreaUltimateSfx();
+        } else if (cutin.heroId === 'sirius') {
+          audioEngine.playSiriusUltimateSfx();
         }
         const retry = video.play();
         if (retry && typeof retry.catch === 'function') {

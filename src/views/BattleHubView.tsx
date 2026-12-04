@@ -173,12 +173,14 @@ export function BattleHubView() {
               : ''
         }`}
       >
-        {/* Full-bleed HD chapter environment sky-to-ground (with cosmic-gold gradient fallback for Ch.5-6) */}
+        {/* Full-bleed HD chapter environment sky-to-ground (supports Ch.1-8, Phase 2 Mirror, Chronos Tower & Parallel Rift) */}
         <img
           src={
-            snap.chapter >= 5
-              ? `./assets/ui/bg_chapter${snap.chapter}.png`
-              : `./assets/backgrounds/bg_chapter${snap.chapter}.png`
+            snap.battleBgOverride
+              ? snap.battleBgOverride
+              : snap.chapter >= 5
+                ? `./assets/ui/bg_chapter${Math.min(6, snap.chapter)}.png`
+                : `./assets/backgrounds/bg_chapter${snap.chapter}.png`
           }
           alt={`Chapter ${snap.chapter}`}
           onError={(e) => {
@@ -423,6 +425,24 @@ export function BattleHubView() {
             <span>
               รอยแยกคู่ขนาน ชั้น {snap.parallelRiftFloor} · ห้องมิติที่ {snap.parallelRiftHalf ?? 1}/2
             </span>
+          </div>
+        </div>
+      )}
+
+      {/* Hollow Empress Phase 1 Starlight Prison & Phase 2 Doomsday Clock (12 Ticks) HUD */}
+      {snap.doomsdayClock !== null && snap.doomsdayClock !== undefined && (
+        <div className="pointer-events-none absolute top-[118px] right-12 left-12 z-20 flex justify-center">
+          <div className="flex items-center gap-2 rounded-full border border-fuchsia-300/80 bg-[#140826]/94 px-3 py-1 text-[10px] leading-relaxed font-black text-fuchsia-100 shadow-lg">
+            <span>⏳ นาฬิกาสูญสลาย:</span>
+            <span className="font-mono text-amber-300 tabular-nums">{snap.doomsdayClock}/12</span>
+            <span className="text-[9px] font-bold text-cyan-200">(ปฏิกิริยา/อัลติ -2)</span>
+          </div>
+        </div>
+      )}
+      {snap.starlightPrisonHeroId && (
+        <div className="pointer-events-none absolute top-[148px] right-12 left-12 z-20 flex justify-center">
+          <div className="flex items-center gap-1.5 rounded-full border border-cyan-300/80 bg-cyan-950/92 px-3 py-0.5 text-[9.5px] leading-relaxed font-black text-cyan-100">
+            <span>💎 ผนึกเพชรดารา ({CHARACTER_MAP[snap.starlightPrisonHeroId]?.name}): ทำปฏิกิริยาธาตุอีก {snap.starlightPrisonBreaksLeft ?? 1} ครั้ง!</span>
           </div>
         </div>
       )}

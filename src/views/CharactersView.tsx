@@ -1643,7 +1643,13 @@ export function CharactersView() {
               })}
             </div>
 
-            <div className="rpg-bg-grimoire rpg-panel-ornate space-y-3 rounded-2xl p-3.5 text-amber-50">
+            <div className="rpg-bg-grimoire rpg-panel-ornate relative space-y-3 overflow-hidden rounded-2xl p-3.5 text-amber-50">
+              <img
+                src="./assets/backgrounds/bg_observatory_lounge.png"
+                alt=""
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-18"
+              />
             {/* Header */}
             <div className="border-b border-amber-400/30 pb-2">
               <div className="flex items-center justify-between gap-2">

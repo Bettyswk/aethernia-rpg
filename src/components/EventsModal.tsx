@@ -18,7 +18,11 @@ import {
 } from 'lucide-react';
 import { useGame } from '../context/GameContext';
 import { LIMITED_5STAR_CHARACTERS } from '../data/characters';
-import { ASTREA_STORY_STAGES } from '../data/storyDialogues';
+import {
+  ASTREA_STORY_STAGES,
+  AURORA_STORY_STAGES,
+  GEM_MARKET_EPISODES,
+} from '../data/storyDialogues';
 import {
   ASTRAL_PASS_EXP_PER_LEVEL,
   ASTRAL_PASS_TIERS,
@@ -228,6 +232,8 @@ export function EventsModal() {
     claimAstralPassLevel,
     startHeroTrial,
     startAstreaStoryQuest,
+    startAuroraStoryQuest,
+    playStoryCutscene,
   } = useGame();
 
   const perf = useSyncExternalStore(performanceSettings.subscribe, performanceSettings.getSnapshot);
@@ -667,11 +673,17 @@ export function EventsModal() {
                 </div>
               </div>
 
-              {/* Full-Width 7x7 Match-3 Board with React.memo Cells & touch-action: none */}
+              {/* Full-Width 7x7 Match-3 Board with bg_gem_market.png Backdrop & React.memo Cells */}
               <div
                 style={{ touchAction: 'none' }}
-                className="relative mx-auto grid aspect-square w-full grid-cols-7 gap-1 rounded-2xl border-2 border-amber-400/45 bg-slate-950/92 p-1.5 shadow-[0_0_24px_rgba(251,191,36,0.14)] select-none"
+                className="relative mx-auto grid aspect-square w-full grid-cols-7 gap-1 overflow-hidden rounded-2xl border-2 border-amber-400/45 bg-slate-950/92 p-1.5 shadow-[0_0_24px_rgba(251,191,36,0.14)] select-none"
               >
+                <img
+                  src="./assets/backgrounds/bg_gem_market.png"
+                  alt=""
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-30"
+                />
                 {board.map((row, r) =>
                   row.map((cell, c) => (
                     <Match3TileCell
@@ -776,6 +788,36 @@ export function EventsModal() {
               <p className="text-center text-[9.5px] leading-relaxed text-slate-400">
                 ปัดนิ้วหรือแตะสลับ 2 ช่อง · เรียง 4 ได้ระเบิดแถว · เรียง 5 ได้ดาวประกายรุ้งล้างสีทั้งกระดาน!
               </p>
+
+              {/* Detective Event Story: คดีลักภาพวาดและอัญมณีแห่งความทรงจำ (banner_gem_market.png) */}
+              <div className="relative overflow-hidden rounded-2xl border border-amber-300/50 bg-slate-950/90 p-3">
+                <img
+                  src="./assets/ui/banner_gem_market.png"
+                  alt=""
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-30"
+                />
+                <div className="relative z-10 space-y-1.5">
+                  <p className="text-[11px] leading-relaxed font-black text-amber-200">
+                    🏮 เนื้อเรื่องอีเวนต์: คดีลักภาพวาดและอัญมณีแห่งความทรงจำ (ไอริส · ลอเรไล · ไค)
+                  </p>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {GEM_MARKET_EPISODES.map((ep) => (
+                      <button
+                        key={ep.id}
+                        type="button"
+                        onClick={() => {
+                          audioEngine.playUiTap();
+                          playStoryCutscene(ep.id);
+                        }}
+                        className="cursor-pointer rounded-xl border border-amber-300/45 bg-slate-950/85 px-2 py-1.5 text-[9px] leading-relaxed font-bold text-amber-100 transition-transform active:scale-95 hover:border-amber-300"
+                      >
+                        {ep.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
             </div>
           )}
 
@@ -977,6 +1019,64 @@ export function EventsModal() {
                         <button
                           type="button"
                           onClick={() => startAstreaStoryQuest(st.id)}
+                          className={`shrink-0 cursor-pointer rounded-lg px-2.5 py-1 text-[9.5px] leading-relaxed font-black active:scale-95 ${
+                            done
+                              ? 'border border-emerald-400/45 bg-emerald-950/50 text-emerald-300'
+                              : 'rpg-btn-gold'
+                          }`}
+                        >
+                          {done ? 'เล่นซ้ำ ✓' : `ลุย (+${st.rewardGems} เพชร)`}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Aurora Story Quest Block (3 Stages — Elinor, banner_aurora_quest.png, bg_chronos_tower.png) */}
+              <div className="relative space-y-2 overflow-hidden rounded-2xl border-2 border-cyan-300/60 bg-gradient-to-br from-[#0e1c38] via-[#131936] to-[#0a1020] p-3">
+                <img
+                  src="./assets/ui/banner_aurora_quest.png"
+                  alt=""
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-28"
+                />
+                <div className="relative z-10 flex items-center justify-between gap-2">
+                  <div>
+                    <span className="inline-block rounded-full border border-cyan-200/80 bg-cyan-500/25 px-2 py-0.5 text-[8.5px] leading-relaxed font-black text-cyan-100">
+                      ⏳ เควสต์ตำนานออโรรา (AURORA STORY QUEST)
+                    </span>
+                    <h3 className="mt-0.5 text-xs leading-relaxed font-black text-cyan-200">
+                      เข็มนาฬิกาที่ห้ามเดิน (3 ด่าน · มี Trial ออโรราช่วยสู้)
+                    </h3>
+                    <p className="text-[9.5px] leading-relaxed text-slate-200">
+                      เรื่องราวฝาแฝดเอลินอร์ ณ หอคอยโครนอส · เคลียร์ครบรับ 500 เพชร + กรอบพิเศษ!
+                    </p>
+                  </div>
+                  <span className="shrink-0 rounded-lg border border-cyan-300/50 bg-slate-950/85 px-2 py-1 font-mono text-[10px] font-black text-cyan-200">
+                    {(state.clearedAuroraQuestIds ?? []).length}/3
+                  </span>
+                </div>
+
+                <div className="relative z-10 space-y-1.5">
+                  {AURORA_STORY_STAGES.map((st) => {
+                    const done = (state.clearedAuroraQuestIds ?? []).includes(st.id);
+                    return (
+                      <div
+                        key={st.id}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-cyan-400/25 bg-slate-950/85 px-2.5 py-2"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-[10.5px] leading-relaxed font-black text-white">
+                            {st.titleTh}
+                          </p>
+                          <p className="truncate text-[9px] leading-relaxed text-slate-300">
+                            {st.subtitleTh}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => startAuroraStoryQuest(st.id)}
                           className={`shrink-0 cursor-pointer rounded-lg px-2.5 py-1 text-[9.5px] leading-relaxed font-black active:scale-95 ${
                             done
                               ? 'border border-emerald-400/45 bg-emerald-950/50 text-emerald-300'

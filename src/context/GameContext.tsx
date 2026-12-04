@@ -234,6 +234,8 @@ export interface PersistedGameState {
   seenPatch12?: boolean;
   seenPatch13?: boolean;
   clearedAstreaQuestIds?: string[];
+  clearedAuroraQuestIds?: string[];
+  seenCh8PostCredit?: boolean;
   constellations?: Record<string, number>;
   parallelRiftProgress?: Record<number, number>;
   parallelRiftClaimedStars?: number[];
@@ -409,6 +411,8 @@ interface GameContextValue {
   setEventsHubTab: (tab: EventsHubTab) => void;
   startHeroTrial: (heroId: string) => void;
   startAstreaStoryQuest: (stageId: 'astrea_q1' | 'astrea_q2' | 'astrea_q3' | 'astrea_q4') => void;
+  startAuroraStoryQuest: (stageId: 'aurora_q1' | 'aurora_q2' | 'aurora_q3') => void;
+  playStoryCutscene: (cutsceneId: CutsceneId) => void;
   markPatch12Seen: () => void;
   markPatch13Seen: () => void;
   parallelRiftOpen: boolean;
@@ -1598,6 +1602,36 @@ export function GameProvider({ children }: { children: ReactNode }) {
               : 'ผ่านบทตำนานปฐมเทพีสำเร็จ!',
         );
       },
+      onAuroraStoryCleared: (stageId) => {
+        let firstClear = false;
+        let allThreeDone = false;
+        const rewardGems = stageId === 'aurora_q3' ? 200 : 150;
+        setState((prev) => {
+          const prevCleared = prev.clearedAuroraQuestIds ?? [];
+          if (prevCleared.includes(stageId)) return prev;
+          firstClear = true;
+          const nextCleared = [...prevCleared, stageId];
+          allThreeDone = ['aurora_q1', 'aurora_q2', 'aurora_q3'].every((id) =>
+            nextCleared.includes(id),
+          );
+          return {
+            ...prev,
+            clearedAuroraQuestIds: nextCleared,
+            resources: {
+              ...prev.resources,
+              astralGems: prev.resources.astralGems + rewardGems,
+            },
+          };
+        });
+        audioEngine.playReward();
+        showToast(
+          allThreeDone
+            ? `⏳ เคลียร์เควสต์ตำนานออโรราครบ 3 ด่าน! รับรวม 500 เพชร & กรอบโปรไฟล์พิเศษ!`
+            : firstClear
+              ? `⏳ ผ่านเควสต์ตำนานออโรราสำเร็จ! รับ +${rewardGems} เพชรดารา!`
+              : 'ผ่านเควสต์ตำนานออโรราสำเร็จ!',
+        );
+      },
       onParallelRiftCleared: ({ floor, stars }) => {
         setState((prev) => {
           const curWeek = getCurrentRiftWeekKey();
@@ -1707,6 +1741,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
           };
         });
         showToast(`พิชิตบอสด่าน ${stage.code} สำเร็จ! รับอุปกรณ์ประจำบทและ +45 Chronicler EXP`);
+        if (stage.code === '8-10') {
+          setState((prev) => ({ ...prev, seenCh8PostCredit: true }));
+          setActiveCutsceneId('ch8_post_credit');
+        }
       },
     });
   }, [showToast]);
@@ -2448,6 +2486,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
         '5-10': 'boss_5',
         '6-5': 'boss_6_mid',
         '6-10': 'boss_6',
+        '8-1': 'ch8_part1',
+        '8-5': 'ch8_part2',
+        '8-10': 'ch8_finale',
       };
       const bossCutsceneId = stage ? bossCutsceneMap[stage.code] : undefined;
 
@@ -3230,6 +3271,24 @@ export function GameProvider({ children }: { children: ReactNode }) {
     },
     [showToast],
   );
+
+  const startAuroraStoryQuest = useCallback(
+    (stageId: 'aurora_q1' | 'aurora_q2' | 'aurora_q3') => {
+      setEventCenterOpen(false);
+      setEventsHubOpen(false);
+      setActiveTab('battle');
+      setActiveCutsceneId(stageId);
+      combatEngine.startAuroraStoryBattle(stageId);
+      showToast('⏳ เควสต์ตำนานออโรรา: Trial ออโรรา Lv.80 เข้าร่วมทีมพร้อมพลังงานเต็ม 100%!');
+    },
+    [showToast],
+  );
+
+  const playStoryCutscene = useCallback((cutsceneId: CutsceneId) => {
+    setEventCenterOpen(false);
+    setEventsHubOpen(false);
+    setActiveCutsceneId(cutsceneId);
+  }, []);
 
   const markPatch12Seen = useCallback(() => {
     setState((prev) => (prev.seenPatch12 ? prev : { ...prev, seenPatch12: true }));
@@ -5622,6 +5681,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
         setEventsHubTab,
         startHeroTrial,
         startAstreaStoryQuest,
+        startAuroraStoryQuest,
+        playStoryCutscene,
         markPatch12Seen,
         markPatch13Seen,
         parallelRiftOpen,

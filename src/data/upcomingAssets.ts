@@ -114,9 +114,9 @@ export function getArtifactIconPath(setId: string, slot: string): string {
   return UPCOMING_ARTIFACT_ICONS[`${setId}_${slot}`] ?? `/assets/artifacts/art_${setId}_${slot}.png`;
 }
 
-/** Maps chapter (1..7) to its mob sprite key for BattleScene & ExplorationScene automatic pickup. */
+/** Maps chapter (1..8) to its mob sprite key for BattleScene & ExplorationScene automatic pickup. */
 export function getMobSpriteKeyForChapter(
-  chapter: 1 | 2 | 3 | 4 | 5 | 6 | 7,
+  chapter: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8,
 ): keyof typeof UPCOMING_ENEMY_SPRITES {
   if (chapter === 1) return 'mob_void_slime';
   if (chapter === 2) return 'mob_thorn_wolf';

@@ -53,7 +53,10 @@ export type PassiveEffectId =
   | 'kai_p3_break_boost'
   | 'astrea_p1_starfall_true_dmg'
   | 'astrea_p2_primordial_domain'
-  | 'astrea_p3_celestial_crit';
+  | 'astrea_p3_celestial_crit'
+  | 'sirius_p1_eclipse_rift'
+  | 'sirius_p2_twin_echo'
+  | 'sirius_p3_oblivion_crit';
 
 export interface BasicAtkSkill {
   name: string;

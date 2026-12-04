@@ -7,11 +7,27 @@ const PRELOAD_IMAGE_URLS: string[] = [
   '/assets/backgrounds/bg_chapter3.png',
   '/assets/backgrounds/bg_chapter4.png',
 
-  // MYTHIC Limited Hero (Astrea)
+  // MYTHIC Limited Heroes (Astrea & Sirius) + Ver 1.3 Banners & Backgrounds
   '/assets/characters/astrea_cutin.png',
   '/assets/characters/astrea_pixel.png',
   '/assets/weapons/wpn_astrea.png',
   '/assets/ui/banner_astrea.png',
+  '/assets/characters/sirius_cutin.png',
+  '/assets/characters/sirius_pixel.png',
+  '/assets/weapons/wpn_sirius.png',
+  '/assets/ui/banner_sirius.png',
+  '/assets/ui/banner_parallel_rift.png',
+  '/assets/ui/banner_story_ch8.png',
+  '/assets/ui/banner_aurora_quest.png',
+  '/assets/ui/banner_gem_market.png',
+  '/assets/backgrounds/bg_abyssal_trench.png',
+  '/assets/backgrounds/bg_chronos_tower.png',
+  '/assets/backgrounds/bg_shattered_mirror_p1.png',
+  '/assets/backgrounds/bg_shattered_mirror_p2.png',
+  '/assets/backgrounds/bg_gem_market.png',
+  '/assets/backgrounds/bg_parallel_rift.png',
+  '/assets/backgrounds/bg_observatory_lounge.png',
+  '/assets/backgrounds/bg_blank_horizon.png',
 
   // 8 Limited 5★ Main Characters (Cut-in 2D Art + Sprites)
   '/assets/characters/luciana_cutin.png',

@@ -25,7 +25,8 @@ export type RealSfxId =
   | 'sfx_skill_gun_lightning'
   | 'sfx_skill_heavy_fire'
   | 'sfx_magic_attack'
-  | 'sfx_ultimate_gacha';
+  | 'sfx_ultimate_gacha'
+  | 'sfx_ult_sirius';
 
 export type SfxId = RealSfxId | 'sfx_chest_open' | 'sfx_reward' | 'sfx_interact';
 
@@ -117,6 +118,7 @@ export const REAL_SFX_REGISTRY: Record<RealSfxId, string> = {
   sfx_skill_heavy_fire: './assets/audio/sfx_skill_heavy_fire.mp3',
   sfx_magic_attack: './assets/audio/sfx_magic_attack.mp3',
   sfx_ultimate_gacha: './assets/audio/sfx_ultimate_gacha.mp3',
+  sfx_ult_sirius: './assets/audio/sfx_ult_sirius.mp3',
 };
 
 export const LORELEI_SONG_LYRICS = {
@@ -755,6 +757,26 @@ class HybridAudioEngine {
         this.playTone(220, 880, 0.28, 'sawtooth', 0.2);
         this.playTone(440, 1320, 0.34, 'triangle', 0.22, 0.08);
         this.playTone(659.25, 1318.5, 0.4, 'sine', 0.18, 0.15);
+      },
+    });
+  }
+
+  /** MYTHIC Sirius Ultimate SFX -> sfx_ult_sirius.mp3 with Void Eclipse synth fallback */
+  playSiriusUltimateSfx(): void {
+    haptics.heavyImpact();
+    this.playBufferSfx('sfx_ult_sirius', {
+      playbackRate: 1.0,
+      gain: 0.95,
+      minGapMs: 250,
+      fallback: () => {
+        this.playBufferSfx('sfx_skill_void_scythe', {
+          playbackRate: 0.82,
+          gain: 0.9,
+          fallback: () => {
+            this.playTone(180, 620, 0.35, 'sawtooth', 0.22);
+            this.playTone(311.13, 932.33, 0.45, 'triangle', 0.2, 0.08);
+          },
+        });
       },
     });
   }

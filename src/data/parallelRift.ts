@@ -110,14 +110,14 @@ export const PARALLEL_RIFT_FLOORS: ParallelRiftFloor[] = [
   },
   {
     floor: 8,
-    titleTh: 'ชั้น 8: เงาสะท้อนน็อกซ์ เอเทอร์นัม',
+    titleTh: 'ชั้น 8: เงาสะท้อนจักรพรรดินี & มอร์เดร็ด',
     recommendedLevel: 95,
     recommendedPower: 75000,
     buffId: 'ult_amp',
-    buffTitleTh: 'ปฐมกาลแห่งรอยแยก',
-    buffDescTh: 'ดาเมจท่าไม้ตายแรงขึ้น +40% และฟื้นพลังงาน +25%',
-    halfA: { labelTh: 'ห้องมิติที่ 1 · ผู้พิทักษ์หอคอยสุดขั้ว', recommendedElements: ['dark', 'lightning'], chapter: 5, isBoss: true, enemyScale: 19.0 },
-    halfB: { labelTh: 'ห้องมิติที่ 2 · น็อกซ์ เอเทอร์นัม (2 เฟส)', recommendedElements: ['light', 'ice', 'fire'], chapter: 7, isBoss: true, enemyScale: 21.0 },
+    buffTitleTh: 'สมอเวลาทวิภพ (Chronos Synergy)',
+    buffDescTh: 'ท่าไม้ตายแรงขึ้น +40% · ทีม B ชนะมอร์เดร็ดไวช่วยลดขีดนาฬิกาสูญสลายให้ทีม A อัตโนมัติ!',
+    halfA: { labelTh: 'ห้องมิติที่ 1 (ทีม A) · จักรพรรดินีแอสเทรีย (2 เฟส)', recommendedElements: ['light', 'dark', 'fire'], chapter: 8, isBoss: true, enemyScale: 21.0 },
+    halfB: { labelTh: 'ห้องมิติที่ 2 (ทีม B) · มอร์เดร็ด (ผู้คุมสมอเวลา)', recommendedElements: ['light', 'ice', 'lightning'], chapter: 4, isBoss: true, enemyScale: 19.0 },
   },
 ];
 

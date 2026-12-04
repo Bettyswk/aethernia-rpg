@@ -24,6 +24,7 @@ import { WeaponArtwork } from '../components/WeaponArtwork';
 
 const CHARACTER_BANNER_IMAGES: Record<string, string> = {
   astrea: '/assets/ui/banner_astrea.png',
+  sirius: '/assets/ui/banner_sirius.png',
   cassandra: '/assets/ui/banner_cassandra.png',
   seraphine: '/assets/ui/banner_seraphine.png',
   raven: '/assets/ui/banner_raven.png',

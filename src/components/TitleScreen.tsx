@@ -22,7 +22,7 @@ const STAR_PARTICLES = [
 export function TitleScreen() {
   const { state, hasExistingSave, activeAccount, startGame, resetSave, logoutAction } = useGame();
   const [confirmReset, setConfirmReset] = useState(false);
-  const [coverSrc, setCoverSrc] = useState('./assets/ui/patch_1_2_cover.png');
+  const [coverSrc, setCoverSrc] = useState('./assets/ui/patch_1_3_cover.png');
   const [bgFailed, setBgFailed] = useState(false);
   const [showAuth, setShowAuth] = useState(false);
 
@@ -46,9 +46,11 @@ export function TitleScreen() {
         <>
           <img
             src={coverSrc}
-            alt="Aethernia Ver 1.2 Cover"
+            alt="Aethernia Ver 1.3 Cover"
             onError={() => {
-              if (coverSrc !== './assets/backgrounds/title_bg.png') {
+              if (coverSrc === './assets/ui/patch_1_3_cover.png') {
+                setCoverSrc('./assets/ui/patch_1_2_cover.png');
+              } else if (coverSrc !== './assets/backgrounds/title_bg.png') {
                 setCoverSrc('./assets/backgrounds/title_bg.png');
               } else {
                 setBgFailed(true);
@@ -200,7 +202,7 @@ export function TitleScreen() {
         <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-amber-300/65 bg-gradient-to-r from-amber-500/25 via-fuchsia-500/20 to-cyan-400/25 px-3 py-1 shadow-[0_0_16px_rgba(251,191,36,0.35)]">
           <Sparkles className="h-3 w-3 shrink-0 text-amber-200" />
           <span className="text-[10px] leading-relaxed font-black text-amber-100">
-            Ver 1.2 — ยามดวงดาราหวนคืนสู่ปฐมกาล
+            Ver 1.3 — เงาสะท้อนแห่งรอยแยกคู่ขนาน
           </span>
         </div>
         <p className="mt-1 text-[9.5px] tracking-wider text-amber-200/75 uppercase">

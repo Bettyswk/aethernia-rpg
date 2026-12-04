@@ -41,10 +41,18 @@ export function PatchNotesModal({
         <div className="relative h-36 shrink-0 overflow-hidden border-b border-amber-400/40 bg-gradient-to-br from-[#1b1038] via-[#131d3d] to-[#0a0f24]">
           {!coverFailed && (
             <img
-              src="./assets/ui/patch_1_2_cover.png"
+              src="./assets/ui/patch_1_3_cover.png"
               alt="Ver 1.3 — เงาสะท้อนแห่งรอยแยกคู่ขนาน"
-              onError={() => setCoverFailed(true)}
-              className="pointer-events-none absolute inset-0 h-full w-full object-cover object-top opacity-70"
+              onError={(e) => {
+                const img = e.currentTarget;
+                if (!img.dataset.fallback) {
+                  img.dataset.fallback = '1';
+                  img.src = './assets/ui/patch_1_2_cover.png';
+                } else {
+                  setCoverFailed(true);
+                }
+              }}
+              className="pointer-events-none absolute inset-0 h-full w-full object-cover object-top opacity-75"
             />
           )}
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#070b16] via-[#090f24]/55 to-[#060912]/40" />

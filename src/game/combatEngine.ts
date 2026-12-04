@@ -98,6 +98,7 @@ export type CombatMode =
   | 'raid'
   | 'trial'
   | 'astrea_story'
+  | 'aurora_story'
   | 'parallel_rift'
   | 'exploration'
   | 'labyrinth'
@@ -120,6 +121,10 @@ export interface CombatSnapshot {
   isBossChallenge: boolean;
   parallelRiftFloor?: number;
   parallelRiftHalf?: 1 | 2;
+  battleBgOverride?: string | null;
+  doomsdayClock?: number | null;
+  starlightPrisonHeroId?: string | null;
+  starlightPrisonBreaksLeft?: number;
   energySuppressTurns: number;
   turn: number;
   sp: number;
@@ -152,6 +157,7 @@ export interface CombatCallbacks {
   onRaidFinished?: (payload: { bossIndex: number; difficultyLevel: number; totalDamage: number }) => void;
   onTrialCleared?: (heroId: string) => void;
   onAstreaStoryCleared?: (stageId: 'astrea_q1' | 'astrea_q2' | 'astrea_q3' | 'astrea_q4') => void;
+  onAuroraStoryCleared?: (stageId: 'aurora_q1' | 'aurora_q2' | 'aurora_q3') => void;
   onParallelRiftCleared?: (payload: { floor: number; stars: number }) => void;
   onExplorationWon?: (payload: { chapter: ChapterId; isBoss: boolean }) => void;
   onWeaknessBreak?: () => void;
@@ -380,6 +386,10 @@ class CombatEngine {
   private combatMode: CombatMode = 'campaign';
   private activeTrialHeroId: string | null = null;
   private activeAstreaStoryStageId: 'astrea_q1' | 'astrea_q2' | 'astrea_q3' | 'astrea_q4' | null = null;
+  private activeAuroraStoryStageId: 'aurora_q1' | 'aurora_q2' | 'aurora_q3' | null = null;
+  private doomsdayClock: number | null = null;
+  private starlightPrisonHeroId: string | null = null;
+  private starlightPrisonBreaksLeft = 0;
   private activeRiftFloor = 1;
   private activeRiftHalf: 1 | 2 = 1;
   private activeRiftTeamBIds: string[] = [];
@@ -408,6 +418,7 @@ class CombatEngine {
   private primordialDomainTurns = 0;
   private fieldReactionCount = 0;
   private starfallMarkedEnemyIds = new Set<string>();
+  private eclipseRiftMarkedEnemyIds = new Map<string, number>();
   private turn = 0;
   private sp = INITIAL_SP;
   private combatSpeed: 1 | 2 | 3 = 1;
@@ -572,6 +583,10 @@ class CombatEngine {
       isBossChallenge: this.isBossChallenge,
       parallelRiftFloor: this.combatMode === 'parallel_rift' ? this.activeRiftFloor : undefined,
       parallelRiftHalf: this.combatMode === 'parallel_rift' ? this.activeRiftHalf : undefined,
+      battleBgOverride: this.computeBattleBgOverride(stage),
+      doomsdayClock: this.doomsdayClock,
+      starlightPrisonHeroId: this.starlightPrisonHeroId,
+      starlightPrisonBreaksLeft: this.starlightPrisonBreaksLeft,
       energySuppressTurns: this.energySuppressTurns,
       turn: this.turn,
       sp: this.sp,
@@ -727,6 +742,58 @@ class CombatEngine {
       `เวทีประลองดารา: ทดลอง ${def.name} Lv.80 + ${sigWeaponDef?.name ?? 'อาวุธประจำตัว'} (R1)`,
     );
     this.pushLog('system', `🌟 เริ่มเวทีประลองดารา: ${def.name} Lv.80 พร้อมอาวุธประจำตัว R1!`);
+    this.emit();
+  }
+
+  private computeBattleBgOverride(stage: { chapter: ChapterId; stageInChapter: number }): string | null {
+    if (this.combatMode === 'parallel_rift') return './assets/backgrounds/bg_parallel_rift.png';
+    if (this.combatMode === 'aurora_story') return './assets/backgrounds/bg_chronos_tower.png';
+    if (stage.chapter === 8) {
+      const hollow = this.enemies.find((e) => e.bossMechanicId === 'hollow_empress');
+      if (hollow && (hollow.bossPhase ?? 1) === 2) {
+        return './assets/backgrounds/bg_shattered_mirror_p2.png';
+      }
+      if (stage.stageInChapter >= 6) {
+        return './assets/backgrounds/bg_shattered_mirror_p1.png';
+      }
+      return './assets/backgrounds/bg_abyssal_trench.png';
+    }
+    return null;
+  }
+
+  /**
+   * Starts 1 of the 3 Aurora Story Quest stages ("เข็มนาฬิกาที่ห้ามเดิน") with Trial Aurora Lv.80!
+   */
+  startAuroraStoryBattle(stageId: 'aurora_q1' | 'aurora_q2' | 'aurora_q3'): void {
+    const auroraDef = CHARACTER_MAP['aurora'];
+    if (!auroraDef) return;
+    this.combatMode = 'aurora_story';
+    this.activeAuroraStoryStageId = stageId;
+    this.isBossChallenge = stageId === 'aurora_q3';
+    this.doomsdayClock = null;
+    this.starlightPrisonHeroId = null;
+    this.starlightPrisonBreaksLeft = 0;
+    this.ultimateQueue = [];
+    this.followUpQueue = [];
+    this.sp = MAX_SP;
+    soundEngine.setBossMode(stageId === 'aurora_q3');
+
+    this.rebuildActiveHeroes(true);
+    const trialAurora = createRuntimeHero(auroraDef, 80, undefined, [], 0, null);
+    trialAurora.energy = trialAurora.maxEnergy;
+    const rest = this.heroes.filter((h) => h.id !== 'aurora').slice(0, 3);
+    this.heroes = [trialAurora, ...rest];
+    this.ultimateQueue.push('aurora');
+
+    const pool = CHAPTER_ENEMIES[8];
+    const idx = Number(stageId.slice(-1)) || 1;
+    const scale = 1.4 + idx * 0.35;
+    this.enemies = pool.slice(0, idx === 3 ? 3 : 2).map((e, i) =>
+      createRuntimeEnemy(e, `${stageId}_e${i}`, scale, idx === 2 ? `ปีศาจความทรงจำ ${i + 1}` : e.nameTh, 2200 + i * 900),
+    );
+    this.battleStatsMap = {};
+    this.battleStartTurn = this.turn;
+    this.setActionBanner('ultimate', `⏳ เควสต์ตำนานออโรรา ด่าน ${idx}/3 (Trial ออโรรา Lv.80 เข้าร่วม!)`);
     this.emit();
   }
 
@@ -1615,6 +1682,22 @@ class CombatEngine {
         return;
       }
 
+      if (this.combatMode === 'aurora_story') {
+        const clearedStageId = this.activeAuroraStoryStageId;
+        this.combatMode = 'campaign';
+        this.activeAuroraStoryStageId = null;
+        this.isBossChallenge = false;
+        this.ultimateQueue = [];
+        this.followUpQueue = [];
+        this.rebuildActiveHeroes(true);
+        this.spawnWave(1, false);
+        if (clearedStageId) {
+          this.pushLog('system', `⏳ พิชิตเควสต์ตำนานออโรรา (${clearedStageId}) สำเร็จ!`);
+          this.callbacks.onAuroraStoryCleared?.(clearedStageId);
+        }
+        this.emit();
+        return;
+      }
       if (this.combatMode === 'astrea_story') {
         const clearedStageId = this.activeAstreaStoryStageId;
         this.combatMode = 'campaign';
@@ -1796,6 +1879,22 @@ class CombatEngine {
         this.emit();
         return;
       }
+      if (this.combatMode === 'aurora_story') {
+        const clearedStageId = this.activeAuroraStoryStageId;
+        this.combatMode = 'campaign';
+        this.activeAuroraStoryStageId = null;
+        this.isBossChallenge = false;
+        this.ultimateQueue = [];
+        this.followUpQueue = [];
+        this.rebuildActiveHeroes(true);
+        this.spawnWave(1, false);
+        if (clearedStageId) {
+          this.pushLog('system', `⏳ พิชิตเควสต์ตำนานออโรรา (${clearedStageId}) สำเร็จ!`);
+          this.callbacks.onAuroraStoryCleared?.(clearedStageId);
+        }
+        this.emit();
+        return;
+      }
       if (this.combatMode === 'astrea_story') {
         this.combatMode = 'campaign';
         this.activeAstreaStoryStageId = null;
@@ -1928,7 +2027,7 @@ class CombatEngine {
         if (this.cutinEnabled) {
           const isLowGfx = performanceSettings.getSnapshot().graphicsQuality === 'low';
           const durationMs =
-            hero.id === 'astrea'
+            hero.id === 'astrea' || hero.id === 'sirius'
               ? isLowGfx
                 ? 950
                 : 7500
@@ -1942,6 +2041,8 @@ class CombatEngine {
           this.activeUltimateCutin = { heroId: hero.id, startedAt: Date.now(), durationMs };
           if (hero.id === 'astrea') {
             audioEngine.playAstreaUltimateSfx();
+          } else if (hero.id === 'sirius') {
+            audioEngine.playSiriusUltimateSfx();
           } else {
             audioEngine.playUltimate();
             if (def.rarity === 5) soundEngine.playUltimate5Star();
@@ -2136,6 +2237,16 @@ class CombatEngine {
         const perStack = hasPassive(hero, 'astrea_p1_starfall_true_dmg') ? 0.25 : 0.15;
         const trueDmg = Math.max(15, Math.round(hero.atk * stacks * perStack));
         this.applyDamageToEnemy(target, trueDmg, hero);
+      }
+    }
+    // Sirius Basic ATK: Ricochet to 1 adjacent enemy if primary has debuff or Eclipse Rift Mark
+    if (
+      def.id === 'sirius' &&
+      (target.dots.length > 0 || target.stunnedTurns > 0 || this.eclipseRiftMarkedEnemyIds.has(target.id))
+    ) {
+      const adjacent = this.getAliveEnemies().find((e) => e.id !== target.id);
+      if (adjacent) {
+        this.strikeEnemy(hero, def, adjacent, mults.basic * 0.75, 10);
       }
     }
     this.pushLog(
@@ -2370,6 +2481,18 @@ class CombatEngine {
         const trueDmg = Math.max(20, Math.round(hero.atk * (0.35 + stacks * perStack)));
         this.applyDamageToEnemy(enemy, trueDmg, hero);
         totalDmg += trueDmg;
+      }
+      // Sirius Skill: Eclipse Meteor Rain (260% primary + 130% splash + Eclipse Rift Mark 2 turns)
+      if (def.id === 'sirius') {
+        if (enemy.alive) {
+          this.eclipseRiftMarkedEnemyIds.set(enemy.id, 2);
+        }
+        const splashTargets = this.getAliveEnemies().filter((e) => e.id !== enemy.id).slice(0, 2);
+        splashTargets.forEach((adj) => {
+          const splashHit = this.strikeEnemy(hero, def, adj, 1.3, 15);
+          totalDmg += splashHit.damage;
+          targetIds.push(adj.id);
+        });
       }
     });
     if (def.id === 'cassandra' || def.id === 'lorelei') {
@@ -2613,11 +2736,31 @@ class CombatEngine {
         bonusMult += (1 - enemy.hp / enemy.maxHp) * 0.5;
       } else if (def.id === 'astrea') {
         defIgnore = 1.0; // True Damage + Light Genesis Blast!
+      } else if (def.id === 'sirius') {
+        // Sirius Ultimate: Strip enemy buffs + 30% Action Bar pushback + 620% primary (100% crit on Rift Mark) + 280% AoE
+        enemy.damageReductionPct = 0;
+        enemy.reflectMode = false;
+        enemy.actionGauge = Math.max(0, enemy.actionGauge - 3000);
+        const isPrimary = enemy.id === targets[0]?.id;
+        bonusMult = isPrimary ? 1.0 : 2.8 / Math.max(1, mults.ultimate);
+        if (this.eclipseRiftMarkedEnemyIds.has(enemy.id)) {
+          defIgnore = Math.min(1, defIgnore + 0.35);
+        }
       } else if (def.id === 'cassandra' && hasPassive(hero, 'cassandra_p3_ult_burst')) {
         bonusMult += 0.2;
       }
 
-      const { damage, isCrit } = this.strikeEnemy(hero, def, enemy, mults.ultimate * bonusMult, ultToughness, 0, defIgnore);
+      const siriusGuaranteedCrit =
+        def.id === 'sirius' && this.eclipseRiftMarkedEnemyIds.has(enemy.id) ? 1.0 : 0;
+      const { damage, isCrit } = this.strikeEnemy(
+        hero,
+        def,
+        enemy,
+        mults.ultimate * bonusMult,
+        ultToughness,
+        siriusGuaranteedCrit,
+        defIgnore,
+      );
       totalDmg += damage;
       if (isCrit) anyCrit = true;
       targetIds.push(enemy.id);
@@ -2639,6 +2782,20 @@ class CombatEngine {
     }
     if (def.id === 'mordred' && killsByUlt > 0 && hasPassive(hero, 'mordred_p3_ult_kill_refund_40')) {
       this.gainEnergy(hero, 40);
+    }
+
+    // Hollow Empress Phase 2: Ultimate pulls Doomsday Clock back -2 ticks!
+    if (this.doomsdayClock !== null) {
+      this.doomsdayClock = Math.max(0, this.doomsdayClock - 2);
+      // Sirius/Aurora Ult also strips Hollow Empress Constellation Drain Shield!
+      if (def.id === 'sirius' || def.id === 'aurora') {
+        this.enemies.forEach((e) => {
+          if (e.bossMechanicId === 'hollow_empress' && e.shieldHp > 0) {
+            e.shieldHp = 0;
+            this.pushLog('break', `✨ ${def.name} ล้างม่านสะท้อนเงาของจักรพรรดินีแอสเทรียสำเร็จ!`);
+          }
+        });
+      }
     }
 
     this.pushLog('ultimate', `★ ULTIMATE! ${def.name} [${def.ultimate.nameTh}] ดาเมจ ${totalDmg}${anyCrit ? ' CRIT!' : ''}`);
@@ -2741,6 +2898,17 @@ class CombatEngine {
     ) {
       extraCritRate += 0.15;
     }
+    if (
+      def.id === 'sirius' &&
+      hasPassive(hero, 'sirius_p3_oblivion_crit') &&
+      this.eclipseRiftMarkedEnemyIds.has(enemy.id)
+    ) {
+      defIgnore = Math.min(1, defIgnore + 0.15);
+      passiveDmgBonus += 0.35;
+    }
+    if (heroCLv >= 2 && (def.id === 'astrea' || def.id === 'sirius' || def.id === 'raven')) {
+      defIgnore = Math.min(1, defIgnore + 0.18);
+    }
     if (hasPassive(hero, 'cassandra_p2_frozen_break_dmg') && (enemy.stunnedTurns > 0 || enemy.isBroken)) {
       passiveDmgBonus += 0.3; // Cassandra Lv.40: +30% DMG vs Frozen or Broken enemies
     }
@@ -2789,6 +2957,7 @@ class CombatEngine {
       }
       let reactBonus = this.reactionAmpTurns > 0 ? 1.35 : 1.0;
       if (this.abyssalZoneTurns > 0) reactBonus += 0.2; // Lorelei's Abyssal Zone: +20% elemental reaction damage
+      if (this.eclipseRiftMarkedEnemyIds.has(enemy.id)) reactBonus += 0.25; // Sirius Eclipse Rift Mark: +25% Reaction & True DMG taken
       if (this.combatMode === 'parallel_rift' && this.activeRiftBuffId === 'reaction_amp') reactBonus += 0.38;
       if (heroCLv >= 4 && isHeroDps) reactBonus += 0.2; // C4 DPS: +20% Elemental Reaction DMG
       if (this.heroes.some((h) => h.alive && (this.heroEidolons[h.id] ?? 0) >= 4 && CHARACTER_MAP[h.id]?.path === 'sovereign')) {
@@ -2828,6 +2997,24 @@ class CombatEngine {
 
       // Trigger reaction-based hero talents/passives (Electra, Serena, Sylphia, Fenris, Astrea)
       this.fieldReactionCount += 1;
+      // Hollow Empress Phase 1 Starlight Prison shatter check (2 reactions frees ally & stuns boss 1T!)
+      if (this.starlightPrisonHeroId && this.starlightPrisonBreaksLeft > 0) {
+        this.starlightPrisonBreaksLeft -= 1;
+        if (this.starlightPrisonBreaksLeft <= 0) {
+          const freed = this.heroes.find((h) => h.id === this.starlightPrisonHeroId);
+          if (freed) freed.stunnedTurns = 0;
+          this.starlightPrisonHeroId = null;
+          this.enemies.forEach((e) => {
+            if (e.bossMechanicId === 'hollow_empress') e.stunnedTurns = Math.max(e.stunnedTurns, 1);
+          });
+          this.setActionBanner('break', '💎 ผนึกเพชรดาราแตกสลาย! ปลดปล่อยเพื่อนและจักรพรรดินีมึนงง 1 เทิร์น!');
+          this.pushLog('break', '💎 [ผนึกแตก!] ปฏิกิริยาธาตุทำลายผนึกเพชรดาราสำเร็จ! จักรพรรดินีติดมึนงง 1 เทิร์น!');
+        }
+      }
+      // Hollow Empress Phase 2 Doomsday Clock: Elemental Reaction rewinds -2 ticks!
+      if (this.doomsdayClock !== null) {
+        this.doomsdayClock = Math.max(0, this.doomsdayClock - 2);
+      }
       this.heroes.forEach((h) => {
         if (!h.alive) return;
         if (h.id === 'electra' || h.id === 'serena') this.addTalentStack(h, 1);
@@ -2837,6 +3024,11 @@ class CombatEngine {
           } else {
             this.addTalentStack(h, 1);
           }
+        }
+        // Sirius Passive "เสียงสะท้อนทวิภพ": Free Follow-up + 15 EN whenever Eclipse (Light+Dark) triggers!
+        if (h.id === 'sirius' && reaction.nameTh.includes('สุริยคราส')) {
+          if (!this.followUpQueue.includes('sirius')) this.followUpQueue.push('sirius');
+          this.gainEnergy(h, 15);
         }
         if (hasPassive(h, 'sylphia_p2_reaction_def_shred') && enemy.alive) {
           enemy.def = Math.max(5, Math.round(enemy.def * 0.92));
@@ -3027,6 +3219,75 @@ class CombatEngine {
     boss.bossTurnCounter += 1;
     const aliveHeroes = this.getAliveHeroes();
     if (aliveHeroes.length === 0) return;
+
+    if (boss.bossMechanicId === 'hollow_empress') {
+      const isPhase2 = (boss.bossPhase ?? 1) === 2;
+      if (!isPhase2) {
+        // Phase 1: "บัลลังก์แห่งน้ำแข็งไร้กาล"
+        if (boss.chargingUltimate) {
+          boss.chargingUltimate = false;
+          boss.chargeWarningTh = null;
+          aliveHeroes.forEach((h) => this.dealEnemyDamageToHero(boss, h, 1.75));
+          this.pushLog('enemy', '❄️ [พิพากษาเหมันต์ไร้กาล] จักรพรรดินีแอสเทรียฟาดคลื่นน้ำแข็ง+มืดหมู่ทั้งทีม!');
+          return;
+        }
+        // Every 3 turns: Starlight Prison traps highest-ATK hero
+        if (boss.bossTurnCounter % 3 === 1 && !this.starlightPrisonHeroId) {
+          const topAtk = [...aliveHeroes].sort((a, b) => b.atk - a.atk)[0];
+          if (topAtk) {
+            this.starlightPrisonHeroId = topAtk.id;
+            this.starlightPrisonBreaksLeft = 2;
+            topAtk.stunnedTurns = 3;
+            this.setActionBanner(
+              'break',
+              `💎 ผนึกเพชรดารา! ${CHARACTER_MAP[topAtk.id]?.name ?? topAtk.id} ถูกขัง (ทำปฏิกิริยาธาตุ 2 ครั้งเพื่อช่วย!)`,
+            );
+            this.pushLog(
+              'enemy',
+              `💎 [ผนึกเพชรดารา] จักรพรรดินีขัง ${CHARACTER_MAP[topAtk.id]?.name ?? topAtk.id} ในผลึกแก้ว! (ใช้ปฏิกิริยาธาตุ 2 ครั้งเพื่อปลดปล่อย)`,
+            );
+            return;
+          }
+        }
+        if (boss.bossTurnCounter % 3 === 0) {
+          boss.chargingUltimate = true;
+          boss.chargeWarningTh = '⚠️ เตือน! จักรพรรดินีกำลังชาร์จคลื่นน้ำแข็ง+มืดหมู่ (เตรียมโล่/ฮีลใน 1 เทิร์น!)';
+          this.setActionBanner('break', '⚠️ จักรพรรดินีชาร์จท่าใหญ่! เตรียมรับมือใน 1 เทิร์น!');
+          return;
+        }
+        const target = this.pickHeroTarget();
+        if (target) {
+          const dmg = this.dealEnemyDamageToHero(boss, target, 1.25);
+          this.pushLog('enemy', `❄️ จักรพรรดินีแอสเทรียฟาดหอกเหมันต์ใส่ ${CHARACTER_MAP[target.id].name} -${dmg} HP`);
+        }
+        return;
+      }
+
+      // Phase 2: "อวตารกลืนเส้นเวลา" — Doomsday Clock (12 Ticks) + Constellation Drain Shield
+      const nextClock = Math.min(12, (this.doomsdayClock ?? 0) + 2);
+      this.doomsdayClock = nextClock;
+      if (nextClock >= 12) {
+        this.doomsdayClock = 0;
+        aliveHeroes.forEach((h) => {
+          const trueDmg = Math.round(h.maxHp * 0.7);
+          h.hp = Math.max(1, h.hp - trueDmg);
+        });
+        this.setActionBanner('break', '⏳ นาฬิกาสูญสลายครบ 12 ขีด! ล้างสนาม True DMG 70% Max HP!');
+        this.pushLog('enemy', '⏳ [นาฬิกาสูญสลาย 12/12] เส้นเวลาพังทลาย! ฝั่งเราเสีย HP 70% ทั้งทีม!');
+        return;
+      }
+      if (boss.bossTurnCounter % 2 === 0 && boss.shieldHp <= 0) {
+        const teamConstellations = aliveHeroes.reduce((sum, h) => sum + (this.heroEidolons[h.id] ?? 0), 0);
+        boss.shieldHp = Math.round(boss.maxHp * (0.18 + Math.min(0.24, teamConstellations * 0.015)));
+        this.pushLog('enemy', '🪞 [ม่านสะท้อนเงา] จักรพรรดินีดูดพลังกลุ่มดาวสร้างโล่! (ใช้อัลติเมทซิริอุส/ออโรราล้างโล่หรือ True DMG)');
+      }
+      const target = this.pickHeroTarget();
+      if (target) {
+        const dmg = this.dealEnemyDamageToHero(boss, target, 1.35);
+        this.pushLog('enemy', `🌑 จักรพรรดินี (เฟส 2) ฟาดคลื่นกาลเวลาใส่ ${CHARACTER_MAP[target.id].name} -${dmg} HP (นาฬิกา ${this.doomsdayClock}/12)`);
+      }
+      return;
+    }
 
     if (boss.bossMechanicId === 'nox_aeternum') {
       const isPhase2 = (boss.bossPhase ?? 1) === 2;
@@ -3314,6 +3575,26 @@ class CombatEngine {
     }
     enemy.hp = Math.max(0, enemy.hp - remaining);
     if (enemy.hp <= 0) {
+      // Hollow Empress 2-Phase Shattered Mirror Transition!
+      if (enemy.bossMechanicId === 'hollow_empress' && (enemy.bossPhase ?? 1) === 1) {
+        enemy.bossPhase = 2;
+        enemy.hp = enemy.maxHp;
+        enemy.toughness = enemy.maxToughness;
+        enemy.isBroken = false;
+        enemy.chargingUltimate = false;
+        enemy.chargeWarningTh = null;
+        this.starlightPrisonHeroId = null;
+        this.starlightPrisonBreaksLeft = 0;
+        this.doomsdayClock = 0;
+        const teamC = this.getAliveHeroes().reduce((s, h) => s + (this.heroEidolons[h.id] ?? 0), 0);
+        enemy.shieldHp = Math.round(enemy.maxHp * (0.18 + Math.min(0.24, teamC * 0.015)));
+        soundEngine.setBossMode(true);
+        this.emitVisual({ kind: 'weakness_break', actorId: enemy.id, targetIds: [enemy.id], label: 'กระจกกาลเวลาแตกสลาย! เฟส 2!' });
+        this.setActionBanner('ultimate', '🪞 เฟส 2: อวตารกลืนเส้นเวลา! นาฬิกาสูญสลาย (0/12) เริ่มเดินแล้ว!');
+        this.pushLog('system', '🪞 [เปลี่ยนเฟส 2!] กระจกเงากาลเวลาแตกสลาย! จักรพรรดินีแอสเทรียเข้าสู่ร่างอวตารกลืนเส้นเวลา พร้อมนาฬิกาสูญสลาย 12 ขีด!');
+        this.emit();
+        return;
+      }
       // Nox Aeternum 2-Phase Boss Transition!
       if (enemy.bossMechanicId === 'nox_aeternum' && (enemy.bossPhase ?? 1) === 1) {
         enemy.bossPhase = 2;

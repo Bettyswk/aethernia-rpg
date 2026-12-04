@@ -11,7 +11,17 @@ export type CutsceneId =
   | 'astrea_q1'
   | 'astrea_q2'
   | 'astrea_q3'
-  | 'astrea_q4';
+  | 'astrea_q4'
+  | 'ch8_part1'
+  | 'ch8_part2'
+  | 'ch8_finale'
+  | 'ch8_post_credit'
+  | 'aurora_q1'
+  | 'aurora_q2'
+  | 'aurora_q3'
+  | 'gem_market_1'
+  | 'gem_market_2'
+  | 'gem_market_3';
 
 export type CutsceneSide = 'left' | 'right' | 'center';
 

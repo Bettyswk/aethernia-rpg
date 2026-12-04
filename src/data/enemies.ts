@@ -1,6 +1,6 @@
 import type { ElementId } from './lore';
 
-export type ChapterId = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+export type ChapterId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 export type BossMechanicId =
   | 'valerian'
   | 'sylvanus'
@@ -8,7 +8,8 @@ export type BossMechanicId =
   | 'malakor'
   | 'tower_warden'
   | 'astral_dragon'
-  | 'nox_aeternum';
+  | 'nox_aeternum'
+  | 'hollow_empress';
 
 export interface EnemyDefinition {
   id: string;
@@ -360,6 +361,53 @@ export const CHAPTER_ENEMIES: Record<ChapterId, EnemyDefinition[]> = {
       toughness: 130,
     },
   ],
+  8: [
+    {
+      id: 'ch8_abyssal_sentinel',
+      chapter: 8,
+      nameTh: 'ผู้พิทักษ์ร่องลึกอะบิสซัล',
+      element: 'water',
+      weaknesses: ['lightning', 'earth', 'dark'],
+      colorHex: 0x0284c7,
+      eyeHex: 0x67e8f9,
+      size: 21,
+      hpMult: 1.6,
+      atkMult: 1.45,
+      defMult: 1.4,
+      speed: 96,
+      toughness: 130,
+    },
+    {
+      id: 'ch8_mirror_wraith',
+      chapter: 8,
+      nameTh: 'เงาสะท้อนกระจกกาลเวลา',
+      element: 'ice',
+      weaknesses: ['fire', 'light', 'dark'],
+      colorHex: 0x38bdf8,
+      eyeHex: 0xe879f9,
+      size: 20,
+      hpMult: 1.55,
+      atkMult: 1.52,
+      defMult: 1.38,
+      speed: 102,
+      toughness: 125,
+    },
+    {
+      id: 'ch8_chronos_knight',
+      chapter: 8,
+      nameTh: 'อัศวินเข็มนาฬิกาสูญสลาย',
+      element: 'dark',
+      weaknesses: ['light', 'fire', 'lightning'],
+      colorHex: 0x4c1d95,
+      eyeHex: 0xfde047,
+      size: 22,
+      hpMult: 1.68,
+      atkMult: 1.5,
+      defMult: 1.5,
+      speed: 98,
+      toughness: 140,
+    },
+  ],
 };
 
 export const CHAPTER_BOSSES: Record<ChapterId, EnemyDefinition> = {
@@ -495,6 +543,25 @@ export const CHAPTER_BOSSES: Record<ChapterId, EnemyDefinition> = {
     isBoss: true,
     bossMechanicId: 'nox_aeternum',
     bossSummaryTh: 'บอส 2 เฟส! เมื่อ HP เฟส 1 หมดจะฟื้นเลือดกาง "โล่วิถีสุริยคราส" (ต้องทำปฏิกิริยาธาตุ/อัลติเมทตีแตกไว) + ชาร์จเตือน 1 เทิร์นก่อนปล่อยท่าใหญ่',
+  },
+  8: {
+    id: 'boss_hollow_empress',
+    chapter: 8,
+    nameTh: 'จักรพรรดินีแอสเทรีย (Hollow Empress)',
+    element: 'ice',
+    weaknesses: ['light', 'dark', 'fire', 'lightning'],
+    colorHex: 0x1e1b4b,
+    eyeHex: 0x38bdf8,
+    size: 34,
+    pixelSprite: '/assets/characters/astrea_pixel.png',
+    hpMult: 4.5,
+    atkMult: 1.95,
+    defMult: 1.65,
+    speed: 110,
+    toughness: 340,
+    isBoss: true,
+    bossMechanicId: 'hollow_empress',
+    bossSummaryTh: 'บอส 2 เฟส! เฟส 1: ขังตัวละคร ATK สูงสุดใน "ผนึกเพชรดารา" (แก้ด้วยปฏิกิริยาธาตุ 2 ครั้ง) · เฟส 2: "นาฬิกาสูญสลาย 12 ขีด" & "ม่านสะท้อนเงา" (แก้ด้วยปฏิกิริยาธาตุ/อัลติเมท/ล้างบัฟ)',
   },
 };
 

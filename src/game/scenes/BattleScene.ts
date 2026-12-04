@@ -54,6 +54,7 @@ const BOSS_MECHANIC_TEXTURE_KEY: Record<BossMechanicId, string> = {
   tower_warden: 'enemy_boss_tower_warden',
   astral_dragon: 'enemy_boss_astral_dragon',
   nox_aeternum: 'enemy_boss_malakor',
+  hollow_empress: 'hero_astrea',
 };
 
 export class BattleScene extends Phaser.Scene {

@@ -50,7 +50,7 @@ export function ParallelRiftModal() {
 
   const floorSpec =
     PARALLEL_RIFT_FLOORS.find((f) => f.floor === selectedFloor) ?? PARALLEL_RIFT_FLOORS[0];
-  const blurCls = perf.graphicsQuality === 'low' ? '' : 'backdrop-blur-md';
+  const blurCls = perf.graphicsQuality === 'high' ? 'backdrop-blur-md' : '';
 
   const toggleHero = (heroId: string) => {
     audioEngine.playUiTap();
@@ -98,10 +98,23 @@ export function ParallelRiftModal() {
       }}
       className={`absolute inset-0 z-50 flex flex-col bg-[#060910]/94 px-2.5 text-slate-100 ${blurCls}`}
     >
-      <div className="rpg-bg-astral rpg-panel-ornate flex min-h-0 flex-1 flex-col overflow-hidden rounded-3xl border-fuchsia-400/50 p-3 shadow-[0_0_32px_rgba(192,132,252,0.22)]">
-        {/* Header */}
-        <div className="mb-2 flex shrink-0 items-center justify-between border-b border-fuchsia-400/30 pb-2">
-          <div className="flex items-center gap-2">
+      <div className="rpg-bg-astral rpg-panel-ornate relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-3xl border-fuchsia-400/50 p-3 shadow-[0_0_32px_rgba(192,132,252,0.22)]">
+        <img
+          src="./assets/backgrounds/bg_parallel_rift.png"
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-20"
+        />
+        {/* Header with banner_parallel_rift.png */}
+        <div className="relative z-10 mb-2 flex shrink-0 items-center justify-between overflow-hidden rounded-2xl border border-fuchsia-400/40 bg-slate-950/85 px-3 py-2.5">
+          <img
+            src="./assets/ui/banner_parallel_rift.png"
+            alt=""
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-40"
+          />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-slate-950/92 via-slate-950/65 to-slate-950/45" />
+          <div className="relative z-10 flex items-center gap-2">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-fuchsia-300/60 bg-fuchsia-500/20 text-fuchsia-200">
               <Layers className="h-5 w-5" />
             </div>
@@ -109,9 +122,9 @@ export function ParallelRiftModal() {
               <h2 className="font-display text-sm leading-relaxed font-black text-amber-200">
                 รอยแยกคู่ขนาน (Parallel Rift)
               </h2>
-              <p className="text-[9.5px] leading-relaxed text-slate-300">
+              <p className="text-[9.5px] leading-relaxed text-slate-200">
                 Endgame 2 ทีม · รีเซ็ตสัปดาห์ <span className="font-mono text-cyan-300">{weekKey}</span> · สะสม{' '}
-                <span className="font-mono font-black text-amber-300">{totalStars}/24 ★</span>
+                <span className="font-mono font-black text-amber-300 tabular-nums">{totalStars}/24 ★</span>
               </p>
             </div>
           </div>
@@ -122,7 +135,7 @@ export function ParallelRiftModal() {
               audioEngine.playUiTap();
               closeParallelRift();
             }}
-            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-slate-700 bg-slate-900 text-slate-300 hover:border-amber-300 hover:text-white"
+            className="relative z-10 flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-slate-700 bg-slate-900/90 text-slate-200 active:scale-95 hover:border-amber-300 hover:text-white"
             aria-label="ปิดรอยแยกคู่ขนาน"
           >
             <X className="h-4 w-4" />

@@ -192,6 +192,18 @@ const BIOME_PALETTES: Record<
     sunRay: 0xf5d0fe,
     firefly: 0xfde047,
   },
+  8: {
+    meadowA: 0x091629,
+    meadowB: 0x0f2440,
+    roadBase: 0x192b4d,
+    roadBrick: 0x243b66,
+    roadTrim: 0x67e8f9,
+    streamBase: 0x0c1e38,
+    streamEdge: 0xc084fc,
+    streamGlint: 0xe0f2fe,
+    sunRay: 0xbae6fd,
+    firefly: 0x67e8f9,
+  },
 };
 
 export class ExplorationScene extends Phaser.Scene {

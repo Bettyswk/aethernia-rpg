@@ -19,7 +19,7 @@ export function getHeroConstellations(def: CharacterDefinition): ConstellationNo
     def.path === 'reaver';
   const isHealer = def.path === 'warden';
   const isTank = def.path === 'vanguard';
-  const isAstreaOrRaven = def.id === 'astrea' || def.id === 'raven';
+  const isAstreaOrRaven = def.id === 'astrea' || def.id === 'sirius' || def.id === 'raven';
 
   const c1Desc = isDps
     ? 'เริ่มการต่อสู้ได้รับ Crit Rate +10% ถาวรตลอดฉาก และพลังงานเริ่มต้น +20 EN'

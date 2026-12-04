@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.aethernia.rpg',
-  appName: 'Aethernia v1.2',
+  appName: 'Aethernia v1.3',
   webDir: 'dist',
   plugins: {
     StatusBar: {

@@ -105,7 +105,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
             <div>
               <h3 className="font-display text-sm leading-relaxed font-black text-amber-200">ตั้งค่าระบบ Aethernia</h3>
               <p className="text-[9.5px] leading-relaxed text-amber-100/80">
-                Ver 1.2 — ยามดวงดาราหวนคืนสู่ปฐมกาล (When the Stars Return to Genesis)
+                Ver 1.3 — เงาสะท้อนแห่งรอยแยกคู่ขนาน (Reflections of the Parallel Rift)
               </p>
             </div>
           </div>
@@ -572,9 +572,15 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                 />
               </div>
 
-              {/* BGM Jukebox (ตู้เพลงดาราจักร) */}
-              <div className="space-y-2 rounded-2xl border border-amber-400/35 bg-slate-950/80 p-3">
-                <div className="flex items-center justify-between gap-2">
+              {/* BGM Jukebox (ตู้เพลงดาราจักร · bg_observatory_lounge.png) */}
+              <div className="relative space-y-2 overflow-hidden rounded-2xl border border-amber-400/35 bg-slate-950/85 p-3">
+                <img
+                  src="./assets/backgrounds/bg_observatory_lounge.png"
+                  alt=""
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-22"
+                />
+                <div className="relative z-10 flex items-center justify-between gap-2">
                   <p className="flex items-center gap-1.5 text-[10.5px] leading-relaxed font-black text-amber-200">
                     <Music className="h-3.5 w-3.5 text-amber-300" />
                     ตู้เพลงดาราจักร (BGM Jukebox)
