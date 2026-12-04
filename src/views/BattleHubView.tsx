@@ -2,27 +2,28 @@ import { useMemo, useState, useSyncExternalStore } from 'react';
 import {
   AlertTriangle,
   ArrowUp,
-  ClipboardList,
   Crown,
   FastForward,
   Film,
   Flame,
   Gem,
   Gift,
+  LayoutGrid,
   LogOut,
   Pause,
   Play,
   Settings,
   Shield,
-  ShoppingBag,
   Sparkles,
   Swords,
+  Users,
   Volume2,
   VolumeX,
   Zap,
 } from 'lucide-react';
 import { ActionOrderBar } from '../components/ActionOrderBar';
 import { BattleCanvas } from '../components/BattleCanvas';
+import { CommandGridHubModal } from '../components/CommandGridHubModal';
 import { DailyQuestsModal } from '../components/DailyQuestsModal';
 import { FantasyIcon } from '../components/FantasyIcon';
 import { HeroPortrait } from '../components/HeroPortrait';
@@ -71,8 +72,8 @@ export function BattleHubView() {
     setActiveTab,
     openEventsHub,
     openEventCenter,
-    openShop,
     canClaimDailyFreeSupply,
+    unreadOrUnclaimedMailCount,
     openMcProfile,
   } = useGame();
 
@@ -82,14 +83,15 @@ export function BattleHubView() {
 
   const [showQuests, setShowQuests] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showCommandHub, setShowCommandHub] = useState(false);
 
-  const isLowGfx = perf.graphicsQuality === 'low';
+  const isLowGfx = perf.graphicsQuality !== 'high';
   const glassClass = isLowGfx
-    ? 'bg-slate-950/85 border-amber-300/30'
-    : 'bg-slate-950/50 backdrop-blur-md border-amber-300/35';
+    ? 'bg-slate-950/92 border-amber-300/35'
+    : 'bg-slate-950/55 backdrop-blur-md border-amber-300/35';
   const cardGlassClass = isLowGfx
-    ? 'bg-slate-950/85 border-amber-300/30'
-    : 'bg-slate-950/45 backdrop-blur-md border-amber-300/35';
+    ? 'bg-slate-950/92 border-amber-300/35'
+    : 'bg-slate-950/50 backdrop-blur-md border-amber-300/35';
 
   const stage = CAMPAIGN_STAGES[state.currentStageIndex] ?? CAMPAIGN_STAGES[0];
   const chapterMeta =
@@ -376,11 +378,13 @@ export function BattleHubView() {
           />
           <div className="min-w-0 flex-1">
             <p className="truncate text-[10px] leading-snug font-black">
-              {snap.combatMode === 'tower'
-                ? snap.towerLabel
-                : snap.combatMode === 'raid'
-                  ? snap.raidBossName
-                  : `${chapterMeta.titleTh} · ${stage.code}`}
+              {snap.combatMode === 'parallel_rift'
+                ? `รอยแยกคู่ขนาน ชั้น ${snap.parallelRiftFloor ?? 1}`
+                : snap.combatMode === 'tower'
+                  ? snap.towerLabel
+                  : snap.combatMode === 'raid'
+                    ? snap.raidBossName
+                    : `${chapterMeta.titleTh} · ${stage.code}`}
             </p>
             <p className="truncate text-[8.5px] leading-tight text-amber-200/85">
               {snap.isBossChallenge ? '⚔️ กำลังสู้บอสประจำด่าน...' : 'แตะเพื่อท้าทายบอสทันที'}
@@ -411,6 +415,18 @@ export function BattleHubView() {
         </div>
       )}
 
+      {/* Parallel Rift Active Banner */}
+      {snap.combatMode === 'parallel_rift' && snap.parallelRiftFloor && (
+        <div className="pointer-events-none absolute top-[118px] right-12 left-12 z-20 flex justify-center">
+          <div className="flex items-center gap-1.5 rounded-full border border-violet-300/75 bg-[#120b26]/92 px-3 py-1 text-[10px] leading-relaxed font-black text-violet-100 shadow-[0_0_18px_rgba(167,139,250,0.45)]">
+            <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+            <span>
+              รอยแยกคู่ขนาน ชั้น {snap.parallelRiftFloor} · ห้องมิติที่ {snap.parallelRiftHalf ?? 1}/2
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* Boss Charging / Alert Banner (Floating Top-Center when active) */}
       {activeBoss && activeBoss.chargingUltimate && (
         <div className="pointer-events-none absolute top-[122px] right-12 left-12 z-20 flex justify-center">
@@ -424,46 +440,74 @@ export function BattleHubView() {
       )}
 
       {/* ================================================================ */}
-      {/* LAYER 3: CLEAN RIGHT-EDGE FLOATING ACTION RAIL (AFK Journey)     */}
+      {/* LAYER 3: COMPACT QUICK ACCESS RAIL (Event + Festival + Grid Hub) */}
       {/* ================================================================ */}
-      <div className="absolute top-[134px] right-2.5 z-20 flex flex-col items-center gap-2.5">
-        {/* Unified [กิจกรรม] Glowing Gift Box Button (consolidates Gift, 7-Day, Conqueror, Trials, Redeem) */}
+      <div className="absolute top-[134px] right-2.5 z-20 flex flex-col items-center gap-2">
+        {/* [ศูนย์บัญชาการ] 3-Column Command Grid Hub Button */}
+        <button
+          type="button"
+          onClick={() => {
+            soundEngine.playClick();
+            setShowCommandHub(true);
+          }}
+          className="group relative flex cursor-pointer flex-col items-center active:scale-95"
+          title="ศูนย์บัญชาการ (รวมทุกโหมดและระบบจัดการในรูปแบบตาราง 3 คอลัมน์)"
+          aria-label="ศูนย์บัญชาการ"
+        >
+          <div
+            className={`relative flex h-11 w-11 items-center justify-center rounded-2xl border-2 border-cyan-300/85 bg-gradient-to-br from-indigo-700/90 via-sky-700/85 to-cyan-700/90 text-white transition-transform group-hover:scale-105 ${
+              isLowGfx ? '' : 'shadow-[0_0_18px_rgba(56,189,248,0.55)]'
+            }`}
+          >
+            <LayoutGrid className="h-5 w-5" />
+            {(claimableQuestCount > 0 || unreadOrUnclaimedMailCount > 0 || canClaimDailyFreeSupply) && (
+              <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 font-mono text-[8.5px] font-black text-white ring-2 ring-slate-950">
+                {claimableQuestCount + unreadOrUnclaimedMailCount + (canClaimDailyFreeSupply ? 1 : 0)}
+              </span>
+            )}
+          </div>
+          <span className="mt-0.5 rounded-full border border-cyan-300/45 bg-slate-950/90 px-1.5 py-0.2 text-[9px] leading-relaxed font-black text-cyan-200 shadow">
+            เมนูรวม
+          </span>
+        </button>
+
+        {/* Unified [กิจกรรม] Glowing Gift Box Button */}
         <button
           type="button"
           onClick={() => {
             soundEngine.playClick();
             openEventsHub(defaultEventsTab);
           }}
-          className="group relative flex cursor-pointer flex-col items-center"
+          className="group relative flex cursor-pointer flex-col items-center active:scale-95"
           title="ศูนย์รวมกิจกรรม (ของขวัญ 5★, ล็อกอิน 7 วัน, เส้นทางผู้พิชิต, ทดลองตัวละคร, กรอกโค้ด)"
           aria-label="ศูนย์รวมกิจกรรม"
         >
           <div
-            className={`relative flex h-11 w-11 items-center justify-center rounded-2xl border-2 border-amber-300 bg-gradient-to-br from-amber-500/85 via-amber-600/80 to-orange-600/85 text-white transition-transform group-hover:scale-105 ${
-              isLowGfx ? '' : 'shadow-[0_0_20px_rgba(251,191,36,0.65)]'
+            className={`relative flex h-10 w-10 items-center justify-center rounded-2xl border-2 border-amber-300 bg-gradient-to-br from-amber-500/85 via-amber-600/80 to-orange-600/85 text-white transition-transform group-hover:scale-105 ${
+              isLowGfx ? '' : 'shadow-[0_0_18px_rgba(251,191,36,0.6)]'
             }`}
           >
-            <Gift className={`h-5 w-5 ${eventsHubBadgeCount > 0 && !isLowGfx ? 'animate-chest-wiggle' : ''}`} />
+            <Gift className={`h-4.5 w-4.5 ${eventsHubBadgeCount > 0 && !isLowGfx ? 'animate-chest-wiggle' : ''}`} />
             {eventsHubBadgeCount > 0 && (
-              <span className="absolute -top-1.5 -right-1.5 flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-rose-500 px-1 font-mono text-[9px] font-black text-white ring-2 ring-slate-950">
+              <span className="absolute -top-1.5 -right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 font-mono text-[8.5px] font-black text-white ring-2 ring-slate-950">
                 {eventsHubBadgeCount}
               </span>
             )}
           </div>
-          <span className="mt-0.5 rounded-full border border-amber-300/40 bg-slate-950/90 px-1.5 py-0.2 text-[9px] leading-snug font-black text-amber-200 shadow">
+          <span className="mt-0.5 rounded-full border border-amber-300/40 bg-slate-950/90 px-1.5 py-0.2 text-[9px] leading-relaxed font-black text-amber-200 shadow">
             กิจกรรม
           </span>
         </button>
 
-        {/* [เทศกาล] Event Center Button (Match-3 Minigame, 7-Day Kai, Festival Shop & Astral Pass) */}
+        {/* [เทศกาล] Full-Screen Event Hub (Match-3, 7-Day, Shop, Astral Pass) */}
         <button
           type="button"
           onClick={() => {
             soundEngine.playClick();
             openEventCenter();
           }}
-          className="group relative flex cursor-pointer flex-col items-center"
-          title="ศูนย์รวมกิจกรรมเทศกาล (มินิเกมเรียงเพชร, เช็กอิน 7 วันรับไค, Astral Pass)"
+          className="group relative flex cursor-pointer flex-col items-center active:scale-95"
+          title="ศูนย์รวมกิจกรรมเทศกาล (อัญมณีดาราจักร Match-3, เช็กอิน 7 วัน, ร้านเทศกาล, Astral Pass)"
           aria-label="ศูนย์รวมกิจกรรมเทศกาล"
         >
           <div
@@ -478,56 +522,6 @@ export function BattleHubView() {
           </span>
         </button>
 
-        {/* Shop & Salvage Button */}
-        <button
-          type="button"
-          onClick={() => {
-            soundEngine.playClick();
-            openShop('supply');
-          }}
-          className="group relative flex cursor-pointer flex-col items-center"
-          title="ร้านค้าดารา & โรงหลอม (มีถุงเสบียงฟรีประจำวัน!)"
-          aria-label="ร้านค้าดารา"
-        >
-          <div
-            className={`relative flex h-10 w-10 items-center justify-center rounded-full border text-amber-200 shadow-lg transition-transform group-hover:scale-105 group-hover:border-amber-300 ${glassClass}`}
-          >
-            <ShoppingBag className="h-4.5 w-4.5 text-amber-300" />
-            {canClaimDailyFreeSupply && (
-              <span className="absolute -top-0.5 -right-0.5 h-3 w-3 rounded-full bg-rose-500 ring-2 ring-slate-950" />
-            )}
-          </div>
-          <span className="mt-0.5 rounded-full bg-slate-950/85 px-1.5 text-[8.5px] leading-snug font-bold text-amber-200">
-            ร้านค้า
-          </span>
-        </button>
-
-        {/* Daily Quests */}
-        <button
-          type="button"
-          onClick={() => {
-            soundEngine.playClick();
-            setShowQuests(true);
-          }}
-          className="group relative flex cursor-pointer flex-col items-center"
-          title="ภารกิจรายวัน"
-          aria-label="ภารกิจรายวัน"
-        >
-          <div
-            className={`relative flex h-10 w-10 items-center justify-center rounded-full border text-sky-200 shadow-lg transition-transform group-hover:scale-105 group-hover:border-sky-300 ${glassClass}`}
-          >
-            <ClipboardList className="h-4.5 w-4.5 text-sky-300" />
-            {claimableQuestCount > 0 && (
-              <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 font-mono text-[9px] font-black text-white">
-                {claimableQuestCount}
-              </span>
-            )}
-          </div>
-          <span className="mt-0.5 rounded-full bg-slate-950/85 px-1.5 text-[8.5px] leading-snug font-bold text-slate-200">
-            ภารกิจ
-          </span>
-        </button>
-
         {/* Quick Dispatch 2h */}
         <button
           type="button"
@@ -535,21 +529,21 @@ export function BattleHubView() {
             soundEngine.playClick();
             runQuickDispatch();
           }}
-          className="group relative flex cursor-pointer flex-col items-center"
+          className="group relative flex cursor-pointer flex-col items-center active:scale-95"
           title={quickCost === 0 ? 'เร่งฟาร์ม 2 ชม. (ฟรี!)' : `เร่งฟาร์ม 2 ชม. (${quickCost} เพชร)`}
           aria-label="เร่งฟาร์ม 2 ชั่วโมง"
         >
           <div
-            className={`relative flex h-10 w-10 items-center justify-center rounded-full border text-cyan-200 shadow-lg transition-transform group-hover:scale-105 group-hover:border-cyan-300 ${glassClass}`}
+            className={`relative flex h-9 w-9 items-center justify-center rounded-full border text-cyan-200 shadow-lg transition-transform group-hover:scale-105 group-hover:border-cyan-300 ${glassClass}`}
           >
-            <FastForward className="h-4 w-4 text-cyan-300" />
+            <FastForward className="h-3.5 w-3.5 text-cyan-300" />
             {quickCost === 0 && (
-              <span className="absolute -bottom-1 rounded-full bg-emerald-400 px-1.5 text-[7.5px] font-black text-slate-950">
+              <span className="absolute -bottom-1 rounded-full bg-emerald-400 px-1.5 text-[7px] font-black text-slate-950">
                 ฟรี
               </span>
             )}
           </div>
-          <span className="mt-0.5 rounded-full bg-slate-950/85 px-1.5 text-[8.5px] leading-snug font-bold text-slate-200">
+          <span className="mt-0.5 rounded-full bg-slate-950/85 px-1.5 text-[8.5px] leading-relaxed font-bold text-slate-200">
             เร่ง 2 ชม.
           </span>
         </button>
@@ -662,6 +656,74 @@ export function BattleHubView() {
           </div>
         </div>
 
+        {/* Row B0: Thumb-Reachable Quick Access Bar (Battle Mode Only) */}
+        <div className="pointer-events-auto grid grid-cols-5 gap-1">
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              openEventsHub(defaultEventsTab);
+            }}
+            className={`relative flex min-h-[30px] cursor-pointer items-center justify-center gap-1 rounded-xl border px-1.5 py-1 text-[9.5px] leading-relaxed font-black text-amber-200 transition-transform active:scale-95 ${glassClass}`}
+          >
+            <Gift className="h-3 w-3 text-amber-300" />
+            <span className="truncate">กิจกรรม</span>
+            {eventsHubBadgeCount > 0 && (
+              <span className="red-dot-pulse absolute -top-1 -right-0.5 h-2.5 w-2.5 rounded-full bg-rose-500 ring-1 ring-slate-950" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              setActiveTab('summon');
+            }}
+            className={`relative flex min-h-[30px] cursor-pointer items-center justify-center gap-1 rounded-xl border px-1.5 py-1 text-[9.5px] leading-relaxed font-black text-violet-200 transition-transform active:scale-95 ${glassClass}`}
+          >
+            <Sparkles className="h-3 w-3 text-violet-300" />
+            <span className="truncate">กาชา</span>
+            {state.resources.summonTickets >= 10 && (
+              <span className="absolute -top-1 -right-0.5 h-2.5 w-2.5 rounded-full bg-rose-500 ring-1 ring-slate-950" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              setActiveTab('characters');
+            }}
+            className={`flex min-h-[30px] cursor-pointer items-center justify-center gap-1 rounded-xl border px-1.5 py-1 text-[9.5px] leading-relaxed font-black text-emerald-200 transition-transform active:scale-95 ${glassClass}`}
+          >
+            <Users className="h-3 w-3 text-emerald-300" />
+            <span className="truncate">ตัวละคร</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              setActiveTab('formation');
+            }}
+            className={`flex min-h-[30px] cursor-pointer items-center justify-center gap-1 rounded-xl border px-1.5 py-1 text-[9.5px] leading-relaxed font-black text-sky-200 transition-transform active:scale-95 ${glassClass}`}
+          >
+            <Swords className="h-3 w-3 text-sky-300" />
+            <span className="truncate">จัดทีม</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              setShowCommandHub(true);
+            }}
+            className={`relative flex min-h-[30px] cursor-pointer items-center justify-center gap-1 rounded-xl border border-cyan-400/55 bg-cyan-950/80 px-1.5 py-1 text-[9.5px] leading-relaxed font-black text-cyan-100 transition-transform active:scale-95`}
+          >
+            <LayoutGrid className="h-3 w-3 text-cyan-300" />
+            <span className="truncate">เมนูรวม</span>
+            {(claimableQuestCount > 0 || unreadOrUnclaimedMailCount > 0 || canClaimDailyFreeSupply) && (
+              <span className="absolute -top-1 -right-0.5 h-2.5 w-2.5 rounded-full bg-rose-500 ring-1 ring-slate-950" />
+            )}
+          </button>
+        </div>
+
         {/* Row B: Gold-Midnight RPG Skill Action Banner + 5 SP Orbs */}
         <div className="flex items-center justify-between gap-2 px-0.5">
           <div
@@ -765,15 +827,40 @@ export function BattleHubView() {
                     )}
                   </div>
 
-                  {/* Top: Portrait + Element Gem + Name & Lv */}
+                  {/* Top: Circular Portrait with SVG Energy Ring (stroke-dashoffset) */}
                   <div className="flex items-center gap-1.5 pr-3">
-                    <div className="relative shrink-0">
+                    <div className="relative flex h-9 w-9 shrink-0 items-center justify-center">
+                      <svg
+                        viewBox="0 0 40 40"
+                        className={`pointer-events-none absolute inset-0 h-full w-full -rotate-90 ${
+                          ultReady ? 'drop-shadow-[0_0_6px_rgba(251,191,36,0.9)]' : ''
+                        }`}
+                      >
+                        <circle
+                          cx="20"
+                          cy="20"
+                          r="17"
+                          fill="none"
+                          stroke="rgba(15,23,42,0.85)"
+                          strokeWidth="3"
+                        />
+                        <circle
+                          cx="20"
+                          cy="20"
+                          r="17"
+                          fill="none"
+                          stroke={ultReady ? '#fde047' : '#38bdf8'}
+                          strokeWidth="3"
+                          strokeLinecap="round"
+                          strokeDasharray="106.81"
+                          strokeDashoffset={106.81 * (1 - enPct / 100)}
+                          className="transition-[stroke-dashoffset] duration-200"
+                        />
+                      </svg>
                       <HeroPortrait
                         heroId={h.id}
                         variant="avatar"
-                        className={`h-8 w-8 rounded-lg border ${
-                          ultReady ? 'border-amber-300' : 'border-amber-200/45'
-                        }`}
+                        className="h-7 w-7 rounded-full border border-slate-950"
                       />
                       <span
                         className={`absolute -top-0.5 -left-0.5 h-2.5 w-2.5 rounded-full border border-slate-950 ${ELEMENT_DOT_COLOR[def.element]}`}
@@ -847,6 +934,14 @@ export function BattleHubView() {
       {/* ================================================================ */}
       <DailyQuestsModal open={showQuests} onClose={() => setShowQuests(false)} />
       <SettingsModal open={showSettings} onClose={() => setShowSettings(false)} />
+      <CommandGridHubModal
+        open={showCommandHub}
+        onClose={() => setShowCommandHub(false)}
+        onOpenQuests={() => setShowQuests(true)}
+        onOpenSettings={() => setShowSettings(true)}
+        claimableQuestCount={claimableQuestCount}
+        eventsHubBadgeCount={eventsHubBadgeCount}
+      />
       <UltimateCutinOverlay cutin={snap.activeUltimateCutin} />
     </div>
   );

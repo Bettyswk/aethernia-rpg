@@ -204,7 +204,7 @@ export function TitleScreen() {
           </span>
         </div>
         <p className="mt-1 text-[9.5px] tracking-wider text-amber-200/75 uppercase">
-          When the Stars Return to Genesis
+          Reflections of the Parallel Rift
         </p>
 
         <p className="mt-2 text-[11px] leading-relaxed font-medium text-slate-400">

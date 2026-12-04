@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { CHARACTER_MAP } from '../data/characters';
 import type { BattleReportPayload } from '../game/combatEngine';
+import { performanceSettings } from '../utils/performanceSettings';
 import { soundEngine } from '../utils/soundEngine';
 import { HeroPortrait } from './HeroPortrait';
 
@@ -33,8 +34,14 @@ export function BattleReportModal({ report, onClose }: BattleReportModalProps) {
   const maxTank = Math.max(1, ...report.heroStats.map((s) => s.damageTaken));
   const maxHeal = Math.max(1, ...report.heroStats.map((s) => s.healingAndShield));
 
+  const isLowGfx = performanceSettings.getSnapshot().graphicsQuality === 'low';
+
   return (
-    <div className="absolute inset-0 z-50 flex items-center justify-center bg-[#060910]/90 p-3.5 backdrop-blur-md">
+    <div
+      className={`absolute inset-0 z-50 flex items-center justify-center bg-[#060910]/90 p-3.5 ${
+        isLowGfx ? '' : 'backdrop-blur-md'
+      }`}
+    >
       <div
         className={`arcane-glass rpg-bg-astral flex max-h-[90%] w-full max-w-[380px] flex-col overflow-hidden rounded-3xl border-2 shadow-2xl ${
           isVictory
@@ -206,19 +213,45 @@ export function BattleReportModal({ report, onClose }: BattleReportModalProps) {
                     </div>
 
                     <div className="space-y-1">
-                      {/* DMG Bar */}
-                      <div className="flex items-center gap-2">
-                        <span className="w-9 text-[8.5px] font-bold text-amber-300">DMG</span>
-                        <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-900">
-                          <div
-                            className="h-full rounded-full bg-gradient-to-r from-orange-500 to-amber-300"
-                            style={{ width: `${Math.max(st.damageDealt > 0 ? 4 : 0, dmgPct)}%` }}
-                          />
-                        </div>
-                        <span className="w-12 text-right font-mono text-[9px] font-bold text-amber-100">
-                          {st.damageDealt.toLocaleString()}
-                        </span>
-                      </div>
+                      {/* Stacked DMG Bar (Direct Skill DMG vs Elemental Reaction DMG) */}
+                      {(() => {
+                        const directDmg = st.directSkillDamage ?? st.damageDealt;
+                        const reactDmg = st.reactionDamage ?? 0;
+                        const total = Math.max(1, directDmg + reactDmg);
+                        const directShare = Math.round((directDmg / total) * 100);
+                        const reactShare = reactDmg > 0 ? Math.max(1, 100 - directShare) : 0;
+                        const barWidth = Math.max(st.damageDealt > 0 ? 4 : 0, dmgPct);
+                        return (
+                          <div className="space-y-0.5">
+                            <div className="flex items-center gap-2">
+                              <span className="w-9 text-[8.5px] font-bold text-amber-300">DMG</span>
+                              <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-slate-900">
+                                <div className="flex h-full overflow-hidden rounded-full" style={{ width: `${barWidth}%` }}>
+                                  <div
+                                    className="h-full bg-gradient-to-r from-orange-500 to-amber-300"
+                                    style={{ width: `${100 - reactShare}%` }}
+                                  />
+                                  {reactShare > 0 && (
+                                    <div
+                                      className="h-full bg-gradient-to-r from-fuchsia-500 to-violet-400"
+                                      style={{ width: `${reactShare}%` }}
+                                    />
+                                  )}
+                                </div>
+                              </div>
+                              <span className="w-12 text-right font-mono text-[9px] font-bold text-amber-100">
+                                {st.damageDealt.toLocaleString()}
+                              </span>
+                            </div>
+                            {st.damageDealt > 0 && (
+                              <div className="flex items-center justify-end gap-2 pr-1 font-mono text-[8px] leading-relaxed">
+                                <span className="text-amber-300">สกิล {100 - reactShare}%</span>
+                                <span className="text-fuchsia-300">ปฏิกิริยาธาตุ {reactShare}%</span>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
 
                       {/* Tank Bar */}
                       <div className="flex items-center gap-2">

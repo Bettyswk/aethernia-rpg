@@ -1,11 +1,14 @@
-import { Check, Plus, Shield, Sparkles, X } from 'lucide-react';
+import { useState } from 'react';
+import { Check, Plus, Shield, Sparkles, Wand2, X } from 'lucide-react';
 import { HeroPortrait } from '../components/HeroPortrait';
+import { TeamSynergyModal } from '../components/TeamSynergyModal';
 import { useGame } from '../context/GameContext';
 import { CHARACTER_MAP, PLAYABLE_CHARACTERS } from '../data/characters';
 import { computeHeroTotalStats, computeTeamResonance } from '../game/statCalculator';
 
 export function FormationView() {
   const { state, setFormationSlot, toggleHeroInFormation, switchTeamPreset } = useGame();
+  const [synergyOpen, setSynergyOpen] = useState(false);
   const activePreset = state.activeTeamPresetIndex ?? 0;
   const resonance = computeTeamResonance(state.formation);
 
@@ -34,9 +37,19 @@ export function FormationView() {
           <Shield className="h-4 w-4 text-amber-400" />
           <h2 className="text-xs font-bold text-white">จัดทีมต่อสู้ (4 ช่อง)</h2>
         </div>
-        <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 font-mono text-[11px] font-bold text-amber-300">
-          พลังทีม {teamPower.toLocaleString()}
-        </span>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setSynergyOpen(true)}
+            className="flex cursor-pointer items-center gap-1 rounded-full border border-cyan-400/55 bg-cyan-500/20 px-2.5 py-0.5 text-[10px] leading-relaxed font-black text-cyan-200 transition-colors hover:bg-cyan-500/30 active:scale-95"
+          >
+            <Wand2 className="h-3 w-3" />
+            วิเคราะห์ทีม
+          </button>
+          <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 font-mono text-[11px] font-bold text-amber-300">
+            พลังทีม {teamPower.toLocaleString()}
+          </span>
+        </div>
       </div>
 
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
@@ -221,6 +234,11 @@ export function FormationView() {
           </div>
         </div>
       </div>
+      <TeamSynergyModal
+        open={synergyOpen}
+        onClose={() => setSynergyOpen(false)}
+        heroIds={state.formation}
+      />
     </div>
   );
 }

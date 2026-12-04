@@ -639,11 +639,43 @@ export class BattleScene extends Phaser.Scene {
           });
         }
       }
+      if (event.kind === 'hero_ultimate') {
+        // Snappy 38ms Ultimate Hit-Stop (game-feel weight without freezing audio/UI)
+        if (this.time && this.time.timeScale === 1) {
+          this.time.timeScale = 0.08;
+          window.setTimeout(() => {
+            if (this.scene && this.scene.isActive() && this.time) {
+              this.time.timeScale = 1;
+            }
+          }, 38);
+        }
+      }
       if (event.kind === 'hero_fua' && event.label) this.spawnBanner(event.label, '#38bdf8', 92);
+
+      const elementColorHex: Record<string, string> = {
+        fire: '#fb923c',
+        water: '#38bdf8',
+        wind: '#34d399',
+        earth: '#a3e635',
+        lightning: '#c084fc',
+        ice: '#67e8f9',
+        light: '#fde68a',
+        dark: '#f472b6',
+      };
+      const elemDmgColor = def ? (elementColorHex[def.element] ?? '#ffffff') : '#ffffff';
 
       event.targetIds.forEach((tid) => {
         const enemyNode = this.enemyNodes.get(tid);
         if (!enemyNode) return;
+        // Brief Hit Flash on hit enemy image (85ms pure white flash)
+        enemyNode.container.list.forEach((child) => {
+          if (child instanceof Phaser.GameObjects.Image && child.active) {
+            child.setTintFill(0xffffff);
+            window.setTimeout(() => {
+              if (child.active) child.clearTint();
+            }, 85);
+          }
+        });
         const spark = this.acquireHitSpark(
           enemyNode.container.x,
           enemyNode.container.y - 10,
@@ -683,13 +715,14 @@ export class BattleScene extends Phaser.Scene {
           perf.damageTextMode === 'all' ||
           (perf.damageTextMode === 'crit_only' && Boolean(event.isCrit));
         if (event.value && showDamage) {
+          const isTrueOrUlt = event.kind === 'hero_ultimate';
           this.spawnFloatingNumber(
             enemyNode.container.x,
             enemyNode.container.y - 28,
             event.isCrit ? `${event.value}!` : `${event.value}`,
-            event.isCrit ? '#fde047' : '#ffffff',
-            event.isCrit ? '23px' : '17px',
-            event.isCrit ? 1.3 : 1.0,
+            event.isCrit ? '#fde047' : isTrueOrUlt ? '#f0abfc' : elemDmgColor,
+            event.isCrit ? '24px' : isTrueOrUlt ? '21px' : '17px',
+            event.isCrit ? 1.35 : isTrueOrUlt ? 1.2 : 1.0,
           );
         }
       });

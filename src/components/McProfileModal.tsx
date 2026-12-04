@@ -1,7 +1,9 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { Award, Check, Crown, Frame, Lock, Sparkles, UserRound, X } from 'lucide-react';
+import { Award, Check, Crown, Frame, Lock, Sparkles, Trophy, UserRound, X } from 'lucide-react';
 import { useGame } from '../context/GameContext';
+import { PLAYABLE_CHARACTERS } from '../data/characters';
 import { evaluateDragonRank } from '../data/dragonRaid';
+import { CAMPAIGN_STAGES } from '../data/world';
 import {
   AVATAR_FRAMES,
   getProfileTitleById,
@@ -31,7 +33,7 @@ export function McProfileModal() {
   const [nameInput, setNameInput] = useState<string>(
     state.mcName || activeAccount?.displayName || 'ผู้จารึกแห่งเอเธอร์เนีย',
   );
-  const [sectionTab, setSectionTab] = useState<'profile' | 'frames' | 'titles'>('profile');
+  const [sectionTab, setSectionTab] = useState<'profile' | 'frames' | 'titles' | 'hall'>('profile');
 
   useEffect(() => {
     if (mcProfileOpen) {
@@ -94,13 +96,14 @@ export function McProfileModal() {
           </button>
         </div>
 
-        {/* 3 Profile Tabs */}
-        <div className="grid shrink-0 grid-cols-3 gap-1.5 border-b border-slate-800 bg-slate-950/80 px-3 py-2">
+        {/* 4 Profile Tabs (incl. Personal Hall of Fame) */}
+        <div className="grid shrink-0 grid-cols-4 gap-1 border-b border-slate-800 bg-slate-950/80 px-2.5 py-2">
           {(
             [
               { id: 'profile' as const, label: 'ข้อมูลหลัก', icon: UserRound },
-              { id: 'frames' as const, label: 'กรอบโปรไฟล์', icon: Frame },
-              { id: 'titles' as const, label: 'ฉายาใต้ชื่อ', icon: Award },
+              { id: 'hall' as const, label: 'หอเกียรติยศ', icon: Trophy },
+              { id: 'frames' as const, label: 'กรอบ', icon: Frame },
+              { id: 'titles' as const, label: 'ฉายา', icon: Award },
             ] as const
           ).map((t) => {
             const Icon = t.icon;
@@ -113,14 +116,14 @@ export function McProfileModal() {
                   soundEngine.playClick();
                   setSectionTab(t.id);
                 }}
-                className={`flex cursor-pointer items-center justify-center gap-1 rounded-xl border py-1.5 text-[10px] leading-relaxed font-black transition-all ${
+                className={`flex cursor-pointer items-center justify-center gap-0.5 rounded-xl border py-1.5 text-[9.5px] leading-relaxed font-black transition-all ${
                   active
                     ? 'border-amber-300 bg-amber-400 text-slate-950'
                     : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-amber-300/50'
                 }`}
               >
-                <Icon className="h-3.5 w-3.5" />
-                {t.label}
+                <Icon className="h-3 w-3 shrink-0" />
+                <span className="truncate">{t.label}</span>
               </button>
             );
           })}
@@ -268,6 +271,84 @@ export function McProfileModal() {
               })}
             </div>
           )}
+
+          {sectionTab === 'hall' && (() => {
+            const highestStageCode =
+              CAMPAIGN_STAGES[state.highestUnlockedStageIndex ?? 0]?.code ?? '1-1';
+            const totalRiftStars = Object.values(state.parallelRiftProgress ?? {}).reduce(
+              (sum, v) => sum + (v || 0),
+              0,
+            );
+            const hallRecords = [
+              {
+                label: 'ด่านเนื้อเรื่องไกลสุด',
+                value: `ด่าน ${highestStageCode}`,
+                sub: `เคลียร์โหมดฝันร้าย ${(state.nightmareClearedStageCodes ?? []).length} ด่าน`,
+                color: 'border-amber-400/45 text-amber-200',
+              },
+              {
+                label: 'ดาเมจบอสโลกมังกรสูงสุด',
+                value: `${(state.highestDragonDamage ?? 0).toLocaleString()}`,
+                sub: `ระดับสูงสุด: Rank ${dragonRank.rank}`,
+                color: 'border-rose-400/45 text-rose-200',
+              },
+              {
+                label: 'เขาวงกตดาราจักรลึกสุด',
+                value: `ห้อง ${state.labyrinth?.highestRoomClearedThisWeek ?? 0} / 7`,
+                sub: 'บันทึกประจำสัปดาห์ปัจจุบัน',
+                color: 'border-cyan-400/45 text-cyan-200',
+              },
+              {
+                label: 'ดาวรอยแยกคู่ขนานสูงสุด',
+                value: `${totalRiftStars} / 24 ★`,
+                sub: 'โหมด Endgame 2 ทีม (8 ชั้น)',
+                color: 'border-fuchsia-400/45 text-fuchsia-200',
+              },
+              {
+                label: 'สถิติอัญมณี Match-3 สูงสุด',
+                value: `${(state.match3HighScore ?? 0).toLocaleString()} คะแนน`,
+                sub: `คอมโบสูงสุด: ${state.highestMatch3Combo ?? 0}x`,
+                color: 'border-violet-400/45 text-violet-200',
+              },
+              {
+                label: 'สะสมตัวละคร & คัมภีร์',
+                value: `${(state.ownedHeroIds ?? []).length} / ${PLAYABLE_CHARACTERS.length} ตัว`,
+                sub: `ความสมบูรณ์คัมภีร์ ${codexCompletionPercent}%`,
+                color: 'border-emerald-400/45 text-emerald-200',
+              },
+            ];
+            return (
+              <div className="space-y-2">
+                <div className="rounded-2xl border border-amber-300/45 bg-gradient-to-r from-amber-950/40 to-indigo-950/40 p-2.5 text-center">
+                  <p className="flex items-center justify-center gap-1.5 text-xs leading-relaxed font-black text-amber-200">
+                    <Trophy className="h-4 w-4 text-amber-300" />
+                    หอเกียรติยศประจำไอดี (UID: {activeAccount?.uid ?? 'GUEST'})
+                  </p>
+                  <p className="text-[9.5px] leading-relaxed text-slate-300">
+                    บันทึกสถิติสูงสุดทุกโหมดของบัญชีนี้
+                  </p>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {hallRecords.map((rec, idx) => (
+                    <div
+                      key={idx}
+                      className={`rounded-2xl border bg-slate-950/85 p-2.5 ${rec.color}`}
+                    >
+                      <p className="text-[9.5px] leading-relaxed font-bold text-slate-400">
+                        {rec.label}
+                      </p>
+                      <p className="mt-0.5 font-mono text-xs leading-relaxed font-black">
+                        {rec.value}
+                      </p>
+                      <p className="mt-0.5 text-[8.5px] leading-relaxed text-slate-400">
+                        {rec.sub}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
 
           {sectionTab === 'titles' && (
             <div className="space-y-2">

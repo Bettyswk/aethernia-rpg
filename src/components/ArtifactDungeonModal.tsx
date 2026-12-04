@@ -5,11 +5,13 @@ import {
   FastForward,
   Flame,
   Gem,
+  Lock,
   Plus,
   Shield,
   Snowflake,
   Sparkles,
   Swords,
+  Unlock,
   X,
   Zap,
 } from 'lucide-react';
@@ -50,6 +52,8 @@ export function ArtifactDungeonModal() {
     startArtifactDungeon,
     sweepArtifactDungeon,
     refillAstralStamina,
+    toggleAutoSalvage3Star,
+    toggleArtifactLock,
   } = useGame();
 
   const perf = useSyncExternalStore(performanceSettings.subscribe, performanceSettings.getSnapshot);
@@ -112,7 +116,7 @@ export function ArtifactDungeonModal() {
         </div>
 
         {/* Astral Stamina Bar */}
-        <div className="mb-2.5 flex shrink-0 items-center justify-between gap-2 rounded-2xl border border-cyan-400/35 bg-slate-950/85 px-3 py-2">
+        <div className="mb-2 flex shrink-0 items-center justify-between gap-2 rounded-2xl border border-cyan-400/35 bg-slate-950/85 px-3 py-2">
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <Zap className="h-4 w-4 text-cyan-300" />
@@ -153,6 +157,28 @@ export function ArtifactDungeonModal() {
             </span>
           </button>
         </div>
+
+        {/* Auto-Salvage 3★ Toggle Bar */}
+        <button
+          type="button"
+          onClick={toggleAutoSalvage3Star}
+          className={`mb-2.5 flex shrink-0 cursor-pointer items-center justify-between rounded-xl border px-3 py-1.5 text-[10px] leading-relaxed font-bold transition-all ${
+            state.autoSalvage3StarArtifacts
+              ? 'border-emerald-400/60 bg-emerald-950/45 text-emerald-200'
+              : 'border-slate-800 bg-slate-950/75 text-slate-400 hover:border-slate-600'
+          }`}
+        >
+          <span>ย่อยอาร์ติแฟกต์ 3★ อัตโนมัติหลังจบด่าน (แปลงเป็นผงผลึกทันที)</span>
+          <span
+            className={`rounded-full px-2 py-0.5 font-mono text-[9px] font-black ${
+              state.autoSalvage3StarArtifacts
+                ? 'bg-emerald-400 text-slate-950'
+                : 'bg-slate-800 text-slate-400'
+            }`}
+          >
+            {state.autoSalvage3StarArtifacts ? 'ON' : 'OFF'}
+          </span>
+        </button>
 
         {/* 2 Main Dungeons Switcher */}
         <div className="mb-2.5 grid shrink-0 grid-cols-2 gap-2">
@@ -286,7 +312,7 @@ export function ArtifactDungeonModal() {
                     )}
                   </div>
 
-                  <div className="mt-2.5 grid grid-cols-2 gap-2">
+                  <div className="mt-2.5 grid grid-cols-3 gap-1.5">
                     <button
                       type="button"
                       disabled={!hasEnoughStamina}
@@ -294,14 +320,14 @@ export function ArtifactDungeonModal() {
                         audioEngine.playUiTap();
                         startArtifactDungeon(selectedDungeonId, cfg.tier);
                       }}
-                      className={`flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] leading-relaxed font-black transition-all active:scale-95 ${
+                      className={`flex min-h-[38px] items-center justify-center gap-1 rounded-xl px-2 py-1.5 text-[10px] leading-relaxed font-black transition-all active:scale-95 ${
                         hasEnoughStamina
                           ? 'rpg-btn-gold cursor-pointer'
                           : 'cursor-not-allowed border border-slate-800 bg-slate-900 text-slate-500'
                       }`}
                     >
-                      <Swords className="h-3.5 w-3.5" />
-                      เข้าท้าทาย ({cfg.staminaCost} ⚡)
+                      <Swords className="h-3.5 w-3.5 shrink-0" />
+                      สู้ ({cfg.staminaCost}⚡)
                     </button>
 
                     <button
@@ -309,16 +335,33 @@ export function ArtifactDungeonModal() {
                       disabled={!isCleared || !hasEnoughStamina}
                       onClick={() => {
                         audioEngine.playUiTap();
-                        sweepArtifactDungeon(selectedDungeonId, cfg.tier);
+                        sweepArtifactDungeon(selectedDungeonId, cfg.tier, 1);
                       }}
-                      className={`flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-[11px] leading-relaxed font-black transition-all active:scale-95 ${
+                      className={`flex min-h-[38px] items-center justify-center gap-1 rounded-xl border px-2 py-1.5 text-[10px] leading-relaxed font-black transition-all active:scale-95 ${
                         isCleared && hasEnoughStamina
                           ? 'cursor-pointer border-cyan-400/60 bg-cyan-950/75 text-cyan-100 hover:border-cyan-300'
                           : 'cursor-not-allowed border-slate-800 bg-slate-900/70 text-slate-500'
                       }`}
                     >
-                      <FastForward className="h-3.5 w-3.5" />
-                      {isCleared ? `กวาดล้าง (${cfg.staminaCost} ⚡)` : 'ผ่านก่อนเพื่อกวาดล้าง'}
+                      <FastForward className="h-3.5 w-3.5 shrink-0" />
+                      {isCleared ? 'กวาด x1' : 'ล็อก'}
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={!isCleared || currentStamina < cfg.staminaCost * 3}
+                      onClick={() => {
+                        audioEngine.playUiTap();
+                        sweepArtifactDungeon(selectedDungeonId, cfg.tier, 3);
+                      }}
+                      className={`flex min-h-[38px] items-center justify-center gap-1 rounded-xl border px-2 py-1.5 text-[10px] leading-relaxed font-black transition-all active:scale-95 ${
+                        isCleared && currentStamina >= cfg.staminaCost * 3
+                          ? 'cursor-pointer border-amber-300/70 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30'
+                          : 'cursor-not-allowed border-slate-800 bg-slate-900/70 text-slate-500'
+                      }`}
+                    >
+                      <FastForward className="h-3.5 w-3.5 shrink-0" />
+                      {isCleared ? `กวาด x3` : 'ล็อก'}
                     </button>
                   </div>
                 </div>
@@ -352,8 +395,11 @@ export function ArtifactDungeonModal() {
               </span>
             </div>
 
-            <div className="mt-3 space-y-2">
-              {lastArtifactDropResult.items.map((item) => (
+            <div className="mt-3 max-h-[42dvh] space-y-2 overflow-y-auto pr-0.5">
+              {lastArtifactDropResult.items.map((item) => {
+                const bagItem = state.equipmentBag.find((b) => b.uid === item.uid);
+                const locked = bagItem?.isLocked ?? item.isLocked ?? false;
+                return (
                 <div
                   key={item.uid}
                   className={`flex items-center gap-2.5 rounded-2xl border p-2.5 ${
@@ -371,21 +417,35 @@ export function ArtifactDungeonModal() {
                     className="h-11 w-11 shrink-0 rounded-xl"
                   />
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <span className="truncate text-xs leading-relaxed font-black text-white">
-                        {item.nameTh}
-                      </span>
-                      <span
-                        className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[9px] font-black ${
-                          item.rarity === 'legendary'
-                            ? 'bg-amber-400 text-slate-950'
-                            : item.rarity === 'epic'
-                              ? 'bg-violet-400 text-slate-950'
-                              : 'bg-sky-400 text-slate-950'
+                    <div className="flex items-center justify-between gap-1.5">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <span className="truncate text-xs leading-relaxed font-black text-white">
+                          {item.nameTh}
+                        </span>
+                        <span
+                          className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[9px] font-black ${
+                            item.rarity === 'legendary'
+                              ? 'bg-amber-400 text-slate-950'
+                              : item.rarity === 'epic'
+                                ? 'bg-violet-400 text-slate-950'
+                                : 'bg-sky-400 text-slate-950'
+                          }`}
+                        >
+                          {item.rarity === 'legendary' ? '5★' : item.rarity === 'epic' ? '4★' : '3★'}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => toggleArtifactLock(item.uid)}
+                        className={`flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-lg border ${
+                          locked
+                            ? 'border-amber-300 bg-amber-500/25 text-amber-200'
+                            : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-amber-200'
                         }`}
+                        title={locked ? 'ปลดล็อก' : 'ล็อกป้องกันการย่อย'}
                       >
-                        {item.rarity === 'legendary' ? '5★' : item.rarity === 'epic' ? '4★' : '3★'}
-                      </span>
+                        {locked ? <Lock className="h-3 w-3" /> : <Unlock className="h-3 w-3" />}
+                      </button>
                     </div>
                     <p className="text-[9.5px] leading-relaxed text-amber-200/90">
                       {EQUIPMENT_SETS[item.setId].nameTh}
@@ -395,7 +455,8 @@ export function ArtifactDungeonModal() {
                     </p>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
 
             <button

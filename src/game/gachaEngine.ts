@@ -156,14 +156,14 @@ export function executeGachaPulls(input: ExecutePullsInput): ExecutePullsResult 
           if (curE < 6) {
             nextEidolons[heroId] = curE + 1;
             badgeText = 'EIDOLON UP!';
-            subText = `ปลดล็อก Eidolon E${curE + 1} · +50 เศษแสงดารา`;
+            subText = `✦ ปลดล็อกกลุ่มดาว C${curE + 1}! · +50 เศษแสงดารา`;
             stardustGained = 10;
             starlightDustGained += 50;
           } else {
             badgeText = 'MAX E6 (+40 SD)';
-            subText = 'ซ้ำเกิน E6 รับ +80 เศษแสงดารา';
+            subText = 'กลุ่มดาวเต็ม C6 · แปลงเป็น +80 เศษแสงดารา & +40 ละอองดาว';
             stardustGained = 40;
-            starlightDustGained += 80; // +50 dup 5★ + 30 Max E6 bonus
+            starlightDustGained += 80; // +50 dup 5★ + 30 Max C6 bonus
           }
         }
 
@@ -235,12 +235,12 @@ export function executeGachaPulls(input: ExecutePullsInput): ExecutePullsResult 
         if (curE < 6) {
           nextEidolons[heroDef.id] = curE + 1;
           badgeText = 'EIDOLON UP!';
-          subText = `ปลดล็อก Eidolon E${curE + 1} · +4 ละอองดาว`;
+          subText = `✦ ปลดล็อกกลุ่มดาว C${curE + 1}! · +4 ละอองดาว`;
           stardustGained = 4;
         } else {
           badgeText = 'MAX E6 (+40 SD)';
-          subText = 'ซ้ำเกิน E6 แปลงเป็น +10 ละอองดาว';
-          stardustGained = 10;
+          subText = 'กลุ่มดาวเต็ม C6 · แปลงเป็น +25 ละอองดาว & +20 เศษแสงดารา';
+          stardustGained = 25;
         }
       }
 

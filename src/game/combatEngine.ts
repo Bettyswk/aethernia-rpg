@@ -27,6 +27,10 @@ import {
   evaluateDragonRank,
 } from '../data/dragonRaid';
 import {
+  PARALLEL_RIFT_FLOORS,
+  type RiftBuffId,
+} from '../data/parallelRift';
+import {
   CAMPAIGN_STAGES,
   NIGHTMARE_ENEMY_SCALE_MULT,
   NIGHTMARE_REWARD_MULT,
@@ -65,6 +69,8 @@ export interface ActionOrderEntry {
 export interface HeroBattleStat {
   heroId: string;
   damageDealt: number;
+  directSkillDamage?: number;
+  reactionDamage?: number;
   damageTaken: number;
   healingAndShield: number;
 }
@@ -92,6 +98,7 @@ export type CombatMode =
   | 'raid'
   | 'trial'
   | 'astrea_story'
+  | 'parallel_rift'
   | 'exploration'
   | 'labyrinth'
   | 'artifact_dungeon'
@@ -111,6 +118,8 @@ export interface CombatSnapshot {
   stageCode: string;
   chapter: ChapterId;
   isBossChallenge: boolean;
+  parallelRiftFloor?: number;
+  parallelRiftHalf?: 1 | 2;
   energySuppressTurns: number;
   turn: number;
   sp: number;
@@ -143,6 +152,7 @@ export interface CombatCallbacks {
   onRaidFinished?: (payload: { bossIndex: number; difficultyLevel: number; totalDamage: number }) => void;
   onTrialCleared?: (heroId: string) => void;
   onAstreaStoryCleared?: (stageId: 'astrea_q1' | 'astrea_q2' | 'astrea_q3' | 'astrea_q4') => void;
+  onParallelRiftCleared?: (payload: { floor: number; stars: number }) => void;
   onExplorationWon?: (payload: { chapter: ChapterId; isBoss: boolean }) => void;
   onWeaknessBreak?: () => void;
   onElementalReaction?: () => void;
@@ -261,17 +271,28 @@ function createRuntimeHero(
 ): HeroRuntimeState {
   const stats = computeHeroTotalStats(def, level, loadout, equipmentBag, eidolonLevel, equippedWeapon, bondLevel);
   const startStacks = def.id === 'mordred' && level >= 20 ? 2 : 0;
+  const isDps =
+    def.path === 'striker' ||
+    def.path === 'marksman' ||
+    def.path === 'arcanist' ||
+    def.path === 'reaver';
+  const c1GaugeBonus = eidolonLevel >= 1 && !isDps ? 1500 : 0;
   const startGauge =
-    def.id === 'fenris' && level >= 20
+    (def.id === 'fenris' && level >= 20
       ? 9500
       : def.id === 'seraphine' && level >= 20
         ? 2500
-        : 0;
-  const startEnergy =
+        : 0) + c1GaugeBonus;
+  const baseStartEnergy =
     def.id === 'aurora' && level >= 20
       ? Math.min(def.ultimate.maxEnergy, 60)
       : 30;
-  const deathSaveReady = def.id === 'caleb' && level >= 20;
+  const startEnergy = Math.min(
+    def.ultimate.maxEnergy,
+    baseStartEnergy + (eidolonLevel >= 1 ? 20 : 0),
+  );
+  const deathSaveReady =
+    (def.id === 'caleb' && level >= 20) || (def.path === 'warden' && eidolonLevel >= 6);
 
   return {
     id: def.id,
@@ -281,7 +302,7 @@ function createRuntimeHero(
     atk: stats.atk,
     def: stats.def,
     speed: stats.speed,
-    critRate: stats.critRate,
+    critRate: stats.critRate + (eidolonLevel >= 1 && isDps ? 0.1 : 0),
     critDmg: stats.critDmg,
     breakEffect: stats.breakEffect,
     energyRegen: stats.energyRegen,
@@ -359,6 +380,12 @@ class CombatEngine {
   private combatMode: CombatMode = 'campaign';
   private activeTrialHeroId: string | null = null;
   private activeAstreaStoryStageId: 'astrea_q1' | 'astrea_q2' | 'astrea_q3' | 'astrea_q4' | null = null;
+  private activeRiftFloor = 1;
+  private activeRiftHalf: 1 | 2 = 1;
+  private activeRiftTeamBIds: string[] = [];
+  private activeRiftBuffId: RiftBuffId | null = null;
+  private riftAnyHeroDied = false;
+  private campfireBuffBattles = 0;
   private activeLabyrinthRoom = 1;
   private activeLabyrinthBlessings: LabyrinthBlessingId[] = [];
   private activeArtifactDungeonId: ArtifactDungeonId = 'solar_astral_sanctum';
@@ -442,6 +469,10 @@ class CombatEngine {
     if (this.externalPause === paused) return;
     this.externalPause = paused;
     this.emit();
+  }
+
+  setCampfireBuffBattles(count: number): void {
+    this.campfireBuffBattles = Math.max(0, count);
   }
 
   isExternalPaused(): boolean {
@@ -539,6 +570,8 @@ class CombatEngine {
       stageCode: stage.code,
       chapter: stage.chapter,
       isBossChallenge: this.isBossChallenge,
+      parallelRiftFloor: this.combatMode === 'parallel_rift' ? this.activeRiftFloor : undefined,
+      parallelRiftHalf: this.combatMode === 'parallel_rift' ? this.activeRiftHalf : undefined,
       energySuppressTurns: this.energySuppressTurns,
       turn: this.turn,
       sp: this.sp,
@@ -753,6 +786,77 @@ class CombatEngine {
     this.setActionBanner('ultimate', '✦ บทตำนานปฐมเทพี: แอสเทรียร่วมต่อสู้ในทีม!');
     this.pushLog('system', `✦ [เควสต์ปฐมเทพี] แอสเทรีย (Trial Lv.80) เข้าร่วมทีมพร้อมพลังงานเต็ม 100%!`);
     this.emit();
+  }
+
+  /**
+   * Starts a 2-Team Parallel Rift Endgame challenge (Half 1 Team A -> Half 2 Team B).
+   */
+  startParallelRiftBattle(floor: number, teamAIds: string[], teamBIds: string[]): void {
+    const spec = PARALLEL_RIFT_FLOORS.find((f) => f.floor === floor) ?? PARALLEL_RIFT_FLOORS[0];
+    this.combatMode = 'parallel_rift';
+    this.activeRiftFloor = spec.floor;
+    this.activeRiftHalf = 1;
+    this.activeRiftTeamBIds = [...teamBIds];
+    this.activeRiftBuffId = spec.buffId;
+    this.riftAnyHeroDied = false;
+    this.isBossChallenge = spec.halfA.isBoss;
+    this.energySuppressTurns = 0;
+    this.reactionAmpTurns = 0;
+    this.abyssalZoneTurns = 0;
+    this.primordialDomainTurns = 0;
+    this.fieldReactionCount = 0;
+    this.starfallMarkedEnemyIds.clear();
+    this.ultimateQueue = [];
+    this.followUpQueue = [];
+    this.sp = INITIAL_SP;
+    soundEngine.setBossMode(spec.halfA.isBoss);
+
+    this.deployCustomRiftParty(teamAIds, spec.buffId);
+    this.spawnRiftHalfEnemies(spec.halfA, `rift_${spec.floor}_a`);
+    this.battleStatsMap = {};
+    this.battleStartTurn = this.turn;
+    this.setActionBanner('ultimate', `🌀 รอยแยกคู่ขนาน ชั้น ${spec.floor} — ห้องมิติที่ 1 (ทีม A)`);
+    this.pushLog('system', `🌀 [รอยแยกคู่ขนาน ชั้น ${spec.floor}] ห้องมิติที่ 1 (ทีม A) · บัฟ: ${spec.buffTitleTh}`);
+    this.emit();
+  }
+
+  private deployCustomRiftParty(heroIds: string[], buffId: RiftBuffId | null): void {
+    const validIds = heroIds.filter((id) => Boolean(CHARACTER_MAP[id])).slice(0, 4);
+    this.heroes = validIds.map((id) => {
+      const def = CHARACTER_MAP[id];
+      const equippedUid = this.heroEquippedWeapons[id];
+      const wpn = equippedUid ? this.weaponBag.find((w) => w.uid === equippedUid) ?? null : null;
+      const runtime = createRuntimeHero(
+        def,
+        this.heroLevels[id] ?? 1,
+        this.heroEquipment[id],
+        this.equipmentBag,
+        this.heroEidolons[id] ?? 0,
+        wpn,
+      );
+      if (buffId === 'shield_heal_amp') {
+        runtime.shieldHp = Math.round(runtime.maxHp * 0.25);
+      }
+      return runtime;
+    });
+  }
+
+  private spawnRiftHalfEnemies(
+    half: { chapter: ChapterId; isBoss: boolean; enemyScale: number },
+    prefix: string,
+  ): void {
+    const pool = CHAPTER_ENEMIES[half.chapter] ?? CHAPTER_ENEMIES[1];
+    if (half.isBoss) {
+      const bossDef = CHAPTER_BOSSES[half.chapter] ?? CHAPTER_BOSSES[1];
+      const boss = createRuntimeEnemy(bossDef, `${prefix}_boss`, half.enemyScale, bossDef.nameTh, 3000);
+      if (boss.bossMechanicId === 'nox_aeternum') boss.bossPhase = 1;
+      const guard = createRuntimeEnemy(pool[0], `${prefix}_g1`, half.enemyScale * 0.72, pool[0].nameTh, 1800);
+      this.enemies = [boss, guard];
+    } else {
+      this.enemies = pool.slice(0, 3).map((eDef, idx) =>
+        createRuntimeEnemy(eDef, `${prefix}_e${idx}`, half.enemyScale, eDef.nameTh, 1800 + idx * 1000),
+      );
+    }
   }
 
   exitTrialBattle(): void {
@@ -1477,6 +1581,40 @@ class CombatEngine {
 
   private executeNextStep(): void {
     if (this.getAliveEnemies().length === 0) {
+      if (this.combatMode === 'parallel_rift') {
+        const spec =
+          PARALLEL_RIFT_FLOORS.find((f) => f.floor === this.activeRiftFloor) ??
+          PARALLEL_RIFT_FLOORS[0];
+        if (this.activeRiftHalf === 1) {
+          this.activeRiftHalf = 2;
+          this.isBossChallenge = spec.halfB.isBoss;
+          this.ultimateQueue = [];
+          this.followUpQueue = [];
+          this.sp = INITIAL_SP;
+          soundEngine.setBossMode(spec.halfB.isBoss);
+          this.deployCustomRiftParty(this.activeRiftTeamBIds, spec.buffId);
+          this.spawnRiftHalfEnemies(spec.halfB, `rift_${spec.floor}_b`);
+          this.setActionBanner('ultimate', `🌀 ผ่านครึ่งแรก! ส่งทีม B เข้าห้องมิติที่ 2 (ชั้น ${spec.floor})`);
+          this.pushLog('system', `🌀 [รอยแยกคู่ขนาน ชั้น ${spec.floor}] ผ่านห้องมิติที่ 1! ส่งทีม B ลุยห้องมิติที่ 2 ต่อทันที!`);
+          this.emit();
+          return;
+        }
+        const turnsUsed = Math.max(1, this.turn - this.battleStartTurn);
+        const stars = turnsUsed <= 24 && !this.riftAnyHeroDied ? 3 : turnsUsed <= 36 ? 2 : 1;
+        const clearedFloor = this.activeRiftFloor;
+        this.combatMode = 'campaign';
+        this.activeRiftBuffId = null;
+        this.isBossChallenge = false;
+        this.ultimateQueue = [];
+        this.followUpQueue = [];
+        this.rebuildActiveHeroes(true);
+        this.spawnWave(1, false);
+        this.pushLog('system', `🏆 พิชิต รอยแยกคู่ขนาน ชั้น ${clearedFloor} ครบ 2 ครึ่ง! (${stars}★ · ${turnsUsed} เทิร์น)`);
+        this.callbacks.onParallelRiftCleared?.({ floor: clearedFloor, stars });
+        this.emit();
+        return;
+      }
+
       if (this.combatMode === 'astrea_story') {
         const clearedStageId = this.activeAstreaStoryStageId;
         this.combatMode = 'campaign';
@@ -1648,6 +1786,16 @@ class CombatEngine {
     }
 
     if (this.getAliveHeroes().length === 0) {
+      if (this.combatMode === 'parallel_rift') {
+        this.combatMode = 'campaign';
+        this.activeRiftBuffId = null;
+        this.isBossChallenge = false;
+        this.rebuildActiveHeroes(true);
+        this.spawnWave(1, false);
+        this.pushLog('system', `พ่ายแพ้ในรอยแยกคู่ขนาน ชั้น ${this.activeRiftFloor} (ห้องมิติที่ ${this.activeRiftHalf}) — ปรับทีม A/B แล้วลองใหม่!`);
+        this.emit();
+        return;
+      }
       if (this.combatMode === 'astrea_story') {
         this.combatMode = 'campaign';
         this.activeAstreaStoryStageId = null;
@@ -1949,7 +2097,13 @@ class CombatEngine {
   private getMultipliers(def: CharacterDefinition) {
     const levels = this.heroSkillLevels[def.id] ?? createDefaultSkillLevels();
     const eidolon = this.heroEidolons[def.id] ?? 0;
-    return getEffectiveSkillMultipliers(def, levels, eidolon);
+    const base = getEffectiveSkillMultipliers(def, levels, eidolon);
+    // C3: +18% Skill Multiplier | C5: +25% Ultimate Multiplier
+    return {
+      ...base,
+      skill: eidolon >= 3 ? Number((base.skill * 1.18).toFixed(3)) : base.skill,
+      ultimate: eidolon >= 5 ? Number((base.ultimate * 1.25).toFixed(3)) : base.ultimate,
+    };
   }
 
   private executeBasicAtk(hero: HeroRuntimeState, def: CharacterDefinition): void {
@@ -2000,6 +2154,20 @@ class CombatEngine {
     this.setActionBanner('skill', `${def.name} ใช้สกิล: ${def.skill.nameTh}`);
     audioEngine.playHeroSkillSfx(def.id, def.element, def.weaponType, false);
     const mults = this.getMultipliers(def);
+    const cLv = this.heroEidolons[def.id] ?? 0;
+    // C4: Bonus Energy on Skill cast (+8 EN for DPS, +10 EN for Support/Tank/Healer)
+    if (cLv >= 4) {
+      const isDpsRole =
+        def.path === 'striker' || def.path === 'marksman' || def.path === 'arcanist' || def.path === 'reaver';
+      this.gainEnergy(hero, isDpsRole ? 8 : 10);
+    }
+    // C2 Sovereign: Extra +10% team ATK buff on Skill
+    if (cLv >= 2 && def.path === 'sovereign') {
+      this.getAliveHeroes().forEach((a) => {
+        a.atkBuffPct = Math.max(a.atkBuffPct, 0.1 + a.atkBuffPct * 0.5);
+        a.atkBuffTurns = Math.max(a.atkBuffTurns, 2);
+      });
+    }
 
     // Luciana: Team DEF Shield + Cleanse
     if (def.id === 'luciana') {
@@ -2224,6 +2392,15 @@ class CombatEngine {
     hero.energy = 0;
     this.setActionBanner('ultimate', `${def.name} ปลดปล่อยอัลติเมท: ${def.ultimate.nameTh}`);
     audioEngine.playHeroSkillSfx(def.id, def.element, def.weaponType, true);
+    const ultConstellation = this.heroEidolons[def.id] ?? 0;
+    // C6 Tank/Sovereign: Grant +25% CRIT DMG to all 4 allies on Ultimate!
+    if (ultConstellation >= 6 && (def.path === 'vanguard' || def.path === 'sovereign')) {
+      this.getAliveHeroes().forEach((a) => {
+        a.critDmgBuffPct = Math.max(a.critDmgBuffPct, 0.25);
+        a.critDmgBuffTurns = Math.max(a.critDmgBuffTurns, 2);
+      });
+      this.pushLog('talent', `✦ [กลุ่มดาว C6] ${def.name} มอบบัฟ CRIT DMG +25% ให้เพื่อนทั้งทีม (2 เทิร์น)!`);
+    }
 
     // Glacial Bastion 4-piece Set Effect: Grant 18% Max HP team shield after casting Ultimate!
     if (this.hero4pcSets[hero.id]?.has('glacial_bastion')) {
@@ -2538,6 +2715,19 @@ class CombatEngine {
     }
 
     let passiveDmgBonus = 1.0 + hero.dmgBonusPct;
+    const heroCLv = this.heroEidolons[def.id] ?? 0;
+    const isHeroDps =
+      def.path === 'striker' || def.path === 'marksman' || def.path === 'arcanist' || def.path === 'reaver';
+    if (this.combatMode === 'parallel_rift') {
+      if (this.activeRiftBuffId === 'shield_heal_amp' && hero.shieldHp > 0) passiveDmgBonus += 0.25;
+      if (this.activeRiftBuffId === 'ult_amp' && this.activeActorIsUltimate) passiveDmgBonus += 0.35;
+    }
+    if (heroCLv >= 6 && isHeroDps && this.activeActorIsUltimate) {
+      passiveDmgBonus += 0.3; // C6 DPS: +30% Ultimate DMG
+    }
+    if (heroCLv >= 2 && (def.id === 'astrea' || def.id === 'raven')) {
+      defIgnore = Math.min(1, defIgnore + 0.18); // C2 Astrea/Raven: +18% DEF Ignore
+    }
     if (this.primordialDomainTurns > 0) {
       passiveDmgBonus += 0.3; // Astrea's Primordial Dimension: +30% team DMG
     }
@@ -2578,6 +2768,11 @@ class CombatEngine {
     );
 
     this.applyDamageToEnemy(enemy, damage, hero);
+    // C6 DPS: Bonus 25% True DMG repeat strike!
+    if (heroCLv >= 6 && isHeroDps && enemy.alive && damage > 0) {
+      const c6TrueDmg = Math.max(10, Math.round(damage * 0.25));
+      this.applyDamageToEnemy(enemy, c6TrueDmg, hero);
+    }
     soundEngine.playAttack(def.element);
 
     if (enemy.reflectMode && hero.alive && damage > 0) {
@@ -2594,6 +2789,11 @@ class CombatEngine {
       }
       let reactBonus = this.reactionAmpTurns > 0 ? 1.35 : 1.0;
       if (this.abyssalZoneTurns > 0) reactBonus += 0.2; // Lorelei's Abyssal Zone: +20% elemental reaction damage
+      if (this.combatMode === 'parallel_rift' && this.activeRiftBuffId === 'reaction_amp') reactBonus += 0.38;
+      if (heroCLv >= 4 && isHeroDps) reactBonus += 0.2; // C4 DPS: +20% Elemental Reaction DMG
+      if (this.heroes.some((h) => h.alive && (this.heroEidolons[h.id] ?? 0) >= 4 && CHARACTER_MAP[h.id]?.path === 'sovereign')) {
+        reactBonus += 0.15; // C4 Support: +15% Team Reaction DMG
+      }
       if (this.combatMode === 'tower' && this.activeTowerAnomaly === 'reaction_boost') reactBonus += 0.45;
       if (hasPassive(hero, 'caleb_p2_crit_fire_reaction') && def.element === 'fire') reactBonus += 0.35;
       if (hasPassive(hero, 'electra_p2_overload_shock_40')) reactBonus += 0.4;
@@ -3041,7 +3241,11 @@ class CombatEngine {
   ): { damage: number; isCrit: boolean } {
     const hasVoid4pc = Boolean(this.hero4pcSets[hero.id]?.has('void_stalker'));
     const voidStacks = hasVoid4pc ? (this.voidStalkerStacks[hero.id] ?? 0) : 0;
-    const effectiveAtk = hero.atk * (1 + hero.atkBuffPct + voidStacks * 0.08);
+    const campfireAtkBonus =
+      this.campfireBuffBattles > 0 && (this.combatMode === 'campaign' || this.combatMode === 'exploration')
+        ? 0.15
+        : 0;
+    const effectiveAtk = hero.atk * (1 + hero.atkBuffPct + voidStacks * 0.08 + campfireAtkBonus);
     const totalDefIgnore = Math.min(0.85, defIgnore + (hasVoid4pc && this.activeActorIsUltimate ? 0.2 : 0));
     const effectiveDef = enemy.def * (1 - totalDefIgnore);
     const defMult = 120 / (120 + effectiveDef);
@@ -3077,7 +3281,13 @@ class CombatEngine {
       damage = Math.round(damage * 1.4);
     }
     if (attackerId && damage > 0) {
-      this.ensureHeroStat(attackerId).damageDealt += damage;
+      const stat = this.ensureHeroStat(attackerId);
+      stat.damageDealt += damage;
+      if (this.latestActionBanner?.kind === 'reaction') {
+        stat.reactionDamage = (stat.reactionDamage ?? 0) + damage;
+      } else {
+        stat.directSkillDamage = (stat.directSkillDamage ?? 0) + damage;
+      }
     }
     if (this.combatMode === 'raid' || this.combatMode === 'dragon_raid') {
       this.raidTotalDamage += damage;

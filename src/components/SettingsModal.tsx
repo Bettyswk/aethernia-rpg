@@ -740,9 +740,9 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
             <div className="space-y-3">
               {/* Save Backup */}
               <div className="space-y-2 rounded-xl border border-amber-400/35 bg-slate-950/80 p-2.5">
-                <p className="flex items-center gap-1 text-[10.5px] font-bold text-amber-200">
+                <p className="flex items-center gap-1 text-[10.5px] leading-relaxed font-bold text-amber-200">
                   <Download className="h-3.5 w-3.5 text-amber-300" />
-                  สำรองและย้ายเซฟ (Save Backup · JSON/Base64)
+                  สำรองและย้ายเซฟ (AETH13 บีบอัด + Checksum)
                 </p>
                 <div className="grid grid-cols-2 gap-1.5">
                   <button
@@ -773,7 +773,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                       value={importInput}
                       onChange={(e) => setImportInput(e.target.value)}
                       rows={3}
-                      placeholder="วางรหัสเซฟ AETH1:... หรือ JSON ที่นี่"
+                      placeholder="วางรหัสเซฟ AETH13:... (หรือ AETH1:... / JSON แบบเก่า)"
                       className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2 font-mono text-[10px] text-amber-100 placeholder:text-slate-500 focus:border-amber-300 focus:outline-none"
                     />
                     <button

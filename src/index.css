@@ -90,11 +90,24 @@
 html[data-graphics='low'] .arcane-glass,
 html[data-graphics='low'] .arcane-capsule,
 html[data-graphics='low'] [class*='backdrop-blur'],
+html[data-graphics='medium'] .arcane-glass,
+html[data-graphics='medium'] .arcane-capsule,
+html[data-graphics='medium'] [class*='backdrop-blur'],
 html[data-glass-blur='off'] .arcane-glass,
 html[data-glass-blur='off'] .arcane-capsule,
 html[data-glass-blur='off'] [class*='backdrop-blur'] {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
+}
+
+html[data-graphics='low'] .arcane-glass,
+html[data-graphics='medium'] .arcane-glass {
+  background: rgba(8, 12, 24, 0.94) !important;
+}
+
+html[data-graphics='low'] .arcane-capsule,
+html[data-graphics='medium'] .arcane-capsule {
+  background: rgba(9, 14, 28, 0.93) !important;
 }
 
 html[data-bloom='off'] .shimmer-5star::after {
@@ -118,10 +131,65 @@ html[data-graphics='low'] .animate-arcane-pulse {
   animation: none !important;
 }
 
-html[data-graphics='medium'] .arcane-glass,
-html[data-graphics='medium'] .arcane-capsule {
-  backdrop-filter: blur(4px) !important;
-  -webkit-backdrop-filter: blur(4px) !important;
+/* Celestial Luxury Design System (GPU-Only, Zero Heavy Shadows in Lists) */
+.celestial-card {
+  background: linear-gradient(180deg, rgba(14, 22, 42, 0.94) 0%, rgba(7, 11, 22, 0.96) 100%);
+  border: 1px solid rgba(251, 191, 36, 0.36);
+  box-shadow: inset 0 1px 0 rgba(254, 240, 138, 0.14);
+}
+
+.rarity-mythic {
+  border: 1px solid rgba(244, 114, 182, 0.8);
+  background: linear-gradient(135deg, rgba(88, 28, 135, 0.42) 0%, rgba(15, 23, 42, 0.94) 50%, rgba(180, 83, 9, 0.35) 100%);
+}
+
+.rarity-5star {
+  border: 1px solid rgba(251, 191, 36, 0.65);
+}
+
+.rarity-4star {
+  border: 1px solid rgba(192, 132, 252, 0.55);
+}
+
+.rarity-3star {
+  border: 1px solid rgba(56, 189, 248, 0.45);
+}
+
+.cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 76px;
+}
+
+@keyframes red-dot-heartbeat {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.22);
+    opacity: 0.78;
+  }
+}
+
+.red-dot-pulse {
+  animation: red-dot-heartbeat 1.8s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes modal-gpu-enter {
+  from {
+    transform: translateY(10px) scale(0.97);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+.modal-enter {
+  animation: modal-gpu-enter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
 }
 
 /* 5-Star Golden Shimmer */

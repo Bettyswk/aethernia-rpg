@@ -42,6 +42,7 @@ import {
 import { EIDOLON_TRACK } from '../data/gacha';
 import { FACTIONS, PATHS, WEAPON_TYPES, type ElementId } from '../data/lore';
 import { computeWeaponBaseStats, WEAPON_MAP } from '../data/weapons';
+import { getHeroConstellations } from '../data/constellations';
 import { WeaponArtwork } from '../components/WeaponArtwork';
 import { isPassiveUnlocked } from '../game/combatEngine';
 import {
@@ -87,6 +88,7 @@ export function CharactersView() {
     resonanceLevel,
     effectiveHeroLevels,
     getHeroResetRefund,
+    getWeeklyFreeResetsLeft,
     resetHeroLevel,
     quickEquipHero,
     unequipAllHero,
@@ -100,8 +102,9 @@ export function CharactersView() {
 
   const [selectedId, setSelectedId] = useState<string>(() => ownedCharacters[0]?.id ?? '');
   const [detailTab, setDetailTab] = useState<
-    'overview' | 'skills' | 'weapon' | 'equipment' | 'bond' | 'chronicle'
+    'overview' | 'skills' | 'weapon' | 'equipment' | 'constellation' | 'bond' | 'chronicle'
   >('overview');
+  const [selectedConstellationLv, setSelectedConstellationLv] = useState<1 | 2 | 3 | 4 | 5 | 6>(1);
   const [selectedSkillKey, setSelectedSkillKey] = useState<keyof HeroSkillLevels>('skill');
   const [activeSlot, setActiveSlot] = useState<EquipSlot | null>(null);
   const [imgError, setImgError] = useState(false);
@@ -396,21 +399,23 @@ export function CharactersView() {
 
             {/* Name, Badges & Pills */}
             <div className="mt-2.5 flex flex-wrap items-center justify-center gap-1.5">
-              <h2 className="font-display text-lg font-black text-white">{def.name}</h2>
+              <h2 className="font-display text-lg leading-relaxed font-black text-white">{def.name}</h2>
               <span
-                className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] font-black ${
-                  def.rarity === 5
-                    ? 'bg-amber-400/20 text-amber-300'
-                    : 'bg-violet-500/25 text-violet-200'
+                className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] font-black tabular-nums ${
+                  def.isMythic
+                    ? 'rarity-mythic text-amber-100'
+                    : def.rarity === 5
+                      ? 'bg-amber-400/20 text-amber-300'
+                      : 'bg-violet-500/25 text-violet-200'
                 }`}
               >
-                {def.rarity}★{def.rarity === 5 && !def.isLimited ? ' ถาวร' : ''}
+                {def.isMythic ? '✦ MYTHIC 5★' : `${def.rarity}★${def.rarity === 5 && !def.isLimited ? ' ถาวร' : ''}`}
               </span>
               <span className="tabular-nums rounded-md bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
                 Lv.{level}
               </span>
-              <span className="rounded-md bg-fuchsia-500/25 px-1.5 py-0.5 font-mono text-[10px] font-bold text-fuchsia-200">
-                E{eidolonLevel}
+              <span className="tabular-nums rounded-md bg-fuchsia-500/25 px-1.5 py-0.5 font-mono text-[10px] font-bold text-fuchsia-200">
+                C{eidolonLevel}
               </span>
             </div>
 
@@ -486,15 +491,16 @@ export function CharactersView() {
           </div>
         </div>
 
-        {/* 6 Clean Sub-Tabs (Stats, Skills, Weapon, Artifacts, Bond, Chronicles & Eidolon) */}
-        <div className="grid grid-cols-6 gap-1">
+        {/* 7 Clean Sub-Tabs (Stats, Skills, Weapon, Artifacts, Constellations C1-C6, Bond, Chronicles) */}
+        <div className="flex gap-1 overflow-x-auto pb-0.5">
           {(
             [
               ['overview', 'สถานะ', Info],
               ['skills', 'สกิล', BookOpen],
               ['weapon', 'อาวุธ', Sword],
               ['equipment', 'อาร์ติฯ', Shield],
-              ['bond', 'สายสัมพันธ์', Heart],
+              ['constellation', 'กลุ่มดาว', Sparkles],
+              ['bond', 'สัมพันธ์', Heart],
               ['chronicle', 'ประวัติ', ScrollText],
             ] as const
           ).map(([key, label, Icon]) => {
@@ -504,7 +510,7 @@ export function CharactersView() {
                 key={key}
                 type="button"
                 onClick={() => setDetailTab(key)}
-                className={`flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl border py-1.5 text-[9px] font-bold transition-all ${
+                className={`flex min-w-[54px] flex-1 shrink-0 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl border py-1.5 text-[9px] leading-relaxed font-bold transition-all ${
                   active
                     ? 'border-amber-400/65 bg-amber-500/20 text-amber-200 shadow-[0_0_10px_rgba(251,191,36,0.2)]'
                     : 'border-slate-800 bg-slate-900/80 text-slate-400 hover:text-slate-200'
@@ -538,6 +544,166 @@ export function CharactersView() {
             </button>
           </div>
         )}
+
+        {/* TAB: Astral Constellations C1-C6 (6-Star Orbital SVG Ring) */}
+        {detailTab === 'constellation' && (() => {
+          const cNodes = getHeroConstellations(def);
+          const currentC = Math.max(
+            state.constellations?.[def.id] ?? 0,
+            state.heroEidolons[def.id] ?? 0,
+          );
+          const activeNode =
+            cNodes.find((n) => n.level === selectedConstellationLv) ?? cNodes[0];
+          const ringPoints = [
+            { x: 110, y: 26 },
+            { x: 180, y: 66 },
+            { x: 180, y: 146 },
+            { x: 110, y: 186 },
+            { x: 40, y: 146 },
+            { x: 40, y: 66 },
+          ];
+          return (
+            <div className="space-y-2.5">
+              <div className="arcane-glass rounded-2xl border-amber-400/40 bg-gradient-to-b from-[#0b1228] to-[#070b16] p-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-xs leading-relaxed font-black text-amber-200">
+                      กลุ่มดาวดาราจักร (Astral Constellations)
+                    </p>
+                    <p className="text-[9.5px] leading-relaxed text-slate-400">
+                      ปลดล็อกอัตโนมัติเมื่อสุ่มได้ตัวละครซ้ำ (สูงสุด C6)
+                    </p>
+                  </div>
+                  <span className="rounded-full border border-amber-300/60 bg-amber-500/20 px-2.5 py-0.5 font-mono text-xs font-black text-amber-200">
+                    C{currentC} / 6
+                  </span>
+                </div>
+
+                {/* 6-Star SVG Constellation Ring */}
+                <div className="relative mx-auto my-2 flex h-[212px] w-[220px] items-center justify-center">
+                  <svg viewBox="0 0 220 212" className="h-full w-full">
+                    <circle
+                      cx="110"
+                      cy="106"
+                      r="80"
+                      fill="none"
+                      stroke="rgba(251,191,36,0.22)"
+                      strokeWidth="1.5"
+                      strokeDasharray="5 5"
+                    />
+                    <circle
+                      cx="110"
+                      cy="106"
+                      r="46"
+                      fill="rgba(251,191,36,0.06)"
+                      stroke="rgba(56,189,248,0.28)"
+                      strokeWidth="1"
+                    />
+                    {ringPoints.map((pt, idx) => {
+                      const nextPt = ringPoints[(idx + 1) % ringPoints.length];
+                      const lit = currentC > idx;
+                      return (
+                        <line
+                          key={idx}
+                          x1={pt.x}
+                          y1={pt.y}
+                          x2={nextPt.x}
+                          y2={nextPt.y}
+                          stroke={lit ? 'rgba(251,191,36,0.85)' : 'rgba(148,163,184,0.25)'}
+                          strokeWidth={lit ? 2.2 : 1.2}
+                        />
+                      );
+                    })}
+                    {cNodes.map((node, idx) => {
+                      const pt = ringPoints[idx];
+                      const unlocked = currentC >= node.level;
+                      const selected = selectedConstellationLv === node.level;
+                      return (
+                        <g
+                          key={node.code}
+                          onClick={() => setSelectedConstellationLv(node.level)}
+                          className="cursor-pointer"
+                        >
+                          <circle
+                            cx={pt.x}
+                            cy={pt.y}
+                            r={selected ? 21 : 17}
+                            fill={
+                              unlocked
+                                ? 'rgba(251,191,36,0.26)'
+                                : selected
+                                  ? 'rgba(56,189,248,0.2)'
+                                  : 'rgba(15,23,42,0.92)'
+                            }
+                            stroke={
+                              selected
+                                ? '#fde047'
+                                : unlocked
+                                  ? '#fbbf24'
+                                  : 'rgba(148,163,184,0.45)'
+                            }
+                            strokeWidth={selected ? 2.6 : 1.6}
+                          />
+                          <text
+                            x={pt.x}
+                            y={pt.y + 4}
+                            textAnchor="middle"
+                            fill={unlocked ? '#fef08a' : '#94a3b8'}
+                            fontSize="11"
+                            fontWeight="900"
+                          >
+                            {node.code}
+                          </text>
+                        </g>
+                      );
+                    })}
+                    <text
+                      x="110"
+                      y="104"
+                      textAnchor="middle"
+                      fill="#fde68a"
+                      fontSize="12"
+                      fontWeight="900"
+                    >
+                      {def.name}
+                    </text>
+                    <text
+                      x="110"
+                      y="120"
+                      textAnchor="middle"
+                      fill="#94a3b8"
+                      fontSize="9"
+                      fontWeight="700"
+                    >
+                      แตะดาวเพื่อดูผล
+                    </text>
+                  </svg>
+                </div>
+
+                {/* Active Constellation Node Detail Card */}
+                <div className="rounded-xl border border-amber-400/35 bg-slate-950/85 p-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[11px] leading-relaxed font-black text-amber-200">
+                      {activeNode.code} · {activeNode.titleTh}
+                    </p>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[8.5px] leading-relaxed font-black ${
+                        currentC >= activeNode.level
+                          ? 'bg-emerald-500/25 text-emerald-300'
+                          : 'bg-slate-800 text-slate-400'
+                      }`}
+                    >
+                      {currentC >= activeNode.level ? 'ปลดล็อกแล้ว ✓' : 'ยังไม่ปลดล็อก'}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[10.5px] leading-relaxed text-slate-200">
+                    {activeNode.descTh}
+                  </p>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* TAB: Character Affinity / Bond Lv.1-10 */}
         {detailTab === 'bond' && (
@@ -1639,7 +1805,15 @@ export function CharactersView() {
             </div>
 
             <p className="mt-2.5 text-xs leading-relaxed text-slate-200">
-              ยืนยันรีเซ็ต <strong className="text-amber-200">{def.name}</strong> (Lv.{rawLevel} → Lv.1) และรีเซ็ตสกิลทั้งหมดหรือไม่? (ฟรี ไม่มีค่าใช้จ่าย)
+              ยืนยันรีเซ็ต <strong className="text-amber-200">{def.name}</strong> (Lv.{rawLevel} → Lv.1) และรีเซ็ตสกิลทั้งหมดหรือไม่?
+            </p>
+            <p className="mt-1 text-[10px] leading-relaxed text-cyan-300">
+              ✦ กลุ่มดาว C1–C6, อาวุธที่สวมใส่, อาร์ติแฟกต์ และสายสัมพันธ์จะยังคงอยู่ครบถ้วน
+            </p>
+            <p className="mt-1 font-mono text-[10px] leading-relaxed text-amber-300">
+              {getWeeklyFreeResetsLeft() > 0
+                ? `สิทธิ์รีเซ็ตฟรีสัปดาห์นี้เหลือ: ${getWeeklyFreeResetsLeft()}/3 ครั้ง`
+                : 'ใช้สิทธิ์ฟรีครบ 3/3 ครั้งแล้ว · ค่าธรรมเนียมรีเซ็ต 500 Gold'}
             </p>
 
             <div className="mt-3 space-y-1.5 rounded-2xl border border-amber-400/35 bg-slate-950/85 p-3 text-xs">
@@ -1682,7 +1856,7 @@ export function CharactersView() {
                 }}
                 className="rpg-btn-gold min-h-[40px] cursor-pointer rounded-xl text-xs font-black"
               >
-                ยืนยันรีเซ็ต (ฟรี)
+                {getWeeklyFreeResetsLeft() > 0 ? 'ยืนยันรีเซ็ต (ฟรี)' : 'ยืนยัน (500 Gold)'}
               </button>
             </div>
           </div>

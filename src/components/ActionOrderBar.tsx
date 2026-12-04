@@ -35,14 +35,14 @@ export function ActionOrderBar({ entries, activeActorId, isLowGfx = false }: Act
           return (
             <div
               key={`${entry.id}_${idx}`}
-              className={`relative flex items-center gap-1.5 rounded-xl border px-1.5 py-1 transition-all duration-200 ${
+              className={`relative flex items-center gap-1.5 rounded-xl border px-1.5 py-1 transition-[transform,opacity] duration-200 ${
                 isCurrent
-                  ? `scale-[1.04] border-amber-300 bg-gradient-to-r from-amber-500/30 via-slate-950/90 to-slate-950/85 ${
-                      isLowGfx ? '' : 'shadow-[0_0_14px_rgba(251,191,36,0.65)]'
+                  ? `scale-[1.05] border-amber-300 bg-gradient-to-r from-amber-500/35 via-slate-950/94 to-slate-950/90 ${
+                      isLowGfx ? '' : 'shadow-[0_0_12px_rgba(251,191,36,0.55)]'
                     }`
                   : entry.isHero
-                    ? 'border-sky-400/35 bg-slate-950/75'
-                    : 'border-rose-500/35 bg-rose-950/65'
+                    ? 'border-sky-400/35 bg-slate-950/88'
+                    : 'border-rose-500/35 bg-rose-950/82'
               } ${isLowGfx ? '' : 'backdrop-blur-sm'}`}
             >
               {/* Active Turn Golden Pointer */}

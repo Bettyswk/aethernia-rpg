@@ -28,6 +28,7 @@ import { McAvatar } from '../components/McAvatar';
 import { WeeklyRaidView } from '../components/WeeklyRaidView';
 import { useGame } from '../context/GameContext';
 import { ELEMENT_TH_NAME } from '../data/codex';
+import { ELEMENTS, type ElementId } from '../data/lore';
 import { CHAPTER_BOSSES, type ChapterId } from '../data/enemies';
 import { UPCOMING_UI_ASSETS } from '../data/upcomingAssets';
 import { CAMPAIGN_CHAPTERS, CAMPAIGN_STAGES, RESOURCE_DUNGEONS } from '../data/world';
@@ -160,6 +161,13 @@ export function AdventureView() {
     openLabyrinth,
     openArtifactDungeon,
     openDragonRaid,
+    openParallelRift,
+    setWispElement,
+    activateCampfireBuff,
+    buyWanderingMerchantItem,
+    solveExplorationPuzzle,
+    effectiveDateStr,
+    showToast,
     isNightmareUnlocked,
     setCampaignDifficulty,
   } = useGame();
@@ -169,6 +177,9 @@ export function AdventureView() {
   const isLowGfx = perf.graphicsQuality === 'low';
 
   const [showWorldMap, setShowWorldMap] = useState(false);
+  const [showWispPicker, setShowWispPicker] = useState(false);
+  const [showMerchantShop, setShowMerchantShop] = useState(false);
+  const [pillarStep, setPillarStep] = useState<number>(0);
   const [subTab, setSubTab] = useState<'campaign' | 'dungeons' | 'tower' | 'raid'>('campaign');
   const [selectedChapter, setSelectedChapter] = useState<ChapterId>(
     (state.exploration?.chapter ?? 1) as ChapterId,
@@ -489,6 +500,58 @@ export function AdventureView() {
             </button>
           )}
 
+          {expSnap.nearbyCampfire && (
+            <button
+              type="button"
+              onClick={activateCampfireBuff}
+              className="pointer-events-auto flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-2xl border-2 border-orange-300 bg-gradient-to-r from-orange-700 to-amber-600 px-4 text-xs leading-relaxed font-black text-white shadow-[0_0_22px_rgba(251,146,60,0.7)] active:scale-95"
+            >
+              <Flame className="h-4 w-4 text-amber-200" />
+              พักแรมแคมป์ไฟ (+15% ATK/DEF)
+            </button>
+          )}
+
+          {expSnap.nearbyMerchant && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                setShowMerchantShop(true);
+              }}
+              className="pointer-events-auto flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-2xl border-2 border-amber-300 bg-gradient-to-r from-indigo-700 to-amber-600 px-4 text-xs leading-relaxed font-black text-white shadow-[0_0_22px_rgba(251,191,36,0.65)] active:scale-95"
+            >
+              <Sparkles className="h-4 w-4 text-amber-200" />
+              คุยกับพ่อค้าพเนจร
+            </button>
+          )}
+
+          {expSnap.nearbyPillar && (
+            <button
+              type="button"
+              onClick={() => {
+                const p = expSnap.nearbyPillar!;
+                if (p.index === pillarStep) {
+                  if (pillarStep === 2) {
+                    setPillarStep(0);
+                    solveExplorationPuzzle(p.puzzleId, expSnap.chapter);
+                  } else {
+                    setPillarStep(pillarStep + 1);
+                    soundEngine.playReward();
+                    showToast(`✨ แตะ ${p.nameTh} ถูกต้อง! (${pillarStep + 1}/3 · ลำดับ: ไฟ → น้ำแข็ง → สายฟ้า)`);
+                  }
+                } else {
+                  setPillarStep(0);
+                  soundEngine.playClick();
+                  showToast('รูนดับลง! คำใบ้: แตะเสาเรียงตามลำดับ ไฟ (1) → น้ำแข็ง (2) → สายฟ้า (3)');
+                }
+              }}
+              className="pointer-events-auto flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-2xl border-2 border-violet-300 bg-gradient-to-r from-violet-700 to-cyan-600 px-4 text-xs leading-relaxed font-black text-white shadow-[0_0_22px_rgba(167,139,250,0.7)] active:scale-95"
+            >
+              <Zap className="h-4 w-4 text-amber-200" />
+              แตะ {expSnap.nearbyPillar.nameTh} ({pillarStep}/3)
+            </button>
+          )}
+
           {expSnap.nearbyEnemy && (
             <button
               type="button"
@@ -501,13 +564,30 @@ export function AdventureView() {
           )}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center justify-center gap-1.5">
           <div
-            className={`rounded-full border border-amber-300/40 px-3 py-1 text-[10px] font-bold text-amber-100 shadow-lg ${glassSurface}`}
+            className={`rounded-full border border-amber-300/40 px-3 py-1 text-[10px] leading-relaxed font-bold text-amber-100 shadow-lg ${glassSurface}`}
           >
             ✦ สำรวจ {liveZoneProg.percent}% · หีบ {liveZoneProg.claimedChests}/{liveZoneProg.totalChests} · เสาวาร์ป{' '}
             {liveZoneProg.anchorUnlocked ? '1/1' : '0/1'}
           </div>
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              setShowWispPicker((v) => !v);
+            }}
+            className={`pointer-events-auto flex cursor-pointer items-center gap-1 rounded-full border border-cyan-300/55 px-2.5 py-1 text-[10px] leading-relaxed font-black text-cyan-200 shadow-lg active:scale-95 ${glassSurface}`}
+            title="เปลี่ยนสี/ธาตุภูตแสงดาวติดตามตัว (+10% Gold ผจญภัย)"
+          >
+            <Sparkles className="h-3 w-3 text-amber-300" />
+            ภูต: {ELEMENTS[state.wispElement ?? 'light'].nameTh}
+          </button>
+          {(state.campfireBuffBattles ?? 0) > 0 && (
+            <span className="rounded-full border border-orange-400/60 bg-orange-950/85 px-2 py-0.5 font-mono text-[9.5px] font-black text-orange-200">
+              🔥 บัฟ +15% ({state.campfireBuffBattles} รอบ)
+            </span>
+          )}
           {hasDefeatedLiveMobs && (
             <button
               type="button"
@@ -521,6 +601,112 @@ export function AdventureView() {
           )}
         </div>
       </div>
+
+      {/* Starlight Wisp Element Picker Overlay */}
+      {showWispPicker && (
+        <div className="absolute inset-0 z-40 flex items-center justify-center bg-slate-950/85 p-4">
+          <div className="rpg-bg-astral w-full max-w-[330px] rounded-3xl border border-cyan-300/60 p-4 shadow-2xl">
+            <div className="mb-2.5 flex items-center justify-between border-b border-cyan-400/25 pb-2">
+              <h3 className="font-display text-xs leading-relaxed font-black text-cyan-200">
+                ✦ ภูตแสงดาวติดตามตัว (Starlight Wisp)
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowWispPicker(false)}
+                className="cursor-pointer rounded-lg bg-slate-800 p-1 text-slate-300"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="mb-2.5 text-[10px] leading-relaxed text-slate-300">
+              ภูตแสงดาวช่วยชี้ลูกศรนำทางสู่หีบที่ยังไม่เก็บ และมอบบัฟ +10% ทอง / +5% อัตราดรอปในโหมดผจญภัย
+            </p>
+            <div className="grid grid-cols-4 gap-1.5">
+              {(Object.keys(ELEMENTS) as ElementId[]).map((el) => {
+                const active = (state.wispElement ?? 'light') === el;
+                return (
+                  <button
+                    key={el}
+                    type="button"
+                    onClick={() => {
+                      setWispElement(el);
+                      setShowWispPicker(false);
+                    }}
+                    className={`cursor-pointer rounded-xl border py-2 text-[10px] leading-relaxed font-black transition-all active:scale-95 ${
+                      active
+                        ? 'border-amber-300 bg-amber-400 text-slate-950'
+                        : 'border-slate-700 bg-slate-900 text-slate-200 hover:border-cyan-300'
+                    }`}
+                  >
+                    {ELEMENTS[el].nameTh}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Wandering Merchant Gold Shop Overlay */}
+      {showMerchantShop && (
+        <div className="absolute inset-0 z-40 flex items-center justify-center bg-slate-950/85 p-4">
+          <div className="rpg-bg-astral w-full max-w-[340px] rounded-3xl border border-amber-300/65 p-4 shadow-2xl">
+            <div className="mb-2.5 flex items-center justify-between border-b border-amber-400/25 pb-2">
+              <h3 className="font-display text-xs leading-relaxed font-black text-amber-200">
+                🛒 พ่อค้าพเนจรประจำวัน (Gold Shop)
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowMerchantShop(false)}
+                className="cursor-pointer rounded-lg bg-slate-800 p-1 text-slate-300"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="mb-2.5 text-[10px] leading-relaxed text-slate-300">
+              สินค้าราคาพิเศษซื้อได้วันละ 1 ครั้งด้วยทอง · ทองคงเหลือ:{' '}
+              <span className="font-mono font-black text-amber-300">
+                {state.resources.gold.toLocaleString()}
+              </span>
+            </p>
+            <div className="space-y-2">
+              {[
+                { id: 'wm_tomes', label: 'ตำราสกิล x6 (ลดพิเศษ)', cost: 600 },
+                { id: 'wm_essence', label: 'ผงผลึกอาร์ติแฟกต์ x60', cost: 750 },
+                { id: 'wm_gift', label: 'ของขวัญสายสัมพันธ์ x2', cost: 500 },
+              ].map((offer) => {
+                const bought =
+                  state.wanderingMerchantDate === effectiveDateStr &&
+                  (state.wanderingMerchantBoughtIds ?? []).includes(offer.id);
+                return (
+                  <div
+                    key={offer.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/85 px-3 py-2"
+                  >
+                    <span className="text-[11px] leading-relaxed font-bold text-white">
+                      {offer.label}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={bought || state.resources.gold < offer.cost}
+                      onClick={() => buyWanderingMerchantItem(offer.id)}
+                      className={`shrink-0 rounded-lg px-2.5 py-1 font-mono text-[10px] font-black ${
+                        bought
+                          ? 'bg-slate-800 text-slate-500'
+                          : state.resources.gold >= offer.cost
+                            ? 'rpg-btn-gold cursor-pointer'
+                            : 'bg-slate-800 text-slate-500'
+                      }`}
+                    >
+                      {bought ? 'ซื้อแล้ว' : `${offer.cost} G`}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ================================================================ */}
       {/* WORLD MAP POPUP MODAL (world_map.png + Warp + Dungeons/Tower)    */}
@@ -786,15 +972,15 @@ export function AdventureView() {
                     </button>
                   </div>
 
-                  {/* 5 Mode Shortcuts (Dungeons, Tower, Weekly Raid, Dragon World Boss, Astral Labyrinth) */}
-                  <div className="grid grid-cols-5 gap-1">
+                  {/* 6 Mode Shortcuts (Dungeons, Tower, Weekly Raid, Dragon World Boss, Astral Labyrinth, Parallel Rift) */}
+                  <div className="grid grid-cols-3 gap-1">
                     <button
                       type="button"
                       onClick={() => {
                         soundEngine.playClick();
                         setSubTab('dungeons');
                       }}
-                      className="flex min-h-[36px] cursor-pointer items-center justify-center gap-0.5 rounded-xl border border-cyan-400/55 bg-gradient-to-r from-cyan-950/90 to-sky-900/85 px-1 py-1.5 text-[9px] font-black text-cyan-100 shadow-lg"
+                      className="flex min-h-[34px] cursor-pointer items-center justify-center gap-1 rounded-xl border border-cyan-400/55 bg-gradient-to-r from-cyan-950/90 to-sky-900/85 px-1.5 py-1 text-[9.5px] leading-relaxed font-black text-cyan-100 shadow-lg"
                     >
                       <Pickaxe className="h-3 w-3 shrink-0 text-cyan-300" />
                       <span className="truncate">ดันเจี้ยน</span>
@@ -805,7 +991,7 @@ export function AdventureView() {
                         soundEngine.playClick();
                         setSubTab('tower');
                       }}
-                      className="flex min-h-[36px] cursor-pointer items-center justify-center gap-0.5 rounded-xl border border-violet-400/55 bg-gradient-to-r from-violet-950/90 to-indigo-900/85 px-1 py-1.5 text-[9px] font-black text-violet-100 shadow-lg"
+                      className="flex min-h-[34px] cursor-pointer items-center justify-center gap-1 rounded-xl border border-violet-400/55 bg-gradient-to-r from-violet-950/90 to-indigo-900/85 px-1.5 py-1 text-[9.5px] leading-relaxed font-black text-violet-100 shadow-lg"
                     >
                       <Landmark className="h-3 w-3 shrink-0 text-violet-300" />
                       <span className="truncate">หอคอย</span>
@@ -816,10 +1002,10 @@ export function AdventureView() {
                         soundEngine.playClick();
                         setSubTab('raid');
                       }}
-                      className="flex min-h-[36px] cursor-pointer items-center justify-center gap-0.5 rounded-xl border border-rose-400/55 bg-gradient-to-r from-rose-950/90 to-orange-950/85 px-1 py-1.5 text-[9px] font-black text-rose-100 shadow-lg"
+                      className="flex min-h-[34px] cursor-pointer items-center justify-center gap-1 rounded-xl border border-rose-400/55 bg-gradient-to-r from-rose-950/90 to-orange-950/85 px-1.5 py-1 text-[9.5px] leading-relaxed font-black text-rose-100 shadow-lg"
                     >
                       <Flame className="h-3 w-3 shrink-0 text-rose-300" />
-                      <span className="truncate">เรด</span>
+                      <span className="truncate">เรดบอส</span>
                     </button>
                     <button
                       type="button"
@@ -828,10 +1014,10 @@ export function AdventureView() {
                         setShowWorldMap(false);
                         openDragonRaid();
                       }}
-                      className="flex min-h-[36px] cursor-pointer items-center justify-center gap-0.5 rounded-xl border border-amber-300/70 bg-gradient-to-r from-amber-950/90 to-rose-950/85 px-1 py-1.5 text-[9px] font-black text-amber-100 shadow-lg"
+                      className="flex min-h-[34px] cursor-pointer items-center justify-center gap-1 rounded-xl border border-amber-300/70 bg-gradient-to-r from-amber-950/90 to-rose-950/85 px-1.5 py-1 text-[9.5px] leading-relaxed font-black text-amber-100 shadow-lg"
                     >
                       <Crown className="h-3 w-3 shrink-0 text-amber-300" />
-                      <span className="truncate">มังกร</span>
+                      <span className="truncate">มังกรดารา</span>
                     </button>
                     <button
                       type="button"
@@ -840,10 +1026,22 @@ export function AdventureView() {
                         setShowWorldMap(false);
                         openLabyrinth();
                       }}
-                      className="flex min-h-[36px] cursor-pointer items-center justify-center gap-1 rounded-xl border border-amber-300/65 bg-gradient-to-r from-fuchsia-950/90 to-violet-900/85 px-1.5 py-1.5 text-[9.5px] font-black text-amber-100 shadow-lg"
+                      className="flex min-h-[34px] cursor-pointer items-center justify-center gap-1 rounded-xl border border-amber-300/65 bg-gradient-to-r from-fuchsia-950/90 to-violet-900/85 px-1.5 py-1 text-[9.5px] leading-relaxed font-black text-amber-100 shadow-lg"
                     >
                       <Compass className="h-3 w-3 shrink-0 text-amber-300" />
                       <span className="truncate">เขาวงกต</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setShowWorldMap(false);
+                        openParallelRift();
+                      }}
+                      className="flex min-h-[34px] cursor-pointer items-center justify-center gap-1 rounded-xl border border-violet-300/75 bg-gradient-to-r from-indigo-950/95 via-violet-900/90 to-purple-950/95 px-1.5 py-1 text-[9.5px] leading-relaxed font-black text-amber-200 shadow-lg"
+                    >
+                      <Swords className="h-3 w-3 shrink-0 text-amber-300" />
+                      <span className="truncate">รอยแยก 2 ทีม</span>
                     </button>
                   </div>
                 </div>

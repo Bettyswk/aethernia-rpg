@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import type { ChapterId } from '../../data/enemies';
+import type { ElementId } from '../../data/lore';
 import {
   UPCOMING_ENEMY_SPRITES,
   UPCOMING_MAP_PROPS,
@@ -238,6 +239,28 @@ export class ExplorationScene extends Phaser.Scene {
   private lastMcGender: 'male' | 'female' = 'male';
   private engageCooldownMs = 0;
 
+  // Ver 1.3: Starlight Companion Wisp & Interactive World Landmarks (Phaser 3)
+  private wispX = 560;
+  private wispY = 1190;
+  private wispElement: ElementId = 'light';
+  private wispContainer: Phaser.GameObjects.Container | null = null;
+  private wispCore: Phaser.GameObjects.Arc | null = null;
+  private wispHalo: Phaser.GameObjects.Arc | null = null;
+  private wispArrow: Phaser.GameObjects.Triangle | null = null;
+  private wispTrailDots: Phaser.GameObjects.Arc[] = [];
+  private campfirePos = { x: 455, y: 1110 };
+  private campfireFlame: Phaser.GameObjects.Arc | null = null;
+  private merchantPos = { x: 745, y: 860 };
+  private pillarSpecs: {
+    puzzleId: string;
+    index: number;
+    element: ElementId;
+    nameTh: string;
+    x: number;
+    y: number;
+    color: number;
+  }[] = [];
+
   constructor() {
     super('ExplorationScene');
   }
@@ -326,6 +349,8 @@ export class ExplorationScene extends Phaser.Scene {
       effQuality,
     );
     this.buildMainCharacter(snap.mcGender, effQuality);
+    this.buildStarlightWisp(snap.wispElement ?? 'light', effQuality);
+    this.buildVer13Landmarks(snap.chapter, snap.solvedPuzzles ?? [], effQuality);
     this.buildRoamingEnemies(snap.chapter, snap.defeatedIds, effQuality);
     this.buildAtmosphericVignette(graphicsQuality === 'low' ? 'low' : 'high');
     this.applyBloomMode(bloomGlow);
@@ -347,9 +372,147 @@ export class ExplorationScene extends Phaser.Scene {
       this.enemyNodes = [];
       this.chestNodes = [];
       this.waterGlints = [];
+      this.wispTrailDots = [];
+      this.wispContainer = null;
+      this.wispCore = null;
+      this.wispHalo = null;
+      this.wispArrow = null;
+      this.campfireFlame = null;
+      this.pillarSpecs = [];
     };
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, cleanupExploration);
     this.events.once(Phaser.Scenes.Events.DESTROY, cleanupExploration);
+  }
+
+  private getWispHex(el: ElementId): number {
+    const map: Record<ElementId, number> = {
+      fire: 0xfb923c,
+      water: 0x38bdf8,
+      wind: 0x34d399,
+      earth: 0xa3e635,
+      lightning: 0xc084fc,
+      ice: 0x67e8f9,
+      light: 0xfde047,
+      dark: 0xf472b6,
+    };
+    return map[el] ?? 0xfde047;
+  }
+
+  private buildStarlightWisp(element: ElementId, quality: 'low' | 'medium' | 'high'): void {
+    this.wispElement = element;
+    this.wispX = this.playerX - 34;
+    this.wispY = this.playerY - 26;
+    const color = this.getWispHex(element);
+
+    const c = this.add.container(this.wispX, this.wispY).setDepth(Math.round(this.wispY) + 12);
+    const halo = this.add.circle(0, 0, 14, color, quality === 'low' ? 0.16 : 0.28);
+    const core = this.add.circle(0, 0, 5.5, color, 0.95).setStrokeStyle(1.5, 0xffffff, 0.9);
+    const arrow = this.add.triangle(0, -18, 0, -5, 4, 4, -4, 4, 0xfef08a, 0.9).setVisible(false);
+    c.add([halo, core, arrow]);
+
+    this.wispContainer = c;
+    this.wispCore = core;
+    this.wispHalo = halo;
+    this.wispArrow = arrow;
+
+    // Soft trail orbs (reduced in low graphics)
+    this.wispTrailDots = [];
+    const trailCount = quality === 'low' ? 1 : 3;
+    for (let i = 0; i < trailCount; i++) {
+      const dot = this.add
+        .circle(this.wispX, this.wispY, 3 - i * 0.6, color, 0.45 - i * 0.1)
+        .setDepth(Math.round(this.wispY) + 8);
+      this.wispTrailDots.push(dot);
+    }
+  }
+
+  private buildVer13Landmarks(
+    chapter: ChapterId,
+    solvedPuzzles: string[],
+    quality: 'low' | 'medium' | 'high',
+  ): void {
+    // 1. Starlight Campfire (Rest for +15% ATK & +15% DEF for 3 battles)
+    this.campfirePos = { x: 455, y: 1110 };
+    const campC = this.add
+      .container(this.campfirePos.x, this.campfirePos.y)
+      .setDepth(Math.round(this.campfirePos.y));
+    const campGfx = this.add.graphics();
+    campGfx.fillStyle(0xf97316, quality === 'low' ? 0.12 : 0.22);
+    campGfx.fillEllipse(0, 6, 62, 30);
+    campGfx.fillStyle(0x78350f, 1);
+    campGfx.fillRoundedRect(-14, 2, 28, 7, 3);
+    campGfx.fillRoundedRect(-12, -1, 24, 6, 3);
+    const flame = this.add.circle(0, -6, 8, 0xfb923c, 0.92).setStrokeStyle(2, 0xfef08a, 0.9);
+    const campLabel = this.add
+      .text(0, 22, '🔥 แคมป์ไฟพักแรม', {
+        fontFamily: 'Kanit, sans-serif',
+        fontSize: '10px',
+        color: '#fed7aa',
+        stroke: '#020617',
+        strokeThickness: 3,
+      })
+      .setOrigin(0.5);
+    campC.add([campGfx, flame, campLabel]);
+    this.campfireFlame = flame;
+
+    // 2. Wandering Merchant (Daily deterministic random spot on the map)
+    const daySeed = Math.floor(Date.now() / 86_400_000) + chapter;
+    const spots = [
+      { x: 745, y: 860 },
+      { x: 440, y: 720 },
+      { x: 760, y: 540 },
+    ];
+    this.merchantPos = spots[Math.abs(daySeed) % spots.length];
+    const merchC = this.add
+      .container(this.merchantPos.x, this.merchantPos.y)
+      .setDepth(Math.round(this.merchantPos.y));
+    const mGfx = this.add.graphics();
+    mGfx.fillStyle(0xf59e0b, 0.18);
+    mGfx.fillEllipse(0, 12, 54, 24);
+    mGfx.fillStyle(0x312e81, 1);
+    mGfx.fillRoundedRect(-16, -24, 32, 28, 6);
+    mGfx.fillStyle(0xfbbf24, 1);
+    mGfx.fillTriangle(-20, -22, 20, -22, 0, -38);
+    const mLabel = this.add
+      .text(0, 22, '🛒 พ่อค้าพเนจร', {
+        fontFamily: 'Kanit, sans-serif',
+        fontSize: '10px',
+        color: '#fde68a',
+        stroke: '#020617',
+        strokeThickness: 3,
+      })
+      .setOrigin(0.5);
+    merchC.add([mGfx, mLabel]);
+
+    // 3. Elemental Pillars Puzzle (3 pillars: Fire -> Ice -> Lightning)
+    const puzzleId = `z${chapter}_elemental_pillars`;
+    const isSolved = solvedPuzzles.includes(puzzleId);
+    this.pillarSpecs = [
+      { puzzleId, index: 0, element: 'fire', nameTh: 'เสาธาตุไฟ (1)', x: 760, y: 1080, color: 0xf97316 },
+      { puzzleId, index: 1, element: 'ice', nameTh: 'เสาธาตุน้ำแข็ง (2)', x: 835, y: 1080, color: 0x38bdf8 },
+      { puzzleId, index: 2, element: 'lightning', nameTh: 'เสาธาตุสายฟ้า (3)', x: 910, y: 1080, color: 0xc084fc },
+    ];
+    this.pillarSpecs.forEach((p) => {
+      const pc = this.add.container(p.x, p.y).setDepth(Math.round(p.y));
+      const pg = this.add.graphics();
+      pg.fillStyle(p.color, isSolved ? 0.35 : 0.2);
+      pg.fillEllipse(0, 8, 38, 18);
+      pg.fillStyle(0x1e293b, 1);
+      pg.fillRoundedRect(-9, -28, 18, 34, 4);
+      pg.lineStyle(2, p.color, isSolved ? 1 : 0.8);
+      pg.strokeRoundedRect(-9, -28, 18, 34, 4);
+      const orb = this.add.circle(0, -34, 5, p.color, isSolved ? 1 : 0.85);
+      const pl = this.add
+        .text(0, 20, isSolved ? '✓ ไขแล้ว' : p.nameTh, {
+          fontFamily: 'Kanit, sans-serif',
+          fontSize: '9px',
+          color: '#e2e8f0',
+          stroke: '#020617',
+          strokeThickness: 3,
+        })
+        .setOrigin(0.5);
+      pc.add([pg, orb, pl]);
+    });
   }
 
   private buildPainterlyEnvironment(chapter: ChapterId, quality: 'low' | 'medium' | 'high'): void {
@@ -1468,6 +1631,64 @@ export class ExplorationScene extends Phaser.Scene {
       this.mcNode.lanternHalo.setScale(pulse);
     }
 
+    // 2B. Starlight Companion Wisp: Frame-rate-independent exponential follow (camera-systems) + Chest Pointer
+    if (this.wispContainer && this.wispCore && this.wispHalo) {
+      if (snap.wispElement && snap.wispElement !== this.wispElement) {
+        this.wispElement = snap.wispElement;
+        const cHex = this.getWispHex(this.wispElement);
+        this.wispCore.setFillStyle(cHex, 0.95);
+        this.wispHalo.setFillStyle(cHex, 0.25);
+        this.wispTrailDots.forEach((d) => d.setFillStyle(cHex, 0.4));
+      }
+      const targetWX = this.playerX + (this.mcNode?.facingLeft ? 34 : -34);
+      const targetWY = this.playerY - 26 + Math.sin(this.animPhase * 3.2) * 5;
+      const followT = 1 - Math.exp(-6 * dtSec);
+      this.wispX += (targetWX - this.wispX) * followT;
+      this.wispY += (targetWY - this.wispY) * followT;
+      this.wispContainer.setPosition(this.wispX, this.wispY).setDepth(Math.round(this.wispY) + 12);
+
+      // Trail dots follow smoothly behind Wisp
+      let prevX = this.wispX;
+      let prevY = this.wispY;
+      this.wispTrailDots.forEach((dot, idx) => {
+        const dtFollow = 1 - Math.exp(-(8 - idx * 1.5) * dtSec);
+        dot.x += (prevX - dot.x) * dtFollow;
+        dot.y += (prevY - dot.y) * dtFollow;
+        prevX = dot.x;
+        prevY = dot.y;
+      });
+
+      // Point spark arrow toward nearest unopened chest
+      if (this.wispArrow) {
+        let nearestUnopened: ChestVisualNode | null = null;
+        let nearestDist = Infinity;
+        for (const c of this.chestNodes) {
+          if (c.opened) continue;
+          const d = Math.hypot(c.spec.x - this.playerX, c.spec.y - this.playerY);
+          if (d < nearestDist) {
+            nearestDist = d;
+            nearestUnopened = c;
+          }
+        }
+        if (nearestUnopened && nearestDist > 90) {
+          const angle = Math.atan2(
+            nearestUnopened.spec.y - this.wispY,
+            nearestUnopened.spec.x - this.wispX,
+          );
+          this.wispArrow
+            .setVisible(true)
+            .setPosition(Math.cos(angle) * 20, Math.sin(angle) * 20)
+            .setRotation(angle + Math.PI / 2);
+        } else {
+          this.wispArrow.setVisible(false);
+        }
+      }
+    }
+
+    if (this.campfireFlame) {
+      this.campfireFlame.setScale(0.9 + Math.sin(this.animPhase * 9) * 0.14);
+    }
+
     // 3. Interactable Proximity Checks
     let nearbyChest: ZoneChestSpec | null = null;
     let bestChestDist = Infinity;
@@ -1551,6 +1772,18 @@ export class ExplorationScene extends Phaser.Scene {
     this.bridgeSyncAccumMs += dtMs;
     if (this.bridgeSyncAccumMs >= 100) {
       this.bridgeSyncAccumMs = 0;
+      const nearbyCampfire =
+        Math.hypot(this.playerX - this.campfirePos.x, this.playerY - this.campfirePos.y) <= 85;
+      const nearbyMerchant =
+        Math.hypot(this.playerX - this.merchantPos.x, this.playerY - this.merchantPos.y) <= 85;
+      let nearbyPillar: { puzzleId: string; index: number; element: ElementId; nameTh: string } | null = null;
+      for (const p of this.pillarSpecs) {
+        if ((snap.solvedPuzzles ?? []).includes(p.puzzleId)) break;
+        if (Math.hypot(this.playerX - p.x, this.playerY - p.y) <= 72) {
+          nearbyPillar = { puzzleId: p.puzzleId, index: p.index, element: p.element, nameTh: p.nameTh };
+          break;
+        }
+      }
       explorationBridge.updateLiveProximity({
         x: this.playerX,
         y: this.playerY,
@@ -1558,6 +1791,9 @@ export class ExplorationScene extends Phaser.Scene {
         nearbyChest,
         nearbyAnchor,
         nearbySwitch,
+        nearbyCampfire,
+        nearbyMerchant,
+        nearbyPillar,
       });
     }
   }

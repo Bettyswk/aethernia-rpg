@@ -20,6 +20,20 @@ export interface MailItem {
 export function createDefaultSystemMails(nowMs = Date.now()): MailItem[] {
   return [
     {
+      id: 'mail_update_v13_rift',
+      titleTh: 'ต้อนรับแพตช์ Ver 1.3 — เงาสะท้อนแห่งรอยแยกคู่ขนาน',
+      senderTh: 'ทีมผู้พัฒนา Aethernia',
+      bodyTh:
+        'เปิดโหมด Endgame 2 ทีม "รอยแยกคู่ขนาน 8 ชั้น (24 ดาว)", ระบบกลุ่มดาวตัวซ้ำ C1–C6 ที่ส่งผลจริงในสนามรบ และหีบ AFK สะสมเวลาออฟไลน์จริงสูงสุด 12 ชั่วโมง! โปรดรับของขวัญต้อนรับแพตช์ 1,600 เพชรดารา + 10 ตั๋วดาราจักรได้เลยครับ',
+      sentAt: nowMs + 2000,
+      read: false,
+      claimed: false,
+      rewards: {
+        astralGems: 1600,
+        summonTickets: 10,
+      },
+    },
+    {
       id: 'mail_update_v12_genesis',
       titleTh: 'ชดเชยอัปเดต Ver 1.2 — ยามดวงดาราหวนคืนสู่ปฐมกาล',
       senderTh: 'ทีมผู้พัฒนา Aethernia',

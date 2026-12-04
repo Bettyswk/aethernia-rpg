@@ -1,4 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { App as CapApp } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
+import { haptics } from '../utils/haptics';
+import {
+  getCurrentRiftWeekKey,
+  PARALLEL_RIFT_STAR_MILESTONES,
+} from '../data/parallelRift';
 import {
   ACHIEVEMENT_MILESTONE_CHESTS,
   ACHIEVEMENTS_LIST,
@@ -42,7 +49,8 @@ import {
   isCosmeticUnlocked,
 } from '../data/profileCosmetics';
 import { CHAPTER_ENEMIES, type ChapterId } from '../data/enemies';
-import { WEAPON_TYPES, type FactionId } from '../data/lore';
+import { WEAPON_TYPES, type ElementId, type FactionId } from '../data/lore';
+import { decodeSaveString, encodeCompressedSave } from '../utils/saveCodec';
 import {
   createDefaultSkillLevels,
   createEmptyLoadout,
@@ -224,7 +232,24 @@ export interface PersistedGameState {
   teamPresets?: (string | null)[][];
   activeTeamPresetIndex?: number;
   seenPatch12?: boolean;
+  seenPatch13?: boolean;
   clearedAstreaQuestIds?: string[];
+  constellations?: Record<string, number>;
+  parallelRiftProgress?: Record<number, number>;
+  parallelRiftClaimedStars?: number[];
+  parallelRiftWeekKey?: string;
+  lastAfkClaimTime?: number;
+  offlineBankedSeconds?: number;
+  // Ver 1.3 QoL & Exploration Fields (Safe Fallback)
+  weeklyResetCount?: number;
+  resetWeekKey?: string;
+  autoSalvage3StarArtifacts?: boolean;
+  wispElement?: ElementId;
+  solvedPuzzles?: string[];
+  campfireBuffBattles?: number;
+  wanderingMerchantDate?: string;
+  wanderingMerchantBoughtIds?: string[];
+  highestMatch3Combo?: number;
   inventory: InventoryItem[];
   dungeonEntries: Record<DungeonDefinition['id'], number>;
   gacha: GachaState;
@@ -385,6 +410,12 @@ interface GameContextValue {
   startHeroTrial: (heroId: string) => void;
   startAstreaStoryQuest: (stageId: 'astrea_q1' | 'astrea_q2' | 'astrea_q3' | 'astrea_q4') => void;
   markPatch12Seen: () => void;
+  markPatch13Seen: () => void;
+  parallelRiftOpen: boolean;
+  openParallelRift: () => void;
+  closeParallelRift: () => void;
+  startParallelRiftBattle: (floor: number, teamA: string[], teamB: string[]) => void;
+  claimParallelRiftStarMilestone: (starsRequired: number) => void;
   switchTeamPreset: (index: 0 | 1 | 2) => void;
   redeemGiftCode: (codeInput: string) => { ok: boolean; message: string };
   // Shop & Salvage System
@@ -441,7 +472,14 @@ interface GameContextValue {
   removeHeroFromResonance: (heroId: string) => void;
   unlockResonanceSlot: () => void;
   getHeroResetRefund: (heroId: string) => { gold: number; soulShards: number; skillTomes: number };
+  getWeeklyFreeResetsLeft: () => number;
   resetHeroLevel: (heroId: string) => void;
+  toggleArtifactLock: (artifactUid: string) => void;
+  toggleAutoSalvage3Star: () => void;
+  setWispElement: (el: ElementId) => void;
+  activateCampfireBuff: () => void;
+  buyWanderingMerchantItem: (itemId: string) => void;
+  solveExplorationPuzzle: (puzzleId: string, chapter: ChapterId) => void;
   quickEquipHero: (heroId: string) => void;
   unequipAllHero: (heroId: string) => void;
   // Endgame: Astral Labyrinth & In-Game Mailbox
@@ -470,7 +508,7 @@ interface GameContextValue {
   lastArtifactDropResult: ArtifactDungeonDropResult | null;
   clearLastArtifactDropResult: () => void;
   startArtifactDungeon: (dungeonId: ArtifactDungeonId, tier: ArtifactDungeonTier) => void;
-  sweepArtifactDungeon: (dungeonId: ArtifactDungeonId, tier: ArtifactDungeonTier) => void;
+  sweepArtifactDungeon: (dungeonId: ArtifactDungeonId, tier: ArtifactDungeonTier, times?: 1 | 3) => void;
   refillAstralStamina: () => void;
   // Campaign Nightmare Difficulty
   isNightmareUnlocked: boolean;
@@ -608,7 +646,14 @@ function createDefaultState(): PersistedGameState {
     ],
     activeTeamPresetIndex: 0,
     seenPatch12: false,
+    seenPatch13: false,
     clearedAstreaQuestIds: [],
+    constellations: Object.fromEntries(PLAYABLE_CHARACTERS.map((c) => [c.id, 0])),
+    parallelRiftProgress: {},
+    parallelRiftClaimedStars: [],
+    parallelRiftWeekKey: getCurrentRiftWeekKey(now),
+    lastAfkClaimTime: now,
+    offlineBankedSeconds: 0,
     inventory: STARTER_INVENTORY.map((item) => ({ ...item })),
     dungeonEntries: { shard_mine: 5, tome_tower: 5, relic_ruins: 5 },
     gacha: createInitialGachaState(),
@@ -780,9 +825,43 @@ function loadSavedState(uid: string | null): { state: PersistedGameState; hasSav
             ? parsed.activeTeamPresetIndex
             : 0,
         seenPatch12: parsed.seenPatch12 ?? false,
+        seenPatch13: parsed.seenPatch13 ?? false,
         clearedAstreaQuestIds: Array.isArray(parsed.clearedAstreaQuestIds)
           ? parsed.clearedAstreaQuestIds
           : [],
+        // Migration: sync existing heroEidolons -> constellations (C1-C6) so old saves never lose dupes!
+        constellations: (() => {
+          const merged: Record<string, number> = { ...defaults.constellations };
+          const oldEidolons = parsed.heroEidolons ?? {};
+          const savedConst = parsed.constellations ?? {};
+          for (const c of PLAYABLE_CHARACTERS) {
+            merged[c.id] = Math.min(6, Math.max(oldEidolons[c.id] ?? 0, savedConst[c.id] ?? 0));
+          }
+          return merged;
+        })(),
+        // Parallel Rift weekly reset check from device timestamp
+        ...(() => {
+          const curWeek = getCurrentRiftWeekKey();
+          const sameWeek = parsed.parallelRiftWeekKey === curWeek;
+          return {
+            parallelRiftWeekKey: curWeek,
+            parallelRiftProgress: sameWeek && parsed.parallelRiftProgress ? parsed.parallelRiftProgress : {},
+            parallelRiftClaimedStars:
+              sameWeek && Array.isArray(parsed.parallelRiftClaimedStars)
+                ? parsed.parallelRiftClaimedStars
+                : [],
+          };
+        })(),
+        lastAfkClaimTime:
+          typeof parsed.lastAfkClaimTime === 'number' && Number.isFinite(parsed.lastAfkClaimTime)
+            ? parsed.lastAfkClaimTime
+            : typeof parsed.idleStartedAt === 'number'
+              ? parsed.idleStartedAt
+              : Date.now(),
+        offlineBankedSeconds:
+          typeof parsed.offlineBankedSeconds === 'number' && Number.isFinite(parsed.offlineBankedSeconds)
+            ? Math.max(0, Math.min(43200, parsed.offlineBankedSeconds))
+            : 0,
         inventory: Array.isArray(parsed.inventory) ? parsed.inventory : defaults.inventory,
         gacha: parsed.gacha
           ? {
@@ -1031,6 +1110,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const [achievementsOpen, setAchievementsOpen] = useState<boolean>(false);
   const [resonanceOpen, setResonanceOpen] = useState<boolean>(false);
   const [labyrinthOpen, setLabyrinthOpen] = useState<boolean>(false);
+  const [parallelRiftOpen, setParallelRiftOpen] = useState<boolean>(false);
   const [mailboxOpen, setMailboxOpen] = useState<boolean>(false);
   const [artifactDungeonOpen, setArtifactDungeonOpen] = useState<boolean>(false);
   const [dragonRaidOpen, setDragonRaidOpen] = useState<boolean>(false);
@@ -1390,6 +1470,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
         const dungeon = ARTIFACT_DUNGEON_MAP[dungeonId];
         const cfg = ARTIFACT_DUNGEON_TIERS[tier - 1] ?? ARTIFACT_DUNGEON_TIERS[0];
         const now = Date.now();
+        let autoSalvagedCount = 0;
+        let autoSalvagedDust = 0;
         setState((prev) => {
           const regen = computeRegeneratedStamina(
             prev.astralStamina ?? MAX_ASTRAL_STAMINA,
@@ -1398,6 +1480,18 @@ export function GameProvider({ children }: { children: ReactNode }) {
           );
           const nextStamina = Math.max(0, regen.stamina - cfg.staminaCost);
           const cleared = prev.clearedArtifactTiers ?? [];
+          const autoSalvage = prev.autoSalvage3StarArtifacts ?? false;
+          const keptItems = autoSalvage
+            ? drop.items.filter((it) => {
+                const is3Star = (it.rarityStar ?? (it.rarity === 'rare' ? 3 : 4)) <= 3;
+                if (is3Star && !(it.isLocked ?? false)) {
+                  autoSalvagedCount += 1;
+                  autoSalvagedDust += SALVAGE_REWARDS.artifactRareEssence;
+                  return false;
+                }
+                return true;
+              })
+            : drop.items;
           return {
             ...prev,
             astralStamina: nextStamina,
@@ -1406,19 +1500,22 @@ export function GameProvider({ children }: { children: ReactNode }) {
             resources: {
               ...prev.resources,
               gold: prev.resources.gold + drop.gold,
-              relicEssence: (prev.resources.relicEssence ?? 0) + drop.enhancementDust,
+              relicEssence: (prev.resources.relicEssence ?? 0) + drop.enhancementDust + autoSalvagedDust,
             },
-            equipmentBag: [...prev.equipmentBag, ...drop.items],
+            equipmentBag: [...prev.equipmentBag, ...keptItems],
             achievementStats: {
               ...prev.achievementStats,
               artifactDungeonClears: (prev.achievementStats.artifactDungeonClears ?? 0) + 1,
             },
           };
         });
-        setLastArtifactDropResult(drop);
+        setLastArtifactDropResult({
+          ...drop,
+          enhancementDust: drop.enhancementDust + autoSalvagedDust,
+        });
         soundEngine.playReward();
         showToast(
-          `🏆 เคลียร์ ${dungeon.nameTh} ระดับ ${cfg.roman}! รับอาร์ติแฟกต์ ${drop.items.length} ชิ้น + ผงผลึก ${drop.enhancementDust}`,
+          `🏆 เคลียร์ ${dungeon.nameTh} ระดับ ${cfg.roman}! รับอาร์ติแฟกต์ ${drop.items.length} ชิ้น + ผงผลึก ${drop.enhancementDust + autoSalvagedDust}${autoSalvagedCount > 0 ? ` (ย่อย 3★ อัตโนมัติ ${autoSalvagedCount} ชิ้น)` : ''}`,
         );
       },
       onArtifactDungeonLost: () => {
@@ -1500,6 +1597,22 @@ export function GameProvider({ children }: { children: ReactNode }) {
               ? `✦ ผ่านบทตำนานปฐมเทพีสำเร็จ! รับ +${rewardGems} เพชรดารา!`
               : 'ผ่านบทตำนานปฐมเทพีสำเร็จ!',
         );
+      },
+      onParallelRiftCleared: ({ floor, stars }) => {
+        setState((prev) => {
+          const curWeek = getCurrentRiftWeekKey();
+          const prevProg =
+            prev.parallelRiftWeekKey === curWeek ? (prev.parallelRiftProgress ?? {}) : {};
+          const bestStars = Math.max(prevProg[floor] ?? 0, stars);
+          return {
+            ...prev,
+            parallelRiftWeekKey: curWeek,
+            parallelRiftProgress: { ...prevProg, [floor]: bestStars },
+          };
+        });
+        audioEngine.playReward();
+        setParallelRiftOpen(true);
+        showToast(`🌀 ผ่านรอยแยกคู่ขนาน ชั้น ${floor} ครบ 2 ครึ่ง! (${stars}★)`);
       },
       onGoldEarned: (amount) => {
         setState((prev) => ({
@@ -1613,29 +1726,77 @@ export function GameProvider({ children }: { children: ReactNode }) {
       setNowMs(now);
       setState((prev) => {
         const today = getEffectiveDateString(prev.simulatedDayOffset);
+        const lastClaim = prev.lastAfkClaimTime ?? prev.idleStartedAt;
+        const bankedSec = Math.min(43200, Math.max(0, Math.floor((now - lastClaim) / 1000)));
         if (prev.dailyQuests.dateStr !== today) {
           return {
             ...prev,
             lastActiveAt: now,
+            offlineBankedSeconds: bankedSec,
             dailyQuests: createFreshDailyQuests(today),
             quickDispatchUsedToday: 0,
             dungeonEntries: { shard_mine: 5, tome_tower: 5, relic_ruins: 5 },
           };
         }
-        return { ...prev, lastActiveAt: now };
+        return { ...prev, lastActiveAt: now, offlineBankedSeconds: bankedSec };
       });
-    }, 1000);
+    }, 10000);
+
+    // Native Android app resume listener: show Offline Rewards if away >= 30 minutes
+    let removeAppListener: (() => void) | null = null;
+    if (Capacitor.isNativePlatform()) {
+      try {
+        void CapApp.addListener('appStateChange', ({ isActive }) => {
+          if (!isActive) return;
+          const now = Date.now();
+          setNowMs(now);
+          setState((prev) => {
+            const awayMs = Math.max(0, now - (prev.lastActiveAt || now));
+            const awayMins = awayMs / 60000;
+            if (awayMins >= 30 && prev.seenCutscenes.includes('prologue')) {
+              const totalMins = Math.min(
+                720,
+                Math.max(1, (now - (prev.lastAfkClaimTime ?? prev.idleStartedAt)) / 60000),
+              );
+              const nightmareBonus = 1 + (prev.nightmareClearedStageCodes?.length ?? 0) * 0.015;
+              const baseSummary = calculateIdleRewards(
+                totalMins,
+                prev.highestUnlockedStageIndex,
+                prev.chroniclerLevel,
+                'รางวัลระหว่างที่คุณไม่อยู่',
+              );
+              setPendingOfflinePopup({
+                ...baseSummary,
+                maxCapMinutes: 720,
+                gold: Math.round(baseSummary.gold * nightmareBonus),
+                soulShards: Math.round(baseSummary.soulShards * nightmareBonus),
+              });
+            }
+            return { ...prev, lastActiveAt: now };
+          });
+        }).then((handle) => {
+          removeAppListener = () => {
+            void handle.remove();
+          };
+        });
+      } catch {
+        // Ignore on unsupported environments
+      }
+    }
 
     return () => {
       unsubPerf();
       window.clearInterval(combatInterval);
       window.clearInterval(clockInterval);
+      removeAppListener?.();
     };
   }, [inGame]);
 
-  // Live Idle Chest preview using the exact Chronicler + Stage formula
+  // Live Idle Chest preview using 12-hour (43,200s) cap + 7-Chapter & Nightmare scaling
   const idleChest: IdleChestPreview = useMemo(() => {
-    const elapsedSeconds = Math.max(0, Math.floor((nowMs - state.idleStartedAt) / 1000));
+    const baseClaimTime = state.lastAfkClaimTime ?? state.idleStartedAt;
+    const elapsedSeconds = Math.min(43200, Math.max(0, Math.floor((nowMs - baseClaimTime) / 1000)));
+    const nightmareMult = 1 + (state.nightmareClearedStageCodes?.length ?? 0) * 0.015;
     const summary = calculateIdleRewards(
       elapsedSeconds / 60,
       state.highestUnlockedStageIndex,
@@ -1643,27 +1804,44 @@ export function GameProvider({ children }: { children: ReactNode }) {
     );
     return {
       elapsedSeconds,
-      maxCapMinutes: summary.maxCapMinutes,
-      gold: summary.gold,
-      soulShards: summary.soulShards,
+      maxCapMinutes: 720,
+      gold: Math.round(summary.gold * nightmareMult),
+      soulShards: Math.round(summary.soulShards * nightmareMult),
       skillTomes: summary.skillTomes,
       equipmentBoxes: summary.equipmentBoxes,
     };
-  }, [nowMs, state.idleStartedAt, state.highestUnlockedStageIndex, state.chroniclerLevel]);
+  }, [
+    nowMs,
+    state.lastAfkClaimTime,
+    state.idleStartedAt,
+    state.highestUnlockedStageIndex,
+    state.chroniclerLevel,
+    state.nightmareClearedStageCodes?.length,
+  ]);
 
-  // Enter Game -> play Prologue cutscene on first entry (if not yet seen), or check Offline Rewards
+  // Enter Game -> play Prologue cutscene on first entry, or check 30+ min Offline Rewards
   const startGame = useCallback(() => {
     const now = Date.now();
     setNowMs(now);
-    const offlineMinutes = (now - state.lastActiveAt) / 60000;
-    if (offlineMinutes >= 1 && state.seenCutscenes.includes('prologue')) {
+    const awayMinutes = Math.max(0, (now - state.lastActiveAt) / 60000);
+    if (awayMinutes >= 30 && state.seenCutscenes.includes('prologue')) {
+      const bankedMins = Math.min(
+        720,
+        Math.max(awayMinutes, (now - (state.lastAfkClaimTime ?? state.idleStartedAt)) / 60000),
+      );
+      const nightmareMult = 1 + (state.nightmareClearedStageCodes?.length ?? 0) * 0.015;
       const summary = calculateIdleRewards(
-        offlineMinutes,
+        bankedMins,
         state.highestUnlockedStageIndex,
         state.chroniclerLevel,
-        'รางวัลฟาร์มตอนออฟไลน์',
+        'รางวัลระหว่างที่คุณไม่อยู่',
       );
-      setPendingOfflinePopup(summary);
+      setPendingOfflinePopup({
+        ...summary,
+        maxCapMinutes: 720,
+        gold: Math.round(summary.gold * nightmareMult),
+        soulShards: Math.round(summary.soulShards * nightmareMult),
+      });
     }
     setInGame(true);
 
@@ -1950,21 +2128,55 @@ export function GameProvider({ children }: { children: ReactNode }) {
     const reward = pendingOfflinePopup;
     const now = Date.now();
     const newBoxes = rollRandomEquipmentBoxes(reward.equipmentBoxes);
+    const relicEssenceBonus = Math.max(10, Math.floor(reward.cappedMinutes * 1.5));
+    const earned4hBonus = reward.cappedMinutes >= 240;
+    let bonusLabel = '';
+    let bonusGiftId: BondGiftId | null = null;
+    let bonusWeaponItem: OwnedWeaponItem | null = null;
+
+    if (earned4hBonus) {
+      if (Math.random() < 0.5 && BOND_GIFTS.length > 0) {
+        const picked = BOND_GIFTS[Math.floor(Math.random() * BOND_GIFTS.length)];
+        bonusGiftId = picked.id;
+        bonusLabel = ` + ของขวัญสายสัมพันธ์ [${picked.nameTh}] x1`;
+      } else if (F2P_WEAPONS_3STAR.length > 0) {
+        const pickedW = F2P_WEAPONS_3STAR[Math.floor(Math.random() * F2P_WEAPONS_3STAR.length)];
+        bonusWeaponItem = {
+          uid: `wpn_afk_${now}_${Math.floor(Math.random() * 10000)}`,
+          weaponId: pickedW.id,
+          level: 1,
+          refinement: 1,
+        };
+        bonusLabel = ` + อาวุธ 3★ [${pickedW.name}]`;
+      }
+    }
 
     setState((prev) => {
       const expNext = applyChroniclerExp(prev.chroniclerLevel, prev.chroniclerExp, reward.chroniclerExp);
+      const nextBondGifts = bonusGiftId
+        ? {
+            ...(prev.bondGifts ?? DEFAULT_BOND_GIFTS),
+            [bonusGiftId]: ((prev.bondGifts ?? DEFAULT_BOND_GIFTS)[bonusGiftId] ?? 0) + 1,
+          }
+        : prev.bondGifts;
+      const nextWeaponBag = bonusWeaponItem ? [bonusWeaponItem, ...prev.weaponBag] : prev.weaponBag;
       return {
         ...prev,
         chroniclerLevel: expNext.level,
         chroniclerExp: expNext.exp,
         idleStartedAt: now,
         lastActiveAt: now,
+        lastAfkClaimTime: now,
+        offlineBankedSeconds: 0,
         resources: {
           ...prev.resources,
           gold: prev.resources.gold + reward.gold,
           soulShards: prev.resources.soulShards + reward.soulShards,
           skillTomes: prev.resources.skillTomes + reward.skillTomes,
+          relicEssence: (prev.resources.relicEssence ?? 0) + relicEssenceBonus,
         },
+        bondGifts: nextBondGifts,
+        weaponBag: nextWeaponBag,
         equipmentBag: [...newBoxes, ...prev.equipmentBag],
         achievementStats: {
           ...prev.achievementStats,
@@ -1975,8 +2187,15 @@ export function GameProvider({ children }: { children: ReactNode }) {
     });
     setPendingOfflinePopup(null);
     setNowMs(now);
-    soundEngine.playReward();
-    showToast(`รับรางวัลออฟไลน์สำเร็จ! (+${reward.gold.toLocaleString()} ทอง, +${reward.chroniclerExp} EXP)`);
+    try {
+      audioEngine.playReward();
+      void haptics.mediumImpact();
+    } catch {
+      // Safe fallback
+    }
+    showToast(
+      `รับรางวัลออฟไลน์สำเร็จ! (+${reward.gold.toLocaleString()} ทอง, +${relicEssenceBonus} ผงอาร์ติแฟกต์, +${reward.chroniclerExp} EXP${bonusLabel})`,
+    );
   }, [pendingOfflinePopup, showToast]);
 
   const dismissOfflinePopup = useCallback(() => setPendingOfflinePopup(null), []);
@@ -2495,6 +2714,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
         },
         ownedHeroIds: result.ownedHeroIds,
         heroEidolons: result.heroEidolons,
+        constellations: result.heroEidolons,
         equipmentBag: result.equipmentBag,
         weaponBag: result.weaponBag,
         gacha: result.gacha,
@@ -3015,6 +3235,58 @@ export function GameProvider({ children }: { children: ReactNode }) {
     setState((prev) => (prev.seenPatch12 ? prev : { ...prev, seenPatch12: true }));
   }, []);
 
+  const markPatch13Seen = useCallback(() => {
+    setState((prev) => (prev.seenPatch13 ? prev : { ...prev, seenPatch13: true, seenPatch12: true }));
+  }, []);
+
+  const openParallelRift = useCallback(() => {
+    audioEngine.playUiTap();
+    setParallelRiftOpen(true);
+  }, []);
+
+  const closeParallelRift = useCallback(() => {
+    setParallelRiftOpen(false);
+  }, []);
+
+  const startParallelRiftBattle = useCallback(
+    (floor: number, teamA: string[], teamB: string[]) => {
+      setParallelRiftOpen(false);
+      setActiveTab('battle');
+      combatEngine.startParallelRiftBattle(floor, teamA, teamB);
+      showToast(`🌀 เข้าสู่รอยแยกคู่ขนาน ชั้น ${floor} (ห้องมิติที่ 1: ทีม A)!`);
+    },
+    [showToast],
+  );
+
+  const claimParallelRiftStarMilestone = useCallback(
+    (starsRequired: number) => {
+      const m = PARALLEL_RIFT_STAR_MILESTONES.find((x) => x.starsRequired === starsRequired);
+      if (!m) return;
+      let ok = false;
+      setState((prev) => {
+        const claimed = prev.parallelRiftClaimedStars ?? [];
+        if (claimed.includes(starsRequired)) return prev;
+        const total = Object.values(prev.parallelRiftProgress ?? {}).reduce((s, v) => s + (v || 0), 0);
+        if (total < starsRequired) return prev;
+        ok = true;
+        return {
+          ...prev,
+          parallelRiftClaimedStars: [...claimed, starsRequired],
+          resources: {
+            ...prev.resources,
+            astralGems: prev.resources.astralGems + m.astralGems,
+            relicEssence: prev.resources.relicEssence + m.relicEssence,
+            gold: prev.resources.gold + m.gold,
+          },
+        };
+      });
+      if (!ok) return;
+      audioEngine.playReward();
+      showToast(`รับรางวัลรอยแยกคู่ขนาน ${starsRequired}★! (+${m.astralGems} เพชร, +${m.relicEssence} ผงผลึก)`);
+    },
+    [showToast],
+  );
+
   const switchTeamPreset = useCallback(
     (index: 0 | 1 | 2) => {
       audioEngine.playUiTap();
@@ -3304,7 +3576,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
     const targets = state.equipmentBag.filter(
       (item) =>
-        !equippedUids.has(item.uid) && (item.rarity === 'rare' || item.rarity === 'epic'),
+        !equippedUids.has(item.uid) &&
+        !(item.isLocked ?? false) &&
+        (item.rarity === 'rare' || item.rarity === 'epic'),
     );
 
     if (targets.length === 0) {
@@ -3606,12 +3880,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const exportSaveCode = useCallback((): string => {
     const json = JSON.stringify(state);
     try {
-      const bytes = new TextEncoder().encode(json);
-      let binary = '';
-      bytes.forEach((b) => {
-        binary += String.fromCharCode(b);
-      });
-      return `AETH1:${btoa(binary)}`;
+      return encodeCompressedSave(json);
     } catch {
       return json;
     }
@@ -3619,18 +3888,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
   const importSaveCode = useCallback(
     (rawCode: string): { ok: boolean; message: string } => {
-      const trimmed = rawCode.trim();
-      if (!trimmed) return { ok: false, message: 'กรุณาวางรหัสเซฟก่อนกดนำเข้า' };
+      const decoded = decodeSaveString(rawCode);
+      if (!decoded.ok) {
+        return { ok: false, message: decoded.errorTh };
+      }
       try {
-        let jsonStr = trimmed;
-        if (trimmed.startsWith('AETH1:')) {
-          const b64 = trimmed.slice(6).trim();
-          const binary = atob(b64);
-          const bytes = new Uint8Array(binary.length);
-          for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-          jsonStr = new TextDecoder().decode(bytes);
-        }
-        const parsed = JSON.parse(jsonStr) as Partial<PersistedGameState>;
+        const parsed = JSON.parse(decoded.json) as Partial<PersistedGameState>;
         if (!parsed || typeof parsed !== 'object' || !parsed.resources) {
           return { ok: false, message: 'รูปแบบรหัสเซฟไม่ถูกต้อง' };
         }
@@ -3641,7 +3904,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
         const formIds = reloaded.state.formation.filter((id): id is string => Boolean(id));
         combatEngine.reset(reloaded.state.currentStageIndex, formIds);
         soundEngine.playReward();
-        const msg = 'นำเข้าข้อมูลเซฟสำเร็จ! กู้คืนความคืบหน้าเรียบร้อยแล้ว';
+        const msg = 'นำเข้าข้อมูลเซฟสำเร็จ! ตรวจสอบ Checksum ผ่านและกู้คืนข้อมูลเรียบร้อยแล้ว';
         showToast(msg);
         return { ok: true, message: msg };
       } catch {
@@ -3673,8 +3936,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
       activatedSwitches: exp.activatedSwitches ?? [],
       partyHeroIds: partyIds,
       mcGender: state.mcGender,
+      wispElement: state.wispElement ?? 'light',
+      solvedPuzzles: state.solvedPuzzles ?? [],
     });
-  }, [state.exploration, state.formation, state.mcGender]);
+  }, [state.exploration, state.formation, state.mcGender, state.wispElement, state.solvedPuzzles]);
 
   const openExplorationChest = useCallback(
     (chest: ZoneChestSpec) => {
@@ -4043,6 +4308,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
     [state.heroLevels, state.heroSkillLevels],
   );
 
+  const getWeeklyFreeResetsLeft = useCallback((): number => {
+    const curWeek = getCurrentRiftWeekKey();
+    const used = state.resetWeekKey === curWeek ? (state.weeklyResetCount ?? 0) : 0;
+    return Math.max(0, 3 - used);
+  }, [state.resetWeekKey, state.weeklyResetCount]);
+
   const resetHeroLevel = useCallback(
     (heroId: string) => {
       if ((state.resonanceSlots ?? []).includes(heroId)) {
@@ -4054,24 +4325,191 @@ export function GameProvider({ children }: { children: ReactNode }) {
         showToast('ตัวละครนี้อยู่ที่ Lv.1 และยังไม่ได้อัปเกรดสกิล');
         return;
       }
+      const curWeek = getCurrentRiftWeekKey();
+      const usedThisWeek = state.resetWeekKey === curWeek ? (state.weeklyResetCount ?? 0) : 0;
+      const isFree = usedThisWeek < 3;
+      const resetFeeGold = isFree ? 0 : 500;
+      if (!isFree && state.resources.gold < resetFeeGold) {
+        showToast(`สิทธิ์รีเซ็ตฟรีสัปดาห์นี้ครบ 3 ครั้งแล้ว (ต้องใช้ ${resetFeeGold} Gold)`);
+        return;
+      }
 
       setState((prev) => ({
         ...prev,
+        resetWeekKey: curWeek,
+        weeklyResetCount: (prev.resetWeekKey === curWeek ? (prev.weeklyResetCount ?? 0) : 0) + 1,
         resources: {
           ...prev.resources,
-          gold: prev.resources.gold + refund.gold,
+          gold: prev.resources.gold - resetFeeGold + refund.gold,
           soulShards: prev.resources.soulShards + refund.soulShards,
           skillTomes: prev.resources.skillTomes + refund.skillTomes,
         },
         heroLevels: { ...prev.heroLevels, [heroId]: 1 },
         heroSkillLevels: { ...prev.heroSkillLevels, [heroId]: createDefaultSkillLevels() },
       }));
-      soundEngine.playReward();
+      try {
+        audioEngine.playReward();
+        void haptics.mediumImpact();
+      } catch {
+        // Safe fallback
+      }
       showToast(
-        `รีเซ็ต ${CHARACTER_MAP[heroId]?.name ?? heroId} คืนทรัพยากร 100%! (+${refund.gold.toLocaleString()} Gold, +${refund.soulShards.toLocaleString()} ศิลา, +${refund.skillTomes} ตำรา)`,
+        `รีเซ็ต ${CHARACTER_MAP[heroId]?.name ?? heroId} คืนทรัพยากร 100%! (+${refund.gold.toLocaleString()} Gold, +${refund.soulShards.toLocaleString()} ศิลา, +${refund.skillTomes} ตำรา)${isFree ? ` · ฟรีเหลือ ${Math.max(0, 2 - usedThisWeek)}/3` : ` · หักค่าธรรมเนียม ${resetFeeGold} Gold`}`,
       );
     },
-    [state.resonanceSlots, getHeroResetRefund, showToast],
+    [state.resonanceSlots, state.resetWeekKey, state.weeklyResetCount, state.resources.gold, getHeroResetRefund, showToast],
+  );
+
+  const toggleArtifactLock = useCallback(
+    (artifactUid: string) => {
+      let nextLocked = false;
+      setState((prev) => ({
+        ...prev,
+        equipmentBag: prev.equipmentBag.map((item) => {
+          if (item.uid !== artifactUid) return item;
+          nextLocked = !(item.isLocked ?? false);
+          return { ...item, isLocked: nextLocked };
+        }),
+      }));
+      try {
+        audioEngine.playUiTap();
+        void haptics.lightTap();
+      } catch {
+        // Safe fallback
+      }
+      showToast(nextLocked ? '🔒 ล็อกอาร์ติแฟกต์แล้ว (ป้องกันการย่อย)' : '🔓 ปลดล็อกอาร์ติแฟกต์แล้ว');
+    },
+    [showToast],
+  );
+
+  const toggleAutoSalvage3Star = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      autoSalvage3StarArtifacts: !(prev.autoSalvage3StarArtifacts ?? false),
+    }));
+    try {
+      audioEngine.playUiTap();
+    } catch {
+      // Safe fallback
+    }
+  }, []);
+
+  const setWispElement = useCallback(
+    (el: ElementId) => {
+      setState((prev) => ({ ...prev, wispElement: el }));
+      try {
+        audioEngine.playUiTap();
+      } catch {
+        // Safe fallback
+      }
+      showToast('เปลี่ยนธาตุภูตแสงดาวติดตามตัวเรียบร้อยแล้ว!');
+    },
+    [showToast],
+  );
+
+  const activateCampfireBuff = useCallback(() => {
+    setState((prev) => ({ ...prev, campfireBuffBattles: 3 }));
+    combatEngine.setCampfireBuffBattles(3);
+    try {
+      audioEngine.playReward();
+      void haptics.mediumImpact();
+    } catch {
+      // Safe fallback
+    }
+    showToast('🔥 พักแรมที่แคมป์ไฟดาราจักร! รับบัฟ +15% ATK & +15% DEF สำหรับการต่อสู้ 3 รอบถัดไป!');
+  }, [showToast]);
+
+  const buyWanderingMerchantItem = useCallback(
+    (itemId: string) => {
+      const today = effectiveDateStr;
+      const boughtToday =
+        state.wanderingMerchantDate === today ? (state.wanderingMerchantBoughtIds ?? []) : [];
+      if (boughtToday.includes(itemId)) {
+        showToast('ซื้อสินค้ารายการนี้จากพ่อค้าพเนจรวันนี้ไปแล้ว');
+        return;
+      }
+      const catalog: Record<
+        string,
+        {
+          label: string;
+          goldCost: number;
+          skillTomes?: number;
+          relicEssence?: number;
+          bondGiftId?: BondGiftId;
+        }
+      > = {
+        wm_tomes: { label: 'ตำราสกิล x6 (ลดพิเศษ)', goldCost: 600, skillTomes: 6 },
+        wm_essence: { label: 'ผงผลึกอาร์ติแฟกต์ x60', goldCost: 750, relicEssence: 60 },
+        wm_gift: { label: 'ของขวัญสายสัมพันธ์ x2', goldCost: 500, bondGiftId: BOND_GIFTS[0]?.id ?? 'star_tea' },
+      };
+      const item = catalog[itemId];
+      if (!item) return;
+      if (state.resources.gold < item.goldCost) {
+        showToast(`ทองไม่พอ (ต้องการ ${item.goldCost.toLocaleString()} Gold)`);
+        return;
+      }
+      setState((prev) => {
+        const prevBought =
+          prev.wanderingMerchantDate === today ? (prev.wanderingMerchantBoughtIds ?? []) : [];
+        const nextGifts = item.bondGiftId
+          ? {
+              ...(prev.bondGifts ?? DEFAULT_BOND_GIFTS),
+              [item.bondGiftId]: ((prev.bondGifts ?? DEFAULT_BOND_GIFTS)[item.bondGiftId] ?? 0) + 2,
+            }
+          : prev.bondGifts;
+        return {
+          ...prev,
+          wanderingMerchantDate: today,
+          wanderingMerchantBoughtIds: [...prevBought, itemId],
+          bondGifts: nextGifts,
+          resources: {
+            ...prev.resources,
+            gold: prev.resources.gold - item.goldCost,
+            skillTomes: prev.resources.skillTomes + (item.skillTomes ?? 0),
+            relicEssence: (prev.resources.relicEssence ?? 0) + (item.relicEssence ?? 0),
+          },
+        };
+      });
+      try {
+        audioEngine.playReward();
+        void haptics.lightTap();
+      } catch {
+        // Safe fallback
+      }
+      showToast(`🛒 ซื้อ "${item.label}" จากพ่อค้าพเนจรสำเร็จ!`);
+    },
+    [effectiveDateStr, state.wanderingMerchantDate, state.wanderingMerchantBoughtIds, state.resources.gold, showToast],
+  );
+
+  const solveExplorationPuzzle = useCallback(
+    (puzzleId: string, chapter: ChapterId) => {
+      if ((state.solvedPuzzles ?? []).includes(puzzleId)) {
+        showToast('ไขปริศนาเสาหินธาตุในโซนนี้ไปแล้ว');
+        return;
+      }
+      const rewardGems = 120 + chapter * 20;
+      const rewardGold = 1500 + chapter * 500;
+      setState((prev) => ({
+        ...prev,
+        solvedPuzzles: Array.from(new Set([...(prev.solvedPuzzles ?? []), puzzleId])),
+        resources: {
+          ...prev.resources,
+          astralGems: prev.resources.astralGems + rewardGems,
+          gold: prev.resources.gold + rewardGold,
+          relicEssence: (prev.resources.relicEssence ?? 0) + 40,
+        },
+      }));
+      try {
+        audioEngine.playReward();
+        void haptics.heavyImpact();
+      } catch {
+        // Safe fallback
+      }
+      showToast(
+        `✨ ไขปริศนาเสาธาตุบทที่ ${chapter} สำเร็จ! ปลดล็อกหีบลับ: +${rewardGems} เพชร, +${rewardGold.toLocaleString()} ทอง, +40 ผงผลึก`,
+      );
+    },
+    [state.solvedPuzzles, showToast],
   );
 
   const quickEquipHero = useCallback(
@@ -4610,47 +5048,88 @@ export function GameProvider({ children }: { children: ReactNode }) {
   );
 
   const sweepArtifactDungeon = useCallback(
-    (dungeonId: ArtifactDungeonId, tier: ArtifactDungeonTier) => {
+    (dungeonId: ArtifactDungeonId, tier: ArtifactDungeonTier, times: 1 | 3 = 1) => {
       const tierKey = getArtifactTierKey(dungeonId, tier);
       if (!(state.clearedArtifactTiers ?? []).includes(tierKey)) {
         showToast('ต้องผ่านระดับความยากนี้ในฉากต่อสู้ก่อนอย่างน้อย 1 ครั้งจึงจะกวาดล้างได้');
         return;
       }
+      const totalCost = ARTIFACT_DUNGEON_STAMINA_COST * times;
       const now = Date.now();
       const regen = computeRegeneratedStamina(
         state.astralStamina ?? MAX_ASTRAL_STAMINA,
         state.lastStaminaRegenAt ?? now,
         now,
       );
-      if (regen.stamina < ARTIFACT_DUNGEON_STAMINA_COST) {
-        showToast(`พลังงานดาราไม่พอ (ต้องการ ${ARTIFACT_DUNGEON_STAMINA_COST} หน่วย)`);
+      if (regen.stamina < totalCost) {
+        showToast(`พลังงานดาราไม่พอ (ต้องการ ${totalCost} หน่วย สำหรับกวาดล้าง x${times})`);
         return;
       }
-      const drop = rollArtifactDungeonRewards(dungeonId, tier);
+      const allItems: EquipmentItem[] = [];
+      let totalGold = 0;
+      let totalDust = 0;
+      for (let i = 0; i < times; i++) {
+        const drop = rollArtifactDungeonRewards(dungeonId, tier);
+        allItems.push(...drop.items);
+        totalGold += drop.gold;
+        totalDust += drop.enhancementDust;
+      }
+      const autoSalvage = state.autoSalvage3StarArtifacts ?? false;
+      let autoSalvagedCount = 0;
+      let autoSalvagedDust = 0;
+      const keptItems = autoSalvage
+        ? allItems.filter((it) => {
+            const is3Star = (it.rarityStar ?? (it.rarity === 'rare' ? 3 : 4)) <= 3;
+            if (is3Star && !(it.isLocked ?? false)) {
+              autoSalvagedCount += 1;
+              autoSalvagedDust += SALVAGE_REWARDS.artifactRareEssence;
+              return false;
+            }
+            return true;
+          })
+        : allItems;
+
       const dungeon = ARTIFACT_DUNGEON_MAP[dungeonId];
       const cfg = ARTIFACT_DUNGEON_TIERS[tier - 1] ?? ARTIFACT_DUNGEON_TIERS[0];
       setState((prev) => ({
         ...prev,
-        astralStamina: Math.max(0, regen.stamina - ARTIFACT_DUNGEON_STAMINA_COST),
+        astralStamina: Math.max(0, regen.stamina - totalCost),
         lastStaminaRegenAt: regen.stamina >= MAX_ASTRAL_STAMINA ? now : regen.lastRegenAt,
         resources: {
           ...prev.resources,
-          gold: prev.resources.gold + drop.gold,
-          relicEssence: (prev.resources.relicEssence ?? 0) + drop.enhancementDust,
+          gold: prev.resources.gold + totalGold,
+          relicEssence: (prev.resources.relicEssence ?? 0) + totalDust + autoSalvagedDust,
         },
-        equipmentBag: [...prev.equipmentBag, ...drop.items],
+        equipmentBag: [...prev.equipmentBag, ...keptItems],
         achievementStats: {
           ...prev.achievementStats,
-          artifactDungeonClears: (prev.achievementStats.artifactDungeonClears ?? 0) + 1,
+          artifactDungeonClears: (prev.achievementStats.artifactDungeonClears ?? 0) + times,
         },
       }));
-      setLastArtifactDropResult(drop);
-      soundEngine.playReward();
+      setLastArtifactDropResult({
+        dungeonId,
+        tier,
+        items: keptItems,
+        gold: totalGold,
+        enhancementDust: totalDust + autoSalvagedDust,
+      });
+      try {
+        audioEngine.playReward();
+        void haptics.mediumImpact();
+      } catch {
+        // Safe fallback
+      }
       showToast(
-        `⚡ กวาดล้าง ${dungeon.nameTh} ระดับ ${cfg.roman} สำเร็จ! รับอาร์ติแฟกต์ ${drop.items.length} ชิ้น + ผงผลึก ${drop.enhancementDust}`,
+        `⚡ กวาดล้าง ${dungeon.nameTh} ระดับ ${cfg.roman} (x${times}) สำเร็จ! รับอาร์ติแฟกต์ ${keptItems.length} ชิ้น + ผงผลึก ${totalDust + autoSalvagedDust}${autoSalvagedCount > 0 ? ` (ย่อย 3★ อัตโนมัติ ${autoSalvagedCount} ชิ้น)` : ''}`,
       );
     },
-    [state.clearedArtifactTiers, state.astralStamina, state.lastStaminaRegenAt, showToast],
+    [
+      state.clearedArtifactTiers,
+      state.astralStamina,
+      state.lastStaminaRegenAt,
+      state.autoSalvage3StarArtifacts,
+      showToast,
+    ],
   );
 
   const refillAstralStamina = useCallback(() => {
@@ -5144,6 +5623,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
         startHeroTrial,
         startAstreaStoryQuest,
         markPatch12Seen,
+        markPatch13Seen,
+        parallelRiftOpen,
+        openParallelRift,
+        closeParallelRift,
+        startParallelRiftBattle,
+        claimParallelRiftStarMilestone,
         switchTeamPreset,
         redeemGiftCode,
         shopOpen,
@@ -5195,7 +5680,14 @@ export function GameProvider({ children }: { children: ReactNode }) {
         removeHeroFromResonance,
         unlockResonanceSlot,
         getHeroResetRefund,
+        getWeeklyFreeResetsLeft,
         resetHeroLevel,
+        toggleArtifactLock,
+        toggleAutoSalvage3Star,
+        setWispElement,
+        activateCampfireBuff,
+        buyWanderingMerchantItem,
+        solveExplorationPuzzle,
         quickEquipHero,
         unequipAllHero,
         labyrinthOpen,

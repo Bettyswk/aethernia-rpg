@@ -1,4 +1,5 @@
 import type { ChapterId } from '../data/enemies';
+import type { ElementId } from '../data/lore';
 import { UPCOMING_ENEMY_SPRITES, getMobSpriteKeyForChapter } from '../data/upcomingAssets';
 
 export const ZONE_W = 1200;
@@ -585,6 +586,11 @@ export interface ExplorationSnapshot {
   nearbyChest: ZoneChestSpec | null;
   nearbyAnchor: ZoneAnchorSpec | null;
   nearbySwitch: ZoneSwitchSpec | null;
+  nearbyCampfire: boolean;
+  nearbyMerchant: boolean;
+  nearbyPillar: { puzzleId: string; index: number; element: ElementId; nameTh: string } | null;
+  wispElement: ElementId;
+  solvedPuzzles: string[];
   activeEncounterId: string | null;
   partyHeroIds: string[];
   mcGender: 'male' | 'female';
@@ -618,6 +624,11 @@ class ExplorationBridge {
     nearbyChest: null,
     nearbyAnchor: null,
     nearbySwitch: null,
+    nearbyCampfire: false,
+    nearbyMerchant: false,
+    nearbyPillar: null,
+    wispElement: 'light',
+    solvedPuzzles: [],
     activeEncounterId: null,
     partyHeroIds: [],
     mcGender: 'male',
@@ -656,6 +667,8 @@ class ExplorationBridge {
     activatedSwitches: string[];
     partyHeroIds: string[];
     mcGender?: 'male' | 'female';
+    wispElement?: ElementId;
+    solvedPuzzles?: string[];
   }): void {
     const cfg = ZONE_CONFIGS[params.chapter];
     const x = Math.max(60, Math.min(ZONE_W - 60, params.playerX || cfg.spawnX));
@@ -671,6 +684,8 @@ class ExplorationBridge {
       activatedSwitches: [...params.activatedSwitches],
       partyHeroIds: [...params.partyHeroIds],
       mcGender: params.mcGender ?? this.snapshot.mcGender,
+      wispElement: params.wispElement ?? this.snapshot.wispElement,
+      solvedPuzzles: params.solvedPuzzles ? [...params.solvedPuzzles] : this.snapshot.solvedPuzzles,
       nearbyEnemy:
         this.snapshot.nearbyEnemy && params.defeatedIds.includes(this.snapshot.nearbyEnemy.id)
           ? null
@@ -695,12 +710,21 @@ class ExplorationBridge {
     nearbyChest: ZoneChestSpec | null;
     nearbyAnchor: ZoneAnchorSpec | null;
     nearbySwitch: ZoneSwitchSpec | null;
+    nearbyCampfire?: boolean;
+    nearbyMerchant?: boolean;
+    nearbyPillar?: { puzzleId: string; index: number; element: ElementId; nameTh: string } | null;
   }): void {
+    const nextCamp = params.nearbyCampfire ?? false;
+    const nextMerch = params.nearbyMerchant ?? false;
+    const nextPillar = params.nearbyPillar ?? null;
     const interactionChanged =
       params.nearbyEnemy?.id !== this.snapshot.nearbyEnemy?.id ||
       params.nearbyChest?.id !== this.snapshot.nearbyChest?.id ||
       params.nearbyAnchor?.id !== this.snapshot.nearbyAnchor?.id ||
-      params.nearbySwitch?.id !== this.snapshot.nearbySwitch?.id;
+      params.nearbySwitch?.id !== this.snapshot.nearbySwitch?.id ||
+      nextCamp !== this.snapshot.nearbyCampfire ||
+      nextMerch !== this.snapshot.nearbyMerchant ||
+      nextPillar?.index !== this.snapshot.nearbyPillar?.index;
 
     const now = Date.now();
     const movedEnough =
@@ -719,6 +743,9 @@ class ExplorationBridge {
       nearbyChest: params.nearbyChest,
       nearbyAnchor: params.nearbyAnchor,
       nearbySwitch: params.nearbySwitch,
+      nearbyCampfire: nextCamp,
+      nearbyMerchant: nextMerch,
+      nearbyPillar: nextPillar,
     };
     this.emit();
   }

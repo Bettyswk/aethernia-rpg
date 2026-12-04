@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   CalendarCheck,
   Check,
@@ -6,10 +6,12 @@ import {
   Crown,
   Gem,
   Gift,
+  Hammer,
   Play,
   RotateCcw,
   ShoppingBag,
-  Sparkles,
+  Shuffle,
+  Star,
   Swords,
   Trophy,
   X,
@@ -33,6 +35,7 @@ import {
 import { audioEngine } from '../utils/audioEngine';
 import { haptics } from '../utils/haptics';
 import { performanceSettings } from '../utils/performanceSettings';
+import { CelestialCorners } from './CelestialCorners';
 import { FantasyIcon } from './FantasyIcon';
 import { HeroPortrait } from './HeroPortrait';
 
@@ -163,6 +166,56 @@ function GemVisual({ cell }: { cell: Match3Cell }) {
   );
 }
 
+interface Match3TileCellProps {
+  cell: Match3Cell;
+  r: number;
+  c: number;
+  isSel: boolean;
+  isFlashing: boolean;
+  hammerMode: boolean;
+  onTap: (r: number, c: number) => void;
+  onSwipeStart: (r: number, c: number, x: number, y: number) => void;
+  onSwipeEnd: (x: number, y: number) => void;
+}
+
+const Match3TileCell = memo(function Match3TileCell({
+  cell,
+  r,
+  c,
+  isSel,
+  isFlashing,
+  hammerMode,
+  onTap,
+  onSwipeStart,
+  onSwipeEnd,
+}: Match3TileCellProps) {
+  return (
+    <button
+      type="button"
+      onClick={() => onTap(r, c)}
+      onPointerDown={(e) => onSwipeStart(r, c, e.clientX, e.clientY)}
+      onPointerUp={(e) => onSwipeEnd(e.clientX, e.clientY)}
+      className={`flex aspect-square cursor-pointer items-center justify-center rounded-xl border transition-[transform,opacity] duration-150 will-change-transform active:scale-95 ${
+        isFlashing
+          ? 'scale-110 border-yellow-200 bg-amber-300/50 opacity-85'
+          : hammerMode
+            ? 'border-rose-400/75 bg-rose-950/35 hover:scale-105'
+            : isSel
+              ? 'scale-105 border-amber-300 bg-amber-500/25 shadow-[0_0_10px_rgba(251,191,36,0.6)]'
+              : 'border-slate-800/90 bg-slate-900/85 hover:border-slate-600'
+      }`}
+    >
+      <GemVisual cell={cell} />
+    </button>
+  );
+});
+
+const MATCH3_STAR_THRESHOLDS = [
+  { stars: 1, score: 800, bonusTokens: 15 },
+  { stars: 2, score: 1800, bonusTokens: 35 },
+  { stars: 3, score: 3200, bonusTokens: 60 },
+] as const;
+
 export function EventsModal() {
   const {
     state,
@@ -178,7 +231,7 @@ export function EventsModal() {
   } = useGame();
 
   const perf = useSyncExternalStore(performanceSettings.subscribe, performanceSettings.getSnapshot);
-  const blurCls = perf.graphicsQuality === 'low' ? '' : 'backdrop-blur-md';
+  const blurCls = perf.graphicsQuality === 'high' ? 'backdrop-blur-md' : '';
 
   const [tab, setTab] = useState<'match3' | 'checkin' | 'shop_pass' | 'trials'>('match3');
 
@@ -189,8 +242,12 @@ export function EventsModal() {
   const [comboText, setComboText] = useState<string | null>(null);
   const [selectedCell, setSelectedCell] = useState<[number, number] | null>(null);
   const [busy, setBusy] = useState<boolean>(false);
-  const [runFinished, setRunFinished] = useState<{ score: number; tokens: number; passExp: number } | null>(null);
+  const [runFinished, setRunFinished] = useState<{ score: number; tokens: number; passExp: number; starsEarned: number } | null>(null);
   const [flashKeys, setFlashKeys] = useState<Set<string>>(new Set());
+  const [hammerUsed, setHammerUsed] = useState<boolean>(false);
+  const [hammerMode, setHammerMode] = useState<boolean>(false);
+  const [shuffleUsed, setShuffleUsed] = useState<boolean>(false);
+  const [centerComboPop, setCenterComboPop] = useState<string | null>(null);
 
   const swipeStartRef = useRef<{ r: number; c: number; x: number; y: number } | null>(null);
 
@@ -202,10 +259,14 @@ export function EventsModal() {
     setMovesLeft(MATCH3_MAX_MOVES);
     setScore(0);
     setComboText(null);
+    setCenterComboPop(null);
     setSelectedCell(null);
     setBusy(false);
     setRunFinished(null);
     setFlashKeys(new Set());
+    setHammerUsed(false);
+    setHammerMode(false);
+    setShuffleUsed(false);
   }, []);
 
   useEffect(() => {
@@ -257,7 +318,17 @@ export function EventsModal() {
       accScore += gained;
       setScore(accScore);
       setFlashKeys(new Set(toClear));
-      setComboText(combo >= 2 ? `COMBO ×${combo}! +${gained}` : `+${gained}`);
+      const burstLabel =
+        combo >= 4
+          ? `✦ ASTRAL BURST ×${combo}!`
+          : combo >= 2
+            ? `COMBO ×${combo}!`
+            : null;
+      setComboText(burstLabel ? `${burstLabel} +${gained}` : `+${gained}`);
+      if (burstLabel) {
+        setCenterComboPop(burstLabel);
+        window.setTimeout(() => setCenterComboPop(null), 700);
+      }
 
       audioEngine.playMatch3Combo(combo);
       if (combo >= 2) {
@@ -298,8 +369,18 @@ export function EventsModal() {
 
     setBusy(false);
     if (nextMovesLeft <= 0) {
-      const res = completeMatch3Run(accScore);
-      setRunFinished({ score: accScore, tokens: res.tokensEarned, passExp: res.passExpEarned });
+      const starsEarned = MATCH3_STAR_THRESHOLDS.filter((t) => accScore >= t.score).length;
+      const starBonus = MATCH3_STAR_THRESHOLDS.reduce(
+        (sum, t) => sum + (accScore >= t.score ? t.bonusTokens : 0),
+        0,
+      );
+      const res = completeMatch3Run(accScore + starBonus * 10);
+      setRunFinished({
+        score: accScore,
+        tokens: res.tokensEarned,
+        passExp: res.passExpEarned,
+        starsEarned,
+      });
     }
   };
 
@@ -369,8 +450,60 @@ export function EventsModal() {
     await resolveBoardCascades(swapped, score, nextMoves);
   };
 
+  const useHammerOnCell = async (r: number, c: number) => {
+    if (busy || runFinished || playsLeft <= 0 || hammerUsed) return;
+    setHammerUsed(true);
+    setHammerMode(false);
+    setSelectedCell(null);
+    setBusy(true);
+    const key = `${r},${c}`;
+    setFlashKeys(new Set([key]));
+    setComboText('🔨 ค้อนทำลายเพชร! +120');
+    setCenterComboPop('🔨 SMASH!');
+    const nextScore = score + 120;
+    setScore(nextScore);
+    audioEngine.playMatch3Combo(2);
+    try {
+      haptics.mediumImpact();
+    } catch {
+      // Safe fallback
+    }
+    await new Promise((res) => window.setTimeout(res, 160));
+    setFlashKeys(new Set());
+    setCenterComboPop(null);
+
+    const nextBoard = board.map((row) => row.map((cell) => ({ ...cell })));
+    for (let rr = r; rr > 0; rr--) {
+      nextBoard[rr][c] = nextBoard[rr - 1][c];
+    }
+    nextBoard[0][c] = { id: cellUidCounter++, color: randomColor(), special: 'none' };
+    setBoard(nextBoard);
+    await new Promise((res) => window.setTimeout(res, 120));
+    await resolveBoardCascades(nextBoard, nextScore, movesLeft);
+  };
+
+  const handleShuffleBoard = () => {
+    if (busy || runFinished || playsLeft <= 0 || shuffleUsed) return;
+    setShuffleUsed(true);
+    setHammerMode(false);
+    setSelectedCell(null);
+    setBoard(createCleanBoard());
+    setCenterComboPop('🔀 สลับกระดานใหม่!');
+    window.setTimeout(() => setCenterComboPop(null), 650);
+    audioEngine.playUiTap();
+    try {
+      haptics.lightTap();
+    } catch {
+      // Safe fallback
+    }
+  };
+
   const handleCellTap = (r: number, c: number) => {
     if (busy || runFinished || playsLeft <= 0) return;
+    if (hammerMode) {
+      void useHammerOnCell(r, c);
+      return;
+    }
     if (!selectedCell) {
       audioEngine.playUiTap();
       setSelectedCell([r, c]);
@@ -394,44 +527,63 @@ export function EventsModal() {
   const eventCheckedToday = (state.lastEventLoginDate ?? '') === effectiveDateStr;
 
   return (
-    <div className={`absolute inset-0 z-50 flex flex-col bg-[#060910]/94 p-2.5 text-slate-100 ${blurCls}`}>
-      <div className="rpg-bg-astral rpg-panel-ornate flex min-h-0 flex-1 flex-col overflow-hidden rounded-3xl border-amber-300/50 p-3.5 shadow-[0_0_32px_rgba(251,191,36,0.2)]">
-        {/* Header */}
-        <div className="mb-2 flex shrink-0 items-center justify-between border-b border-amber-400/30 pb-2">
-          <div className="flex items-center gap-2">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-amber-300/60 bg-amber-500/20 text-amber-300">
-              <Sparkles className="h-5 w-5" />
-            </div>
-            <div>
-              <h2 className="font-display text-sm leading-relaxed font-black text-amber-200">
-                ศูนย์รวมกิจกรรมเทศกาล (Event Hub)
+    <div
+      style={{
+        paddingTop: 'max(0.5rem, env(safe-area-inset-top))',
+        paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))',
+      }}
+      className={`absolute inset-0 z-50 flex flex-col bg-[#060910]/96 px-1.5 text-slate-100 ${blurCls}`}
+    >
+      <div className="modal-enter celestial-card relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-3xl p-3">
+        <CelestialCorners />
+        {/* Full-Width Event Banner Header */}
+        <div className="relative mb-2.5 shrink-0 overflow-hidden rounded-2xl border border-amber-400/45 bg-gradient-to-r from-[#1a153a] via-[#132245] to-[#1e1b4b] px-3 py-2.5 shadow-lg">
+          <img
+            src="./assets/ui/banner_event_match3.png"
+            alt=""
+            aria-hidden="true"
+            onError={(e) => {
+              e.currentTarget.style.display = 'none';
+            }}
+            className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center opacity-50"
+          />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#090d16]/92 via-[#0e162e]/70 to-[#090d16]/45" />
+          <div className="relative z-10 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <h2 className="font-display text-sm leading-relaxed font-black text-amber-200 drop-shadow">
+                ✦ ศูนย์รวมกิจกรรมเทศกาล (Event Hub)
               </h2>
-              <p className="flex items-center gap-2 text-[10px] leading-relaxed text-slate-300">
-                <span className="flex items-center gap-1 font-mono font-bold text-amber-300">
+              <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[10px] leading-relaxed">
+                <span className="flex items-center gap-1 rounded-full border border-amber-300/45 bg-slate-950/80 px-2 py-0.2 font-mono font-black text-amber-300">
                   <FantasyIcon
                     src="/assets/icons/icon_event_token.png"
                     alt="เหรียญเทศกาล"
                     className="h-3.5 w-3.5"
                     fallback={<Coins className="h-3 w-3" />}
                   />
-                  เหรียญเทศกาล: {(state.eventTokens ?? 0).toLocaleString()}
+                  {(state.eventTokens ?? 0).toLocaleString()}
                 </span>
-                <span className="font-mono text-cyan-300">Pass Lv.{passLevel}/20</span>
-              </p>
+                <span className="rounded-full border border-cyan-400/40 bg-slate-950/80 px-2 py-0.2 font-mono font-bold text-cyan-200">
+                  สูงสุด: {(state.match3HighScore ?? 0).toLocaleString()}
+                </span>
+                <span className="rounded-full border border-fuchsia-400/40 bg-slate-950/80 px-2 py-0.2 font-mono font-bold text-fuchsia-200">
+                  Pass Lv.{passLevel}/20
+                </span>
+              </div>
             </div>
-          </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              audioEngine.playUiTap();
-              closeEventCenter();
-            }}
-            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-slate-700 bg-slate-900 text-slate-300 hover:border-amber-300 hover:text-white"
-            aria-label="ปิดศูนย์รวมกิจกรรม"
-          >
-            <X className="h-4 w-4" />
-          </button>
+            <button
+              type="button"
+              onClick={() => {
+                audioEngine.playUiTap();
+                closeEventCenter();
+              }}
+              className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-amber-300/45 bg-slate-950/85 text-slate-200 transition-transform active:scale-95 hover:border-amber-300 hover:text-white"
+              aria-label="ปิดศูนย์รวมกิจกรรม"
+            >
+              <X className="h-4.5 w-4.5" />
+            </button>
+          </div>
         </div>
 
         {/* 4 Event Tabs */}
@@ -471,99 +623,100 @@ export function EventsModal() {
         <div className="min-h-0 flex-1 overflow-y-auto pr-0.5">
           {/* TAB 1: MATCH-3 MINIGAME */}
           {tab === 'match3' && (
-            <div className="space-y-2.5">
-              {/* Match-3 Event Welcome Banner */}
-              <div className="relative overflow-hidden rounded-2xl border border-amber-400/45 bg-gradient-to-r from-[#1a153a] via-[#132245] to-[#1e1b4b] px-3.5 py-2.5 shadow-lg">
-                <img
-                  src="./assets/ui/banner_event_match3.png"
-                  alt=""
-                  aria-hidden="true"
-                  onError={(e) => {
-                    e.currentTarget.style.display = 'none';
-                  }}
-                  className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center opacity-55"
-                />
-                <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#090d16]/90 via-[#0e162e]/65 to-[#090d16]/35" />
-                <div className="relative z-10">
-                  <span className="inline-block rounded-full border border-amber-300/50 bg-amber-500/20 px-2 py-0.5 text-[8.5px] leading-relaxed font-black text-amber-200">
-                    ✦ เทศกาลอัญมณีดาราจักร (MATCH-3 EVENT)
-                  </span>
-                  <p className="mt-0.5 text-xs leading-relaxed font-black text-white drop-shadow">
-                    เรียงอัญมณีธาตุรับเหรียญเทศกาล & แต้ม Astral Pass!
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between rounded-2xl border border-amber-400/35 bg-slate-950/85 px-3 py-2 text-[10.5px]">
-                <div>
-                  <p className="leading-relaxed font-black text-amber-200">
-                    คะแนน: <span className="font-mono text-sm text-white">{score.toLocaleString()}</span>
-                  </p>
-                  <p className="text-[9.5px] leading-relaxed text-slate-400">
-                    สูงสุด: {(state.match3HighScore ?? 0).toLocaleString()} · สิทธิ์วันนี้: {playsLeft}/{MATCH3_DAILY_PLAYS}
-                  </p>
-                </div>
-                <div className="text-right">
-                  <span className="rounded-lg border border-cyan-400/50 bg-cyan-950/70 px-2 py-0.5 font-mono text-xs font-black text-cyan-200">
+            <div className="space-y-2">
+              {/* Score & Moves + 1★–3★ Progress Milestone Bar */}
+              <div className="space-y-2 rounded-2xl border border-amber-400/35 bg-slate-950/85 px-3 py-2 text-[10.5px]">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="leading-relaxed font-black text-amber-200">
+                      คะแนน: <span className="font-mono text-base text-white">{score.toLocaleString()}</span>
+                    </p>
+                    <p className="text-[9.5px] leading-relaxed text-slate-400">
+                      สิทธิ์วันนี้: {playsLeft}/{MATCH3_DAILY_PLAYS} รอบ {comboText ? `· ${comboText}` : ''}
+                    </p>
+                  </div>
+                  <span className="rounded-xl border border-cyan-400/50 bg-cyan-950/75 px-2.5 py-1 font-mono text-xs font-black text-cyan-200">
                     เหลือ {movesLeft} เทิร์น
                   </span>
-                  {comboText && (
-                    <p className="mt-0.5 text-[9.5px] leading-relaxed font-black text-amber-300">
-                      {comboText}
-                    </p>
-                  )}
+                </div>
+
+                {/* 1★ - 2★ - 3★ Star Milestone Progress Bar */}
+                <div>
+                  <div className="relative h-2 w-full overflow-hidden rounded-full bg-slate-900 ring-1 ring-amber-400/25">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-amber-500 via-yellow-300 to-fuchsia-400 transition-[width] duration-200"
+                      style={{ width: `${Math.min(100, Math.round((score / 3200) * 100))}%` }}
+                    />
+                  </div>
+                  <div className="mt-1 flex items-center justify-between font-mono text-[8.5px]">
+                    {MATCH3_STAR_THRESHOLDS.map((m) => {
+                      const reached = score >= m.score;
+                      return (
+                        <span
+                          key={m.stars}
+                          className={`flex items-center gap-0.5 font-bold ${
+                            reached ? 'text-amber-300' : 'text-slate-500'
+                          }`}
+                        >
+                          <Star className={`h-2.5 w-2.5 ${reached ? 'fill-amber-300 text-amber-300' : ''}`} />
+                          {m.stars}★ ({m.score.toLocaleString()} → +{m.bonusTokens})
+                        </span>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 
-              {/* 7x7 Match-3 Board with touch-action: none */}
+              {/* Full-Width 7x7 Match-3 Board with React.memo Cells & touch-action: none */}
               <div
                 style={{ touchAction: 'none' }}
-                className="relative mx-auto grid aspect-square w-full max-w-[340px] grid-cols-7 gap-1 rounded-2xl border-2 border-amber-400/45 bg-slate-950/90 p-1.5 shadow-[0_0_24px_rgba(251,191,36,0.14)] select-none"
+                className="relative mx-auto grid aspect-square w-full grid-cols-7 gap-1 rounded-2xl border-2 border-amber-400/45 bg-slate-950/92 p-1.5 shadow-[0_0_24px_rgba(251,191,36,0.14)] select-none"
               >
                 {board.map((row, r) =>
-                  row.map((cell, c) => {
-                    const isSel = selectedCell?.[0] === r && selectedCell?.[1] === c;
-                    const isFlashing = flashKeys.has(`${r},${c}`);
-                    return (
-                      <button
-                        key={cell.id}
-                        type="button"
-                        onClick={() => handleCellTap(r, c)}
-                        onPointerDown={(e) => {
-                          swipeStartRef.current = { r, c, x: e.clientX, y: e.clientY };
-                        }}
-                        onPointerUp={(e) => {
-                          const start = swipeStartRef.current;
-                          swipeStartRef.current = null;
-                          if (!start) return;
-                          const dx = e.clientX - start.x;
-                          const dy = e.clientY - start.y;
-                          if (Math.abs(dx) < 18 && Math.abs(dy) < 18) return;
-                          if (Math.abs(dx) > Math.abs(dy)) {
-                            void attemptSwap(start.r, start.c, start.r, start.c + (dx > 0 ? 1 : -1));
-                          } else {
-                            void attemptSwap(start.r, start.c, start.r + (dy > 0 ? 1 : -1), start.c);
-                          }
-                        }}
-                        className={`flex aspect-square cursor-pointer items-center justify-center rounded-xl border transition-transform ${
-                          isFlashing
-                            ? 'scale-110 border-yellow-200 bg-amber-300/50'
-                            : isSel
-                              ? 'scale-105 border-amber-300 bg-amber-500/25 shadow-[0_0_10px_rgba(251,191,36,0.6)]'
-                              : 'border-slate-800/90 bg-slate-900/80 hover:border-slate-600'
-                        }`}
-                      >
-                        <GemVisual cell={cell} />
-                      </button>
-                    );
-                  }),
+                  row.map((cell, c) => (
+                    <Match3TileCell
+                      key={cell.id}
+                      cell={cell}
+                      r={r}
+                      c={c}
+                      isSel={selectedCell?.[0] === r && selectedCell?.[1] === c}
+                      isFlashing={flashKeys.has(`${r},${c}`)}
+                      hammerMode={hammerMode}
+                      onTap={handleCellTap}
+                      onSwipeStart={(sr, sc, x, y) => {
+                        swipeStartRef.current = { r: sr, c: sc, x, y };
+                      }}
+                      onSwipeEnd={(x, y) => {
+                        const start = swipeStartRef.current;
+                        swipeStartRef.current = null;
+                        if (!start || hammerMode) return;
+                        const dx = x - start.x;
+                        const dy = y - start.y;
+                        if (Math.abs(dx) < 16 && Math.abs(dy) < 16) return;
+                        if (Math.abs(dx) > Math.abs(dy)) {
+                          void attemptSwap(start.r, start.c, start.r, start.c + (dx > 0 ? 1 : -1));
+                        } else {
+                          void attemptSwap(start.r, start.c, start.r + (dy > 0 ? 1 : -1), start.c);
+                        }
+                      }}
+                    />
+                  )),
+                )}
+
+                {/* Center-Board GPU Combo Pop-up Banner (transform + opacity only) */}
+                {centerComboPop && (
+                  <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
+                    <div className="scale-110 rounded-2xl border-2 border-amber-300 bg-slate-950/92 px-4 py-2 font-display text-sm font-black text-amber-200 shadow-[0_0_28px_rgba(251,191,36,0.75)] transition-[transform,opacity] duration-150">
+                      {centerComboPop}
+                    </div>
+                  </div>
                 )}
 
                 {(runFinished || playsLeft <= 0) && (
-                  <div className="absolute inset-0 flex flex-col items-center justify-center rounded-2xl bg-slate-950/90 p-4 text-center">
+                  <div className="absolute inset-0 z-30 flex flex-col items-center justify-center rounded-2xl bg-slate-950/92 p-4 text-center">
                     <Trophy className="h-9 w-9 text-amber-300" />
                     <p className="mt-1 font-display text-base leading-relaxed font-black text-amber-200">
-                      {runFinished ? 'จบรอบอัญมณีดาราจักร!' : 'เล่นครบ 3 รอบของวันนี้แล้ว'}
+                      {runFinished ? `จบรอบอัญมณีดาราจักร! (${runFinished.starsEarned}★)` : 'เล่นครบ 3 รอบของวันนี้แล้ว'}
                     </p>
                     {runFinished && (
                       <p className="mt-1 text-xs leading-relaxed text-emerald-200">
@@ -574,7 +727,7 @@ export function EventsModal() {
                       <button
                         type="button"
                         onClick={resetMatch3Board}
-                        className="rpg-btn-gold mt-3 flex cursor-pointer items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-black"
+                        className="rpg-btn-gold mt-3 flex cursor-pointer items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-black active:scale-95"
                       >
                         <RotateCcw className="h-3.5 w-3.5" />
                         เล่นรอบถัดไป ({playsLeft}/{MATCH3_DAILY_PLAYS})
@@ -584,8 +737,44 @@ export function EventsModal() {
                 )}
               </div>
 
+              {/* 2 Boosters Bar (1x per run each) */}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={hammerUsed || busy || Boolean(runFinished) || playsLeft <= 0}
+                  onClick={() => {
+                    audioEngine.playUiTap();
+                    setHammerMode((v) => !v);
+                  }}
+                  className={`flex min-h-[40px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-[10.5px] leading-relaxed font-black transition-transform active:scale-95 ${
+                    hammerUsed
+                      ? 'cursor-not-allowed border-slate-800 bg-slate-900/70 text-slate-500'
+                      : hammerMode
+                        ? 'border-rose-300 bg-rose-500/30 text-rose-100 ring-2 ring-rose-400/70'
+                        : 'border-amber-400/55 bg-amber-950/40 text-amber-200 hover:bg-amber-950/60'
+                  }`}
+                >
+                  <Hammer className="h-3.5 w-3.5" />
+                  {hammerUsed ? 'ใช้ค้อนแล้ว (0/1)' : hammerMode ? 'แตะช่องที่จะทุบ!' : 'ค้อนทำลายเพชร (1/1)'}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={shuffleUsed || busy || Boolean(runFinished) || playsLeft <= 0}
+                  onClick={handleShuffleBoard}
+                  className={`flex min-h-[40px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-[10.5px] leading-relaxed font-black transition-transform active:scale-95 ${
+                    shuffleUsed
+                      ? 'cursor-not-allowed border-slate-800 bg-slate-900/70 text-slate-500'
+                      : 'border-cyan-400/55 bg-cyan-950/40 text-cyan-200 hover:bg-cyan-950/60'
+                  }`}
+                >
+                  <Shuffle className="h-3.5 w-3.5" />
+                  {shuffleUsed ? 'สลับแล้ว (0/1)' : 'สุ่มสลับกระดาน (1/1)'}
+                </button>
+              </div>
+
               <p className="text-center text-[9.5px] leading-relaxed text-slate-400">
-                ปัดนิ้วหรือแตะสลับ 2 ช่อง · เรียง 4 ได้อัญมณีระเบิดแถว · เรียง 5 ได้ดาวประกายรุ้งล้างสีทั้งกระดาน!
+                ปัดนิ้วหรือแตะสลับ 2 ช่อง · เรียง 4 ได้ระเบิดแถว · เรียง 5 ได้ดาวประกายรุ้งล้างสีทั้งกระดาน!
               </p>
             </div>
           )}

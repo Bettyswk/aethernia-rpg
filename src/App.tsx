@@ -62,6 +62,9 @@ const EventsModal = lazy(() =>
 const BattleReportModal = lazy(() =>
   import('./components/BattleReportModal').then((m) => ({ default: m.BattleReportModal })),
 );
+const ParallelRiftModal = lazy(() =>
+  import('./components/ParallelRiftModal').then((m) => ({ default: m.ParallelRiftModal })),
+);
 
 function NativeAppOnlyLockScreen() {
   return (
@@ -119,11 +122,13 @@ function AetherniaShell() {
     closeDragonRaid,
     eventCenterOpen,
     closeEventCenter,
+    parallelRiftOpen,
+    openParallelRift,
+    closeParallelRift,
     state,
-    markPatch12Seen,
+    markPatch13Seen,
     openMailbox,
     setFeaturedCharacter,
-    startAstreaStoryQuest,
     showToast,
   } = useGame();
   const isFullscreenTab = activeTab === 'battle' || activeTab === 'adventure';
@@ -218,6 +223,10 @@ function AetherniaShell() {
       }
       if (dragonRaidOpen) {
         closeDragonRaid();
+        return;
+      }
+      if (parallelRiftOpen) {
+        closeParallelRift();
         return;
       }
       if (artifactDungeonOpen) {
@@ -330,7 +339,7 @@ function AetherniaShell() {
               {activeTab === 'inventory' && <InventoryView />}
             </div>
             <BottomNavBar floating={isFullscreenTab} />
-            <OfflineRewardsModal />
+            {activeTab === 'battle' && <OfflineRewardsModal />}
             <Suspense fallback={null}>
               {codexOpen && <CodexModal />}
               {eventsHubOpen && <EventsHubModal />}
@@ -341,6 +350,7 @@ function AetherniaShell() {
               {labyrinthOpen && <AstralLabyrinthModal />}
               {artifactDungeonOpen && <ArtifactDungeonModal />}
               {dragonRaidOpen && <AstralDragonRaidModal />}
+              {parallelRiftOpen && <ParallelRiftModal />}
               {mailboxOpen && <MailboxModal />}
               {pendingBattleReport && (
                 <BattleReportModal report={pendingBattleReport} onClose={dismissBattleReport} />
@@ -348,14 +358,14 @@ function AetherniaShell() {
             </Suspense>
             <McProfileModal />
             <PatchNotesModal
-              open={inGame && !(state.seenPatch12 ?? false)}
-              onClose={markPatch12Seen}
+              open={inGame && !(state.seenPatch13 ?? false)}
+              onClose={markPatch13Seen}
               onOpenMailbox={openMailbox}
+              onOpenParallelRift={openParallelRift}
               onOpenAstreaGacha={() => {
                 setFeaturedCharacter('astrea');
                 setActiveTab('summon');
               }}
-              onOpenAstreaQuest={() => startAstreaStoryQuest('astrea_q1')}
             />
             <CharacterSelectorModal
               open={starterSelectorOpen}
@@ -415,9 +425,12 @@ function AetherniaShell() {
           </div>
         )}
 
-        {/* Unified Gold-Midnight Toast Notification */}
+        {/* Unified Gold-Midnight Non-Blocking Top Toast Notification */}
         {toastMessage && (
-          <div className="pointer-events-none absolute right-3 bottom-[74px] left-3 z-50 rounded-2xl border border-amber-300/60 bg-[#090e1c]/95 px-3.5 py-2.5 text-center text-[11px] leading-relaxed font-semibold text-amber-100 shadow-[0_8px_24px_rgba(0,0,0,0.6),0_0_16px_rgba(251,191,36,0.18)]">
+          <div
+            style={{ top: 'max(0.75rem, env(safe-area-inset-top))' }}
+            className="pointer-events-none absolute right-4 left-4 z-[80] rounded-2xl border border-amber-300/65 bg-[#090e1c]/95 px-3.5 py-2 text-center text-[11px] leading-relaxed font-semibold text-amber-100 shadow-[0_8px_24px_rgba(0,0,0,0.65),0_0_16px_rgba(251,191,36,0.2)] transition-all duration-200"
+          >
             ✦ {toastMessage}
           </div>
         )}
