@@ -3,6 +3,9 @@ import {
   BookOpen,
   Crown,
   Flame,
+  Gem,
+  Gift,
+  Heart,
   Info,
   Lock,
   MessageSquareQuote,
@@ -21,6 +24,14 @@ import { FantasyIcon } from '../components/FantasyIcon';
 import { HeroPortrait } from '../components/HeroPortrait';
 import { useGame } from '../context/GameContext';
 import { CHARACTER_MAP, PLAYABLE_CHARACTERS } from '../data/characters';
+import {
+  BOND_GIFTS,
+  BOND_STORY_GEM_REWARD,
+  getBondExpNeeded,
+  getBondStatBonus,
+  getHeroBondStories,
+  MAX_BOND_LEVEL,
+} from '../data/affinity';
 import { UPCOMING_WEAPON_ICONS } from '../data/upcomingAssets';
 import {
   createDefaultSkillLevels,
@@ -79,6 +90,9 @@ export function CharactersView() {
     resetHeroLevel,
     quickEquipHero,
     unequipAllHero,
+    giveHeroBondGift,
+    claimHeroBondStory,
+    buyBondGift,
   } = useGame();
 
   // Strictly filter to ONLY characters currently owned by this account
@@ -86,7 +100,7 @@ export function CharactersView() {
 
   const [selectedId, setSelectedId] = useState<string>(() => ownedCharacters[0]?.id ?? '');
   const [detailTab, setDetailTab] = useState<
-    'overview' | 'skills' | 'weapon' | 'equipment' | 'chronicle'
+    'overview' | 'skills' | 'weapon' | 'equipment' | 'bond' | 'chronicle'
   >('overview');
   const [selectedSkillKey, setSelectedSkillKey] = useState<keyof HeroSkillLevels>('skill');
   const [activeSlot, setActiveSlot] = useState<EquipSlot | null>(null);
@@ -183,6 +197,8 @@ export function CharactersView() {
     ? state.weaponBag.find((w) => w.uid === equippedWeaponUid) ?? null
     : null;
   const equippedWeaponDef = equippedWeapon ? WEAPON_MAP[equippedWeapon.weaponId] ?? null : null;
+  const bondProg = state.heroBonds?.[def.id] ?? { level: 1, exp: 0 };
+  const bondBonus = getBondStatBonus(bondProg.level);
   const stats = computeHeroTotalStats(
     def,
     level,
@@ -190,6 +206,7 @@ export function CharactersView() {
     state.equipmentBag,
     eidolonLevel,
     equippedWeapon,
+    bondProg.level,
   );
   const mults = getEffectiveSkillMultipliers(def, skillLevels, eidolonLevel);
 
@@ -459,14 +476,15 @@ export function CharactersView() {
           </div>
         </div>
 
-        {/* 5 Clean Sub-Tabs (Stats, Skills, Weapon, Artifacts, Chronicles & Eidolon) */}
-        <div className="grid grid-cols-5 gap-1.5">
+        {/* 6 Clean Sub-Tabs (Stats, Skills, Weapon, Artifacts, Bond, Chronicles & Eidolon) */}
+        <div className="grid grid-cols-6 gap-1">
           {(
             [
-              ['overview', 'ค่าสถานะ', Info],
+              ['overview', 'สถานะ', Info],
               ['skills', 'สกิล', BookOpen],
               ['weapon', 'อาวุธ', Sword],
-              ['equipment', 'อาร์ติแฟกต์', Shield],
+              ['equipment', 'อาร์ติฯ', Shield],
+              ['bond', 'สายสัมพันธ์', Heart],
               ['chronicle', 'ประวัติ', ScrollText],
             ] as const
           ).map(([key, label, Icon]) => {
@@ -508,6 +526,146 @@ export function CharactersView() {
               <X className="h-3.5 w-3.5" />
               ถอดทั้งหมด
             </button>
+          </div>
+        )}
+
+        {/* TAB: Character Affinity / Bond Lv.1-10 */}
+        {detailTab === 'bond' && (
+          <div className="space-y-3">
+            {/* Heart Level & Permanent Stat Bonus */}
+            <div className="arcane-glass rounded-2xl border-rose-400/35 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-rose-300/60 bg-rose-500/20 text-rose-300">
+                    <Heart className="h-5 w-5 fill-rose-400 text-rose-300" />
+                  </div>
+                  <div>
+                    <p className="text-xs leading-relaxed font-black text-rose-200">
+                      สายสัมพันธ์ Lv.{bondProg.level} / {MAX_BOND_LEVEL}
+                    </p>
+                    <p className="text-[10px] leading-relaxed text-emerald-300">
+                      โบนัสถาวร: ATK +{Math.round(bondBonus.atkPct * 100)}% · HP +{(bondBonus.hpPct * 100).toFixed(1)}%
+                    </p>
+                  </div>
+                </div>
+                <span className="rounded-lg border border-rose-400/40 bg-rose-950/60 px-2 py-0.5 font-mono text-[9.5px] font-black text-rose-200">
+                  {bondProg.level >= MAX_BOND_LEVEL
+                    ? 'MAX'
+                    : `${bondProg.exp}/${getBondExpNeeded(bondProg.level)} EXP`}
+                </span>
+              </div>
+              <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-900">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-rose-500 via-pink-400 to-amber-300 transition-all duration-300"
+                  style={{
+                    width: `${
+                      bondProg.level >= MAX_BOND_LEVEL
+                        ? 100
+                        : Math.min(100, Math.round((bondProg.exp / getBondExpNeeded(bondProg.level)) * 100))
+                    }%`,
+                  }}
+                />
+              </div>
+            </div>
+
+            {/* Gift Giving Panel */}
+            <div className="arcane-glass rounded-2xl p-3">
+              <p className="mb-2 flex items-center gap-1.5 text-[11px] leading-relaxed font-black text-amber-300">
+                <Gift className="h-3.5 w-3.5" />
+                มอบของขวัญเพิ่มระดับสายสัมพันธ์
+              </p>
+              <div className="space-y-1.5">
+                {BOND_GIFTS.map((gift) => {
+                  const ownedQty = state.bondGifts?.[gift.id] ?? 0;
+                  return (
+                    <div
+                      key={gift.id}
+                      className={`flex items-center justify-between gap-2 rounded-xl border p-2 ${gift.accentClass}`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[11px] leading-relaxed font-black text-white">
+                          {gift.nameTh}{' '}
+                          <span className="font-mono text-[10px] text-amber-200">×{ownedQty}</span>
+                        </p>
+                        <p className="text-[9.5px] leading-relaxed opacity-85">{gift.descTh}</p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => buyBondGift(gift.id)}
+                          className="cursor-pointer rounded-lg border border-amber-400/45 bg-slate-950/80 px-2 py-1 font-mono text-[9.5px] font-bold text-amber-200 hover:border-amber-300"
+                        >
+                          ซื้อ {gift.goldPrice.toLocaleString()}G
+                        </button>
+                        <button
+                          type="button"
+                          disabled={ownedQty <= 0 || bondProg.level >= MAX_BOND_LEVEL}
+                          onClick={() => giveHeroBondGift(def.id, gift.id)}
+                          className={`rounded-lg px-2.5 py-1 text-[10px] leading-relaxed font-black transition-all ${
+                            ownedQty > 0 && bondProg.level < MAX_BOND_LEVEL
+                              ? 'rpg-btn-gold cursor-pointer'
+                              : 'cursor-not-allowed bg-slate-800 text-slate-500'
+                          }`}
+                        >
+                          มอบให้
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* 3 Personal Stories (Unlock at Bond Lv.3 / Lv.6 / Lv.10 -> +50 Astral Gems each) */}
+            <div className="arcane-glass space-y-2 rounded-2xl p-3">
+              <p className="text-[11px] leading-relaxed font-black text-amber-300">
+                บันทึกเรื่องราวส่วนตัว (รับ +{BOND_STORY_GEM_REWARD} เพชรดาราต่อตอน)
+              </p>
+              {getHeroBondStories(def).map((story) => {
+                const unlocked = bondProg.level >= story.unlockBondLevel;
+                const claimed = (state.claimedBondStories ?? []).includes(`${def.id}:${story.episode}`);
+                return (
+                  <div
+                    key={story.episode}
+                    className={`rounded-xl border p-2.5 ${
+                      unlocked
+                        ? 'border-amber-400/40 bg-slate-950/80'
+                        : 'border-slate-800 bg-slate-950/55 opacity-75'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-[11px] leading-relaxed font-black text-amber-200">
+                        {story.titleTh}
+                      </p>
+                      {unlocked ? (
+                        claimed ? (
+                          <span className="shrink-0 rounded-md border border-emerald-500/40 bg-emerald-950/60 px-2 py-0.5 text-[9px] font-bold text-emerald-300">
+                            รับเพชรแล้ว
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => claimHeroBondStory(def.id, story.episode)}
+                            className="rpg-btn-gold flex shrink-0 cursor-pointer items-center gap-0.5 rounded-lg px-2 py-0.5 text-[9.5px] font-black"
+                          >
+                            <Gem className="h-3 w-3" />+{BOND_STORY_GEM_REWARD}
+                          </button>
+                        )
+                      ) : (
+                        <span className="shrink-0 rounded-md bg-slate-800 px-2 py-0.5 font-mono text-[9px] text-slate-400">
+                          ปลดล็อก Lv.{story.unlockBondLevel}
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1 text-[10.5px] leading-relaxed text-slate-300">
+                      {unlocked
+                        ? story.bodyTh
+                        : `เพิ่มสายสัมพันธ์กับ${def.name}ถึง Lv.${story.unlockBondLevel} เพื่อเปิดอ่านเรื่องราวตอนนี้`}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
 

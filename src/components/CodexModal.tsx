@@ -80,7 +80,7 @@ export function CodexModal() {
 
   const allEnemies: EnemyDefinition[] = useMemo(() => {
     const list: EnemyDefinition[] = [];
-    ([1, 2, 3, 4] as const).forEach((ch) => {
+    ([1, 2, 3, 4, 5, 6] as const).forEach((ch) => {
       list.push(CHAPTER_BOSSES[ch], ...CHAPTER_ENEMIES[ch]);
     });
     return list;

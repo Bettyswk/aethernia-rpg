@@ -32,7 +32,6 @@ export function SummonView() {
     claimStandard300Selector,
     exchangeStardustForGems,
     exchangeStardustForWeapon,
-    addTestGems,
     openCodex,
   } = useGame();
 
@@ -92,20 +91,13 @@ export function SummonView() {
         ))}
       </div>
 
-      {/* Stardust & Quick Test Gems Strip */}
+      {/* Stardust & History Strip */}
       <div className="flex shrink-0 items-center justify-between border-b border-slate-800 bg-slate-900/60 px-3 py-1.5 text-[10px]">
         <span className="flex items-center gap-1 font-mono font-bold text-fuchsia-300">
           <Sparkles className="h-3.5 w-3.5" />
           ละอองดาว (Stardust): {state.gacha.stardust.toLocaleString()}
         </span>
         <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => addTestGems(16000)}
-            className="cursor-pointer rounded bg-violet-500/20 px-2 py-0.5 font-mono text-[9px] font-bold text-violet-200 ring-1 ring-violet-400/40 hover:bg-violet-500/30"
-          >
-            +16,000 Gems (Test)
-          </button>
           <button
             type="button"
             onClick={() => openCodex('gacha')}

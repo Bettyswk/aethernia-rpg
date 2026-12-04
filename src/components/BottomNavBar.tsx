@@ -48,6 +48,8 @@ export function BottomNavBar({ floating = false }: BottomNavBarProps) {
     resonanceLevel,
     openLabyrinth,
     openArtifactDungeon,
+    openDragonRaid,
+    openEventCenter,
     state,
     openMailbox,
     unreadOrUnclaimedMailCount,
@@ -213,6 +215,42 @@ export function BottomNavBar({ floating = false }: BottomNavBarProps) {
                   {unreadOrUnclaimedMailCount}
                 </span>
               )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                setDrawerOpen(false);
+                openEventCenter();
+              }}
+              className="flex min-h-[40px] w-full cursor-pointer items-center justify-between rounded-xl border border-fuchsia-400/50 bg-fuchsia-950/40 px-3 py-2 text-left text-xs leading-relaxed font-bold text-fuchsia-100 hover:border-fuchsia-300"
+            >
+              <span className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-fuchsia-300" />
+                กิจกรรมเทศกาล & เรียงเพชร
+              </span>
+              <span className="rounded-full bg-fuchsia-400/20 px-1.5 py-0.5 text-[9px] font-black text-fuchsia-200">
+                Match-3
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                setDrawerOpen(false);
+                openDragonRaid();
+              }}
+              className="flex min-h-[40px] w-full cursor-pointer items-center justify-between rounded-xl border border-rose-400/50 bg-rose-950/40 px-3 py-2 text-left text-xs leading-relaxed font-bold text-rose-100 hover:border-rose-300"
+            >
+              <span className="flex items-center gap-2">
+                <Trophy className="h-4 w-4 text-amber-300" />
+                บอสโลก: มังกรดาราจักร (2/วัน)
+              </span>
+              <span className="rounded-full bg-rose-400/20 px-1.5 py-0.5 text-[9px] font-black text-rose-200">
+                World Boss
+              </span>
             </button>
 
             <button

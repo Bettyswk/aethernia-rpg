@@ -1,3 +1,4 @@
+import type { ChapterId } from '../data/enemies';
 import { UPCOMING_ENEMY_SPRITES, getMobSpriteKeyForChapter } from '../data/upcomingAssets';
 
 export const ZONE_W = 1200;
@@ -14,7 +15,7 @@ export interface ZoneObstacle {
 
 export interface ZoneEnemySpec {
   id: string;
-  chapter: 1 | 2 | 3 | 4;
+  chapter: ChapterId;
   nameTh: string;
   x: number;
   y: number;
@@ -26,7 +27,7 @@ export interface ZoneEnemySpec {
 
 export interface ZoneChestSpec {
   id: string;
-  chapter: 1 | 2 | 3 | 4;
+  chapter: ChapterId;
   nameTh: string;
   tier: 'normal' | 'rare' | 'precious';
   x: number;
@@ -40,7 +41,7 @@ export interface ZoneChestSpec {
 
 export interface ZoneAnchorSpec {
   id: string;
-  chapter: 1 | 2 | 3 | 4;
+  chapter: ChapterId;
   nameTh: string;
   x: number;
   y: number;
@@ -48,7 +49,7 @@ export interface ZoneAnchorSpec {
 
 export interface ZoneSwitchSpec {
   id: string;
-  chapter: 1 | 2 | 3 | 4;
+  chapter: ChapterId;
   nameTh: string;
   x: number;
   y: number;
@@ -57,7 +58,7 @@ export interface ZoneSwitchSpec {
 
 export interface ZoneGateSpec {
   id: string;
-  chapter: 1 | 2 | 3 | 4;
+  chapter: ChapterId;
   nameTh: string;
   x: number;
   y: number;
@@ -67,7 +68,7 @@ export interface ZoneGateSpec {
 }
 
 export interface ZoneThemeConfig {
-  chapter: 1 | 2 | 3 | 4;
+  chapter: ChapterId;
   nameTh: string;
   groundColor: number;
   gridColor: number;
@@ -84,19 +85,23 @@ export interface ZoneThemeConfig {
   energyGate: ZoneGateSpec;
 }
 
-function buildZoneEnemies(chapter: 1 | 2 | 3 | 4): ZoneEnemySpec[] {
+function buildZoneEnemies(chapter: ChapterId): ZoneEnemySpec[] {
   const mobKey = getMobSpriteKeyForChapter(chapter);
-  const bossMap: Record<1 | 2 | 3 | 4, { key: keyof typeof UPCOMING_ENEMY_SPRITES; name: string }> = {
+  const bossMap: Record<ChapterId, { key: keyof typeof UPCOMING_ENEMY_SPRITES; name: string }> = {
     1: { key: 'boss_valerian', name: 'จอมทัพวาเลเรียน (บอสโซน)' },
     2: { key: 'boss_sylvanus', name: 'ราชันย์พงไพรซิลวานัส (บอสโซน)' },
     3: { key: 'boss_omega', name: 'โอเมก้า-ไพรม์ (บอสโซน)' },
     4: { key: 'boss_malakor', name: 'จ้าวเงามาลากอร์ (บอสโซน)' },
+    5: { key: 'boss_tower_warden', name: 'ผู้พิทักษ์หอคอยดาราจักร (บอสโซน)' },
+    6: { key: 'boss_astral_dragon', name: 'มังกรดาราจักรนิรันดร์ (บอสโซน)' },
   };
-  const mobNames: Record<1 | 2 | 3 | 4, string[]> = {
+  const mobNames: Record<ChapterId, string[]> = {
     1: ['สไลม์สุญญากาศ I', 'สไลม์สุญญากาศ II', 'กองลาดตระเวนวิหาร', 'ผู้พิทักษ์ประตูทอง'],
     2: ['หมาป่าหนามกุหลาบ I', 'หมาป่าหนามกุหลาบ II', 'เงาพงไพร', 'ผู้เฝ้ารากไม้โบราณ'],
     3: ['จักรกลไอน้ำรุ่น I', 'จักรกลไอน้ำรุ่น II', 'หุ่นรบเฝ้าเตาหลอม', 'ผู้ตรวจการเฟืองเหล็ก'],
     4: ['ภูตเงาจันทรา I', 'ภูตเงาจันทรา II', 'นักบวชรัตติกาล', 'องครักษ์สุริยคราส'],
+    5: ['องครักษ์หอคอย I', 'จักรกลผลึกดาวตก', 'ผู้พิพากษาปริซึม', 'อัศวินวงโคจร'],
+    6: ['ลูกมังกรดาราจักร I', 'ไวเวิร์นเนบิวลา', 'ผู้พิทักษ์เกล็ดมังกร', 'ผู้เฝ้ารังดารา'],
   };
 
   const names = mobNames[chapter];
@@ -160,7 +165,7 @@ function buildZoneEnemies(chapter: 1 | 2 | 3 | 4): ZoneEnemySpec[] {
   ];
 }
 
-function buildZoneObstacles(chapter: 1 | 2 | 3 | 4): ZoneObstacle[] {
+function buildZoneObstacles(chapter: ChapterId): ZoneObstacle[] {
   const kindMain: ZoneObstacle['kind'] =
     chapter === 1 ? 'pillar' : chapter === 2 ? 'tree' : chapter === 3 ? 'wall' : 'crystal';
   const kindAlt: ZoneObstacle['kind'] = chapter === 2 ? 'water' : chapter === 4 ? 'water' : 'pillar';
@@ -179,7 +184,7 @@ function buildZoneObstacles(chapter: 1 | 2 | 3 | 4): ZoneObstacle[] {
   ];
 }
 
-function buildZoneChests(chapter: 1 | 2 | 3 | 4): ZoneChestSpec[] {
+function buildZoneChests(chapter: ChapterId): ZoneChestSpec[] {
   const mult = chapter;
   return [
     {
@@ -221,12 +226,14 @@ function buildZoneChests(chapter: 1 | 2 | 3 | 4): ZoneChestSpec[] {
   ];
 }
 
-function buildZoneAnchor(chapter: 1 | 2 | 3 | 4): ZoneAnchorSpec {
-  const anchorNames: Record<1 | 2 | 3 | 4, string> = {
+function buildZoneAnchor(chapter: ChapterId): ZoneAnchorSpec {
+  const anchorNames: Record<ChapterId, string> = {
     1: 'เสาวาร์ปดาราจักร: ลานสุริยัน',
     2: 'เสาวาร์ปดาราจักร: ใจกลางพงไพร',
     3: 'เสาวาร์ปดาราจักร: สถานีเฟืองทอง',
     4: 'เสาวาร์ปดาราจักร: แท่นบูชาจันทรา',
+    5: 'เสาวาร์ปดาราจักร: หอสังเกตการณ์ดารา',
+    6: 'เสาวาร์ปดาราจักร: ปากทางรังมังกร',
   };
   return {
     id: `z${chapter}_anchor_1`,
@@ -237,7 +244,7 @@ function buildZoneAnchor(chapter: 1 | 2 | 3 | 4): ZoneAnchorSpec {
   };
 }
 
-function buildZoneSwitchAndGate(chapter: 1 | 2 | 3 | 4): {
+function buildZoneSwitchAndGate(chapter: ChapterId): {
   runeSwitch: ZoneSwitchSpec;
   energyGate: ZoneGateSpec;
 } {
@@ -264,7 +271,7 @@ function buildZoneSwitchAndGate(chapter: 1 | 2 | 3 | 4): {
   };
 }
 
-export const ZONE_CONFIGS: Record<1 | 2 | 3 | 4, ZoneThemeConfig> = {
+export const ZONE_CONFIGS: Record<ChapterId, ZoneThemeConfig> = {
   1: {
     chapter: 1,
     nameTh: 'โซน 1: ลานวิหารสุริยันทองคำ',
@@ -329,6 +336,38 @@ export const ZONE_CONFIGS: Record<1 | 2 | 3 | 4, ZoneThemeConfig> = {
     anchor: buildZoneAnchor(4),
     ...buildZoneSwitchAndGate(4),
   },
+  5: {
+    chapter: 5,
+    nameTh: 'โซน 5: หอคอยพิทักษ์ดาราจักร',
+    groundColor: 0x0e1329,
+    gridColor: 0x1e2952,
+    pathColor: 0x263259,
+    accentColor: 0x818cf8,
+    particleColor: 0xfde68a,
+    spawnX: 600,
+    spawnY: 1210,
+    obstacles: buildZoneObstacles(5),
+    enemies: buildZoneEnemies(5),
+    chests: buildZoneChests(5),
+    anchor: buildZoneAnchor(5),
+    ...buildZoneSwitchAndGate(5),
+  },
+  6: {
+    chapter: 6,
+    nameTh: 'โซน 6: รังมังกรดาราจักรนิรันดร์',
+    groundColor: 0x160f1f,
+    gridColor: 0x2e1f3a,
+    pathColor: 0x3f2a3e,
+    accentColor: 0xf59e0b,
+    particleColor: 0xfef08a,
+    spawnX: 600,
+    spawnY: 1210,
+    obstacles: buildZoneObstacles(6),
+    enemies: buildZoneEnemies(6),
+    chests: buildZoneChests(6),
+    anchor: buildZoneAnchor(6),
+    ...buildZoneSwitchAndGate(6),
+  },
 };
 
 export interface ZoneProgressInput {
@@ -361,7 +400,7 @@ export interface ZoneExplorationProgress {
  * Total = 12 exploration milestones per chapter.
  */
 export function computeZoneExplorationProgress(
-  chapter: 1 | 2 | 3 | 4,
+  chapter: ChapterId,
   clearedStageCodes: string[],
   exp?: ZoneProgressInput,
 ): ZoneExplorationProgress {
@@ -372,7 +411,7 @@ export function computeZoneExplorationProgress(
   const switches = exp?.activatedSwitches ?? [];
 
   let clearedStages = 0;
-  for (let s = 1; s <= 5; s++) {
+  for (let s = 1; s <= 10; s++) {
     if (clearedStageCodes.includes(`${chapter}-${s}`)) clearedStages++;
   }
 
@@ -382,7 +421,7 @@ export function computeZoneExplorationProgress(
   const anchorUnlocked = anchors.includes(cfg.anchor.id);
   const switchActivated = switches.includes(cfg.runeSwitch.id);
 
-  const totalPoints = 5 + 1 + cfg.chests.length + 1 + 1; // 12
+  const totalPoints = 10 + 1 + cfg.chests.length + 1 + 1; // 17
   const completedPoints =
     clearedStages +
     (bossDefeated ? 1 : 0) +
@@ -392,7 +431,7 @@ export function computeZoneExplorationProgress(
 
   return {
     clearedStages,
-    totalStages: 5,
+    totalStages: 10,
     bossDefeated,
     claimedChests,
     totalChests: cfg.chests.length,
@@ -415,7 +454,7 @@ export interface ZoneQuestObjective {
 
 /** Determines the next logical objective in the active zone for the Quest Tracker Pill & Auto-Pathing. */
 export function getNextZoneObjective(
-  chapter: 1 | 2 | 3 | 4,
+  chapter: ChapterId,
   playerX: number,
   playerY: number,
   exp?: ZoneProgressInput,
@@ -516,7 +555,7 @@ export interface AutoPathRequest {
 }
 
 export interface ExplorationSnapshot {
-  chapter: 1 | 2 | 3 | 4;
+  chapter: ChapterId;
   playerX: number;
   playerY: number;
   defeatedIds: string[];
@@ -540,7 +579,7 @@ type Listener = () => void;
 
 export interface ExplorationCallbacks {
   onEngageEnemy?: (enemy: ZoneEnemySpec, playerX: number, playerY: number) => void;
-  onPositionCommit?: (chapter: 1 | 2 | 3 | 4, playerX: number, playerY: number) => void;
+  onPositionCommit?: (chapter: ChapterId, playerX: number, playerY: number) => void;
   onOpenChest?: (chest: ZoneChestSpec) => void;
   onActivateAnchor?: (anchor: ZoneAnchorSpec) => void;
   onActivateSwitch?: (runeSwitch: ZoneSwitchSpec) => void;
@@ -589,7 +628,7 @@ class ExplorationBridge {
   }
 
   syncFromStore(params: {
-    chapter: 1 | 2 | 3 | 4;
+    chapter: ChapterId;
     playerX: number;
     playerY: number;
     defeatedIds: string[];

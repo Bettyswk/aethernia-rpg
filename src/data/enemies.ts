@@ -1,10 +1,17 @@
 import type { ElementId } from './lore';
 
-export type BossMechanicId = 'valerian' | 'sylvanus' | 'omega_prime' | 'malakor';
+export type ChapterId = 1 | 2 | 3 | 4 | 5 | 6;
+export type BossMechanicId =
+  | 'valerian'
+  | 'sylvanus'
+  | 'omega_prime'
+  | 'malakor'
+  | 'tower_warden'
+  | 'astral_dragon';
 
 export interface EnemyDefinition {
   id: string;
-  chapter: 1 | 2 | 3 | 4;
+  chapter: ChapterId;
   nameTh: string;
   element: ElementId;
   weaknesses: ElementId[];
@@ -22,7 +29,7 @@ export interface EnemyDefinition {
   bossSummaryTh?: string;
 }
 
-export const CHAPTER_ENEMIES: Record<1 | 2 | 3 | 4, EnemyDefinition[]> = {
+export const CHAPTER_ENEMIES: Record<ChapterId, EnemyDefinition[]> = {
   1: [
     {
       id: 'ch1_mist_wolf',
@@ -211,9 +218,103 @@ export const CHAPTER_ENEMIES: Record<1 | 2 | 3 | 4, EnemyDefinition[]> = {
       toughness: 75,
     },
   ],
+  5: [
+    {
+      id: 'ch5_astral_sentinel',
+      chapter: 5,
+      nameTh: 'องครักษ์หอคอยดารา',
+      element: 'light',
+      weaknesses: ['dark', 'ice', 'lightning'],
+      colorHex: 0x6366f1,
+      eyeHex: 0xfde047,
+      size: 18,
+      hpMult: 1.2,
+      atkMult: 1.25,
+      defMult: 1.2,
+      speed: 96,
+      toughness: 85,
+    },
+    {
+      id: 'ch5_star_construct',
+      chapter: 5,
+      nameTh: 'จักรกลผลึกดาวตก',
+      element: 'lightning',
+      weaknesses: ['ice', 'dark', 'earth'],
+      colorHex: 0x38bdf8,
+      eyeHex: 0xfef08a,
+      size: 19,
+      hpMult: 1.3,
+      atkMult: 1.2,
+      defMult: 1.3,
+      speed: 88,
+      toughness: 95,
+    },
+    {
+      id: 'ch5_prism_arbiter',
+      chapter: 5,
+      nameTh: 'ผู้พิพากษาปริซึม',
+      element: 'ice',
+      weaknesses: ['fire', 'dark', 'light'],
+      colorHex: 0x818cf8,
+      eyeHex: 0xe0f2fe,
+      size: 18,
+      hpMult: 1.15,
+      atkMult: 1.32,
+      defMult: 1.15,
+      speed: 100,
+      toughness: 85,
+    },
+  ],
+  6: [
+    {
+      id: 'ch6_drake_whelp',
+      chapter: 6,
+      nameTh: 'ลูกมังกรดาราจักร',
+      element: 'fire',
+      weaknesses: ['ice', 'water', 'dark'],
+      colorHex: 0xf59e0b,
+      eyeHex: 0xfef08a,
+      size: 19,
+      hpMult: 1.25,
+      atkMult: 1.32,
+      defMult: 1.2,
+      speed: 102,
+      toughness: 90,
+    },
+    {
+      id: 'ch6_nebula_wyrm',
+      chapter: 6,
+      nameTh: 'ไวเวิร์นเนบิวลา',
+      element: 'dark',
+      weaknesses: ['light', 'ice', 'wind'],
+      colorHex: 0xa855f7,
+      eyeHex: 0xfde047,
+      size: 21,
+      hpMult: 1.4,
+      atkMult: 1.3,
+      defMult: 1.3,
+      speed: 94,
+      toughness: 105,
+    },
+    {
+      id: 'ch6_void_scale_guard',
+      chapter: 6,
+      nameTh: 'ผู้พิทักษ์เกล็ดมังกร',
+      element: 'light',
+      weaknesses: ['dark', 'fire', 'ice'],
+      colorHex: 0xeab308,
+      eyeHex: 0x38bdf8,
+      size: 21,
+      hpMult: 1.45,
+      atkMult: 1.28,
+      defMult: 1.38,
+      speed: 90,
+      toughness: 110,
+    },
+  ],
 };
 
-export const CHAPTER_BOSSES: Record<1 | 2 | 3 | 4, EnemyDefinition> = {
+export const CHAPTER_BOSSES: Record<ChapterId, EnemyDefinition> = {
   1: {
     id: 'boss_valerian',
     chapter: 1,
@@ -289,6 +390,44 @@ export const CHAPTER_BOSSES: Record<1 | 2 | 3 | 4, EnemyDefinition> = {
     isBoss: true,
     bossMechanicId: 'malakor',
     bossSummaryTh: 'สะสมตราบาป 3 ชั้นดูดเลือดสร้างโล่ · เปิดอาณาเขตลดฟื้นพลังงาน -50%',
+  },
+  5: {
+    id: 'boss_tower_warden',
+    chapter: 5,
+    nameTh: 'ผู้พิทักษ์หอคอยดาราจักร',
+    element: 'light',
+    weaknesses: ['dark', 'ice', 'lightning'],
+    colorHex: 0x6366f1,
+    eyeHex: 0xfde047,
+    size: 27,
+    pixelSprite: '/assets/enemies/boss_tower_warden.png',
+    hpMult: 3.45,
+    atkMult: 1.62,
+    defMult: 1.45,
+    speed: 98,
+    toughness: 260,
+    isBoss: true,
+    bossMechanicId: 'tower_warden',
+    bossSummaryTh: 'กางโล่ปริซึมดาราจักรสะท้อนเวท · ชาร์จลำแสงพิพากษาทั้งทีม (ตีเกราะแตกเพื่อหยุด)',
+  },
+  6: {
+    id: 'boss_astral_dragon',
+    chapter: 6,
+    nameTh: 'มังกรดาราจักรนิรันดร์',
+    element: 'dark',
+    weaknesses: ['light', 'ice', 'fire'],
+    colorHex: 0xf59e0b,
+    eyeHex: 0x38bdf8,
+    size: 29,
+    pixelSprite: '/assets/enemies/boss_astral_dragon.png',
+    hpMult: 3.85,
+    atkMult: 1.72,
+    defMult: 1.5,
+    speed: 102,
+    toughness: 300,
+    isBoss: true,
+    bossMechanicId: 'astral_dragon',
+    bossSummaryTh: 'ปลดปล่อยลมหายใจดาราจักรทำลายล้างหมู่ + ดูดพลังงาน · บอสสูงสุดแห่งโหมดปกติ',
   },
 };
 

@@ -6,6 +6,7 @@ import { getMobSpriteKeyForChapter, UPCOMING_ENEMY_SPRITES } from '../../data/up
 import type { CombatVisualEvent, EnemyRuntimeState, HeroRuntimeState } from '../../types/character';
 import { performanceSettings } from '../../utils/performanceSettings';
 import { combatEngine } from '../combatEngine';
+import { getEffectiveRenderScale } from '../config';
 
 interface HeroSpriteNode {
   id: string;
@@ -50,6 +51,8 @@ const BOSS_MECHANIC_TEXTURE_KEY: Record<BossMechanicId, string> = {
   sylvanus: 'enemy_boss_sylvanus',
   omega_prime: 'enemy_boss_omega_prime',
   malakor: 'enemy_boss_malakor',
+  tower_warden: 'enemy_boss_tower_warden',
+  astral_dragon: 'enemy_boss_astral_dragon',
 };
 
 export class BattleScene extends Phaser.Scene {
@@ -100,9 +103,8 @@ export class BattleScene extends Phaser.Scene {
   }
 
   create(): void {
-    // Configure camera zoom matching config.ts resolutionScale so logical coords stay 480x360
-    const { resolutionScale } = performanceSettings.getSnapshot();
-    this.cameras.main.setZoom(resolutionScale || 1.0);
+    // Configure camera zoom matching config.ts getEffectiveRenderScale() so logical coords stay 480x360
+    this.cameras.main.setZoom(getEffectiveRenderScale());
     this.cameras.main.centerOn(VIRTUAL_W / 2, VIRTUAL_H / 2);
 
     // Smooth LINEAR filtering for crisp HD characters & bosses (no blocky pixelation)
@@ -120,14 +122,17 @@ export class BattleScene extends Phaser.Scene {
       this.handleVisualEvent(event);
     });
 
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+    const cleanupScene = () => {
       this.unsubVisuals?.();
       this.unsubVisuals = null;
-    });
-    this.events.once(Phaser.Scenes.Events.DESTROY, () => {
-      this.unsubVisuals?.();
-      this.unsubVisuals = null;
-    });
+      this.tweens?.killAll();
+      this.damageTextPool = [];
+      this.hitSparkPool = [];
+      this.heroNodes.clear();
+      this.enemyNodes.clear();
+    };
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, cleanupScene);
+    this.events.once(Phaser.Scenes.Events.DESTROY, cleanupScene);
   }
 
   /** Draws a dimensional fantasy shadow-fiend (horns, cloak, glowing eyes, elemental core) for non-boss mobs */

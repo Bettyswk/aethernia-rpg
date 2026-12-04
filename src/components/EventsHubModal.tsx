@@ -104,10 +104,16 @@ export function EventsHubModal() {
 
   const handleRedeemSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const trimmed = codeInput.trim().toUpperCase();
+    const matched = REDEEM_CODES.find((c) => c.code === trimmed);
     const res = redeemGiftCode(codeInput);
     setRedeemFeedback(res);
     if (res.ok) {
       setCodeInput('');
+      setClaimedPopup({
+        title: matched ? `แลกรหัส ${matched.code} สำเร็จ!` : 'แลกรหัสลับสำเร็จ!',
+        summary: matched ? formatRedeemRewardSummary(matched) : res.message,
+      });
     }
   };
 
@@ -482,7 +488,7 @@ export function EventsHubModal() {
                     type="text"
                     value={codeInput}
                     onChange={(e) => setCodeInput(e.target.value)}
-                    placeholder="กรอกรหัส เช่น AETHERNIA2026"
+                    placeholder="กรอกรหัส เช่น AETHER5000"
                     className="min-h-[44px] flex-1 rounded-xl border border-amber-300/40 bg-slate-900/90 px-3 text-xs font-bold tracking-wider text-amber-100 uppercase placeholder:text-slate-500 focus:border-amber-300 focus:outline-none"
                   />
                   <button

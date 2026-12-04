@@ -1,4 +1,13 @@
-export type CutsceneId = 'prologue' | 'boss_1' | 'boss_2' | 'boss_3' | 'boss_4';
+export type CutsceneId =
+  | 'prologue'
+  | 'boss_1'
+  | 'boss_2'
+  | 'boss_3'
+  | 'boss_4'
+  | 'boss_5_mid'
+  | 'boss_5'
+  | 'boss_6_mid'
+  | 'boss_6';
 
 export type CutsceneSide = 'left' | 'right' | 'center';
 
@@ -25,7 +34,7 @@ export interface CutsceneScript {
   lines: CutsceneLine[];
 }
 
-export const CUTSCENES: Record<CutsceneId, CutsceneScript> = {
+export const CUTSCENES: Partial<Record<CutsceneId, CutsceneScript>> = {
   prologue: {
     id: 'prologue',
     titleTh: 'บทนำ: ตื่นรู้แห่งคัมภีร์ไร้หน้า',

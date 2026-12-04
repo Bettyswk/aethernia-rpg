@@ -54,6 +54,18 @@ export async function hydrateNativeStorage(): Promise<void> {
   }
 }
 
+// Per-key serial promise queue prevents async Preferences race conditions on rapid writes or UID switches
+const writeQueues = new Map<string, Promise<void>>();
+
+function enqueueNativeOp(key: string, op: () => Promise<void>): void {
+  const prev = writeQueues.get(key) ?? Promise.resolve();
+  const next = prev
+    .catch(() => {})
+    .then(op)
+    .catch(() => {});
+  writeQueues.set(key, next);
+}
+
 export const nativeStorage = {
   getItem(key: string): string | null {
     try {
@@ -70,7 +82,7 @@ export const nativeStorage = {
       // Ignore quota errors
     }
     if (Capacitor.isNativePlatform()) {
-      void Preferences.set({ key, value }).catch(() => {});
+      enqueueNativeOp(key, () => Preferences.set({ key, value }));
     }
   },
 
@@ -81,7 +93,7 @@ export const nativeStorage = {
       // Ignore
     }
     if (Capacitor.isNativePlatform()) {
-      void Preferences.remove({ key }).catch(() => {});
+      enqueueNativeOp(key, () => Preferences.remove({ key }));
     }
   },
 };

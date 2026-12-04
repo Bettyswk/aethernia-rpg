@@ -1,6 +1,5 @@
 import { useState, useSyncExternalStore } from 'react';
 import {
-  Clock,
   Copy,
   Cpu,
   Download,
@@ -44,10 +43,6 @@ interface SettingsModalProps {
 export function SettingsModal({ open, onClose }: SettingsModalProps) {
   const {
     activeAccount,
-    effectiveDateStr,
-    simulateOffline4Hours,
-    simulateNextDay,
-    debugResetRaidAndNextBoss,
     logoutAction,
     exportSaveCode,
     importSaveCode,
@@ -674,48 +669,6 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                     )}
                   </div>
                 )}
-              </div>
-
-              {/* Debug Time Simulation Controls */}
-              <div className="rounded-xl border border-cyan-500/30 bg-cyan-950/20 p-2.5">
-                <p className="tabular-nums mb-1.5 flex items-center gap-1 text-[10px] font-bold text-cyan-300">
-                  <Clock className="h-3 w-3" />
-                  เครื่องมือจำลองเวลา (วันที่ระบบ: {effectiveDateStr})
-                </p>
-                <div className="grid grid-cols-2 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundEngine.playClick();
-                      simulateOffline4Hours();
-                      onClose();
-                    }}
-                    className="cursor-pointer rounded-lg bg-amber-400 px-2 py-1.5 text-[10px] font-black text-slate-950 hover:brightness-110"
-                  >
-                    +ออฟไลน์ 4 ชม.
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundEngine.playClick();
-                      simulateNextDay();
-                      onClose();
-                    }}
-                    className="cursor-pointer rounded-lg bg-cyan-400 px-2 py-1.5 text-[10px] font-black text-slate-950 hover:brightness-110"
-                  >
-                    +ขึ้นวันใหม่
-                  </button>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    debugResetRaidAndNextBoss();
-                    onClose();
-                  }}
-                  className="mt-1.5 w-full cursor-pointer rounded-lg bg-gradient-to-r from-rose-500 to-violet-500 px-2 py-1.5 text-[10px] font-black text-white shadow hover:brightness-110"
-                >
-                  รีเซ็ตตั๋วบอสเรดและสลับบอสสัปดาห์ถัดไป
-                </button>
               </div>
 
               {/* Account Info & Log Out */}

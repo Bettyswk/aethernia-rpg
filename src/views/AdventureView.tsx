@@ -18,7 +18,6 @@ import {
   ShieldAlert,
   Sparkles,
   Swords,
-  Unlock,
   X,
   Zap,
 } from 'lucide-react';
@@ -29,7 +28,7 @@ import { McAvatar } from '../components/McAvatar';
 import { WeeklyRaidView } from '../components/WeeklyRaidView';
 import { useGame } from '../context/GameContext';
 import { ELEMENT_TH_NAME } from '../data/codex';
-import { CHAPTER_BOSSES } from '../data/enemies';
+import { CHAPTER_BOSSES, type ChapterId } from '../data/enemies';
 import { UPCOMING_UI_ASSETS } from '../data/upcomingAssets';
 import { CAMPAIGN_CHAPTERS, CAMPAIGN_STAGES, RESOURCE_DUNGEONS } from '../data/world';
 import {
@@ -70,63 +69,67 @@ const DUNGEON_COVER_THEMES = {
   },
 };
 
-const CHAPTER_SHORT_NAMES: Record<1 | 2 | 3 | 4, string> = {
+const CHAPTER_SHORT_NAMES: Record<ChapterId, string> = {
   1: 'สุริยันทองคำ',
   2: 'พงไพรบรรพกาล',
   3: 'นครจักรกล',
   4: 'เงาจันทรา',
+  5: 'หอคอยดารา',
+  6: 'รังมังกรดารา',
 };
 
-const CHAPTER_MAP_TINT: Record<1 | 2 | 3 | 4, string> = {
+const CHAPTER_MAP_TINT: Record<ChapterId, string> = {
+  5: 'from-indigo-950/80 via-violet-950/45 to-amber-950/55',
+  6: 'from-amber-950/75 via-purple-950/55 to-slate-950/90',
   1: 'from-amber-950/55 via-amber-900/20 to-slate-950/85',
   2: 'from-emerald-950/60 via-teal-900/20 to-slate-950/85',
   3: 'from-sky-950/60 via-indigo-900/25 to-slate-950/85',
   4: 'from-fuchsia-950/60 via-rose-950/25 to-slate-950/85',
 };
 
-const CHAPTER_PIN_COORDS: Record<1 | 2 | 3 | 4, { x: number; y: number }[]> = {
+const CHAPTER_PIN_COORDS: Record<ChapterId, { x: number; y: number }[]> = {
   1: [
-    { x: 18, y: 74 },
-    { x: 35, y: 58 },
-    { x: 54, y: 66 },
-    { x: 70, y: 46 },
-    { x: 82, y: 26 },
+    { x: 16, y: 78 }, { x: 30, y: 72 }, { x: 46, y: 76 }, { x: 62, y: 68 }, { x: 76, y: 60 },
+    { x: 66, y: 50 }, { x: 48, y: 52 }, { x: 32, y: 44 }, { x: 54, y: 34 }, { x: 80, y: 26 },
   ],
   2: [
-    { x: 20, y: 76 },
-    { x: 42, y: 68 },
-    { x: 30, y: 48 },
-    { x: 60, y: 40 },
-    { x: 80, y: 24 },
+    { x: 18, y: 78 }, { x: 34, y: 74 }, { x: 52, y: 70 }, { x: 68, y: 64 }, { x: 78, y: 54 },
+    { x: 60, y: 48 }, { x: 42, y: 52 }, { x: 26, y: 42 }, { x: 50, y: 34 }, { x: 78, y: 25 },
   ],
   3: [
-    { x: 18, y: 70 },
-    { x: 38, y: 50 },
-    { x: 58, y: 62 },
-    { x: 75, y: 44 },
-    { x: 80, y: 22 },
+    { x: 16, y: 76 }, { x: 32, y: 68 }, { x: 48, y: 72 }, { x: 66, y: 64 }, { x: 78, y: 54 },
+    { x: 62, y: 46 }, { x: 44, y: 48 }, { x: 28, y: 38 }, { x: 52, y: 30 }, { x: 80, y: 24 },
   ],
   4: [
-    { x: 22, y: 74 },
-    { x: 44, y: 58 },
-    { x: 28, y: 40 },
-    { x: 62, y: 34 },
-    { x: 82, y: 24 },
+    { x: 18, y: 78 }, { x: 36, y: 70 }, { x: 54, y: 74 }, { x: 70, y: 62 }, { x: 78, y: 52 },
+    { x: 60, y: 44 }, { x: 40, y: 48 }, { x: 24, y: 38 }, { x: 52, y: 32 }, { x: 80, y: 24 },
+  ],
+  5: [
+    { x: 20, y: 78 }, { x: 36, y: 72 }, { x: 52, y: 66 }, { x: 68, y: 60 }, { x: 78, y: 50 },
+    { x: 62, y: 44 }, { x: 44, y: 42 }, { x: 28, y: 34 }, { x: 54, y: 28 }, { x: 80, y: 22 },
+  ],
+  6: [
+    { x: 18, y: 78 }, { x: 34, y: 70 }, { x: 50, y: 74 }, { x: 68, y: 64 }, { x: 78, y: 52 },
+    { x: 64, y: 44 }, { x: 46, y: 46 }, { x: 28, y: 36 }, { x: 52, y: 28 }, { x: 80, y: 22 },
   ],
 };
 
-const CHAPTER_CHEST_COORDS: Record<1 | 2 | 3 | 4, { x: number; y: number }> = {
-  1: { x: 22, y: 36 },
-  2: { x: 74, y: 66 },
-  3: { x: 24, y: 34 },
-  4: { x: 72, y: 66 },
+const CHAPTER_CHEST_COORDS: Record<ChapterId, { x: number; y: number }> = {
+  1: { x: 18, y: 34 },
+  2: { x: 76, y: 72 },
+  3: { x: 18, y: 32 },
+  4: { x: 76, y: 72 },
+  5: { x: 18, y: 56 },
+  6: { x: 78, y: 72 },
 };
 
-const CHAPTER_ANCHOR_COORDS: Record<1 | 2 | 3 | 4, { x: number; y: number }> = {
-  1: { x: 46, y: 30 },
+const CHAPTER_ANCHOR_COORDS: Record<ChapterId, { x: number; y: number }> = {
+  1: { x: 46, y: 26 },
   2: { x: 54, y: 24 },
-  3: { x: 48, y: 30 },
-  4: { x: 52, y: 74 },
+  3: { x: 48, y: 24 },
+  4: { x: 52, y: 24 },
+  5: { x: 48, y: 22 },
+  6: { x: 48, y: 22 },
 };
 
 export function AdventureView() {
@@ -135,7 +138,6 @@ export function AdventureView() {
     activeAccount,
     selectStage,
     challengeStageBoss,
-    unlockAllChaptersForTest,
     runDungeon,
     refillDungeons,
     claimChapterChest,
@@ -149,6 +151,9 @@ export function AdventureView() {
     openMcProfile,
     openLabyrinth,
     openArtifactDungeon,
+    openDragonRaid,
+    isNightmareUnlocked,
+    setCampaignDifficulty,
   } = useGame();
 
   const expSnap = useSyncExternalStore(explorationBridge.subscribe, explorationBridge.getSnapshot);
@@ -157,8 +162,8 @@ export function AdventureView() {
 
   const [showWorldMap, setShowWorldMap] = useState(false);
   const [subTab, setSubTab] = useState<'campaign' | 'dungeons' | 'tower' | 'raid'>('campaign');
-  const [selectedChapter, setSelectedChapter] = useState<1 | 2 | 3 | 4>(
-    (state.exploration?.chapter ?? 1) as 1 | 2 | 3 | 4,
+  const [selectedChapter, setSelectedChapter] = useState<ChapterId>(
+    (state.exploration?.chapter ?? 1) as ChapterId,
   );
   const [focusedStageIdx, setFocusedStageIdx] = useState<number>(state.currentStageIndex);
 
@@ -692,8 +697,11 @@ export function AdventureView() {
                   className="h-full w-full object-cover object-center"
                 />
                 <img
-                  src={`./assets/backgrounds/bg_chapter${selectedChapter}.png`}
+                  src={`.${chapterMeta.backgroundImage}`}
                   alt={chapterMeta.titleTh}
+                  onError={(e) => {
+                    e.currentTarget.style.display = 'none';
+                  }}
                   className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center opacity-35 mix-blend-soft-light transition-all duration-500"
                 />
                 <div
@@ -724,22 +732,38 @@ export function AdventureView() {
                           />
                         </div>
                         <span className="shrink-0 font-mono text-[8.5px] font-bold text-slate-300">
-                          ด่าน {mapZoneProg.clearedStages}/5 · หีบ {mapZoneProg.claimedChests}/{mapZoneProg.totalChests} · วาร์ป{' '}
+                          ด่าน {mapZoneProg.clearedStages}/10 · หีบ {mapZoneProg.claimedChests}/{mapZoneProg.totalChests} · วาร์ป{' '}
                           {mapZoneProg.anchorUnlocked ? '1/1' : '0/1'}
                         </span>
                       </div>
+                      {/* Normal / Nightmare Difficulty Toggle */}
+                      <div className="mt-1.5 flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setCampaignDifficulty('normal')}
+                          className={`flex-1 cursor-pointer rounded-lg border py-0.5 text-[9.5px] leading-relaxed font-black transition-all ${
+                            (state.campaignDifficulty ?? 'normal') === 'normal'
+                              ? 'border-amber-300 bg-amber-400 text-slate-950'
+                              : 'border-slate-700 bg-slate-900/80 text-slate-300'
+                          }`}
+                        >
+                          โหมดปกติ (60 ด่าน)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCampaignDifficulty('nightmare')}
+                          className={`flex-1 cursor-pointer rounded-lg border py-0.5 text-[9.5px] leading-relaxed font-black transition-all ${
+                            (state.campaignDifficulty ?? 'normal') === 'nightmare'
+                              ? 'border-rose-300 bg-gradient-to-r from-rose-500 to-fuchsia-600 text-white shadow'
+                              : isNightmareUnlocked
+                                ? 'border-rose-500/45 bg-rose-950/60 text-rose-200 hover:border-rose-300'
+                                : 'border-slate-800 bg-slate-950/75 text-slate-500'
+                          }`}
+                        >
+                          {isNightmareUnlocked ? '🔥 โหมดฝันร้าย (Nightmare)' : '🔒 ฝันร้าย (เคลียร์ 6-10)'}
+                        </button>
+                      </div>
                     </div>
-
-                    {state.highestUnlockedStageIndex < CAMPAIGN_STAGES.length - 1 && (
-                      <button
-                        type="button"
-                        onClick={unlockAllChaptersForTest}
-                        className={`flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border text-amber-300 shadow-lg hover:border-amber-300 ${glassSurface}`}
-                        title="ปลดล็อกทุกบทสำหรับทดสอบ"
-                      >
-                        <Unlock className="h-4 w-4" />
-                      </button>
-                    )}
 
                     <button
                       type="button"
@@ -754,15 +778,15 @@ export function AdventureView() {
                     </button>
                   </div>
 
-                  {/* 4 Mode Shortcuts (Dungeons, Tower, Weekly Raid, Astral Labyrinth) */}
-                  <div className="grid grid-cols-4 gap-1">
+                  {/* 5 Mode Shortcuts (Dungeons, Tower, Weekly Raid, Dragon World Boss, Astral Labyrinth) */}
+                  <div className="grid grid-cols-5 gap-1">
                     <button
                       type="button"
                       onClick={() => {
                         soundEngine.playClick();
                         setSubTab('dungeons');
                       }}
-                      className="flex min-h-[36px] cursor-pointer items-center justify-center gap-1 rounded-xl border border-cyan-400/55 bg-gradient-to-r from-cyan-950/90 to-sky-900/85 px-1.5 py-1.5 text-[9.5px] font-black text-cyan-100 shadow-lg"
+                      className="flex min-h-[36px] cursor-pointer items-center justify-center gap-0.5 rounded-xl border border-cyan-400/55 bg-gradient-to-r from-cyan-950/90 to-sky-900/85 px-1 py-1.5 text-[9px] font-black text-cyan-100 shadow-lg"
                     >
                       <Pickaxe className="h-3 w-3 shrink-0 text-cyan-300" />
                       <span className="truncate">ดันเจี้ยน</span>
@@ -773,7 +797,7 @@ export function AdventureView() {
                         soundEngine.playClick();
                         setSubTab('tower');
                       }}
-                      className="flex min-h-[36px] cursor-pointer items-center justify-center gap-1 rounded-xl border border-violet-400/55 bg-gradient-to-r from-violet-950/90 to-indigo-900/85 px-1.5 py-1.5 text-[9.5px] font-black text-violet-100 shadow-lg"
+                      className="flex min-h-[36px] cursor-pointer items-center justify-center gap-0.5 rounded-xl border border-violet-400/55 bg-gradient-to-r from-violet-950/90 to-indigo-900/85 px-1 py-1.5 text-[9px] font-black text-violet-100 shadow-lg"
                     >
                       <Landmark className="h-3 w-3 shrink-0 text-violet-300" />
                       <span className="truncate">หอคอย</span>
@@ -784,10 +808,22 @@ export function AdventureView() {
                         soundEngine.playClick();
                         setSubTab('raid');
                       }}
-                      className="flex min-h-[36px] cursor-pointer items-center justify-center gap-1 rounded-xl border border-rose-400/55 bg-gradient-to-r from-rose-950/90 to-orange-950/85 px-1.5 py-1.5 text-[9.5px] font-black text-rose-100 shadow-lg"
+                      className="flex min-h-[36px] cursor-pointer items-center justify-center gap-0.5 rounded-xl border border-rose-400/55 bg-gradient-to-r from-rose-950/90 to-orange-950/85 px-1 py-1.5 text-[9px] font-black text-rose-100 shadow-lg"
                     >
                       <Flame className="h-3 w-3 shrink-0 text-rose-300" />
-                      <span className="truncate">บอสเรด</span>
+                      <span className="truncate">เรด</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setShowWorldMap(false);
+                        openDragonRaid();
+                      }}
+                      className="flex min-h-[36px] cursor-pointer items-center justify-center gap-0.5 rounded-xl border border-amber-300/70 bg-gradient-to-r from-amber-950/90 to-rose-950/85 px-1 py-1.5 text-[9px] font-black text-amber-100 shadow-lg"
+                    >
+                      <Crown className="h-3 w-3 shrink-0 text-amber-300" />
+                      <span className="truncate">มังกร</span>
                     </button>
                     <button
                       type="button"

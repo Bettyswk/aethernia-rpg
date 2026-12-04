@@ -32,6 +32,9 @@ const CodexModal = lazy(() =>
 const ArtifactDungeonModal = lazy(() =>
   import('./components/ArtifactDungeonModal').then((m) => ({ default: m.ArtifactDungeonModal })),
 );
+const AstralDragonRaidModal = lazy(() =>
+  import('./components/AstralDragonRaidModal').then((m) => ({ default: m.AstralDragonRaidModal })),
+);
 const AstralLabyrinthModal = lazy(() =>
   import('./components/AstralLabyrinthModal').then((m) => ({ default: m.AstralLabyrinthModal })),
 );
@@ -49,6 +52,9 @@ const MailboxModal = lazy(() =>
 );
 const EventsHubModal = lazy(() =>
   import('./components/EventsHubModal').then((m) => ({ default: m.EventsHubModal })),
+);
+const EventsModal = lazy(() =>
+  import('./components/EventsModal').then((m) => ({ default: m.EventsModal })),
 );
 const BattleReportModal = lazy(() =>
   import('./components/BattleReportModal').then((m) => ({ default: m.BattleReportModal })),
@@ -106,6 +112,10 @@ function AetherniaShell() {
     closeMailbox,
     artifactDungeonOpen,
     closeArtifactDungeon,
+    dragonRaidOpen,
+    closeDragonRaid,
+    eventCenterOpen,
+    closeEventCenter,
     showToast,
   } = useGame();
   const isFullscreenTab = activeTab === 'battle' || activeTab === 'adventure';
@@ -166,6 +176,14 @@ function AetherniaShell() {
       }
       if (mailboxOpen) {
         closeMailbox();
+        return;
+      }
+      if (eventCenterOpen) {
+        closeEventCenter();
+        return;
+      }
+      if (dragonRaidOpen) {
+        closeDragonRaid();
         return;
       }
       if (artifactDungeonOpen) {
@@ -282,11 +300,13 @@ function AetherniaShell() {
             <Suspense fallback={null}>
               {codexOpen && <CodexModal />}
               {eventsHubOpen && <EventsHubModal />}
+              {eventCenterOpen && <EventsModal />}
               {shopOpen && <ShopModal />}
               {achievementsOpen && <AchievementsModal />}
               <ResonanceCrystalModal />
               {labyrinthOpen && <AstralLabyrinthModal />}
               {artifactDungeonOpen && <ArtifactDungeonModal />}
+              {dragonRaidOpen && <AstralDragonRaidModal />}
               {mailboxOpen && <MailboxModal />}
               {pendingBattleReport && (
                 <BattleReportModal report={pendingBattleReport} onClose={dismissBattleReport} />

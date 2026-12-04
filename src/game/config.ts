@@ -16,17 +16,21 @@ function supportsWebGL(): boolean {
   }
 }
 
+export function getEffectiveRenderScale(): number {
+  const { resolutionScale } = performanceSettings.getSnapshot();
+  const userScale = resolutionScale || 1.0;
+  // Cap effective DPR at 2.0 to prevent 3x/4x high-DPI mobile screens from overworking the GPU
+  const rawDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+  const cappedDpr = Math.min(2.0, Math.max(1.0, rawDpr));
+  return Math.min(2.0, Math.max(0.75, userScale * Math.min(1.35, cappedDpr / 1.5)));
+}
+
 export function createPhaserConfig(
   parent: HTMLElement,
   initialMode: 'battle' | 'explore' = 'battle',
 ): Phaser.Types.Core.GameConfig {
-  const { targetFps, resolutionScale } = performanceSettings.getSnapshot();
-  const userScale = resolutionScale || 1.0;
-
-  // Cap effective DPR at 2.0 to prevent 3x/4x high-DPI mobile screens from overworking the GPU
-  const rawDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-  const cappedDpr = Math.min(2.0, Math.max(1.0, rawDpr));
-  const effectiveScale = Math.min(2.0, Math.max(0.75, userScale * Math.min(1.35, cappedDpr / 1.5)));
+  const { targetFps } = performanceSettings.getSnapshot();
+  const effectiveScale = getEffectiveRenderScale();
 
   const baseW = 480;
   const baseH = initialMode === 'explore' ? 840 : 360;

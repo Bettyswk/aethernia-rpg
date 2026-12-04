@@ -200,6 +200,54 @@ export const SIGNATURE_WEAPONS_5STAR: WeaponDefinition[] = [
       { stat: 'critDmg', mode: 'pct', value: 34 },
     ],
   },
+  {
+    id: 'wpn_iris_5',
+    name: 'พู่กันกรอบวายุสีคราม',
+    rarity: 5,
+    path: 'arcanist',
+    baseAtk: 192,
+    baseHp: 455,
+    passiveName: 'นิทรรศการพายุ',
+    passiveDesc: 'เพิ่ม ATK +24% และ Crit DMG +28%',
+    signatureCharacterId: 'iris',
+    signatureBonusDesc: 'ไอริสสวมใส่: เพิ่ม SPD +8 และดาเมจระเบิดกรอบภาพแรงขึ้น +30%',
+    bonuses: [
+      { stat: 'atk', mode: 'pct', value: 24 },
+      { stat: 'critDmg', mode: 'pct', value: 28 },
+    ],
+  },
+  {
+    id: 'wpn_lorelei_5',
+    name: 'ตรีศูลไซเรนทะเลลึก',
+    rarity: 5,
+    path: 'arcanist',
+    baseAtk: 188,
+    baseHp: 485,
+    passiveName: 'คลื่นเยือกแข็ง',
+    passiveDesc: 'เพิ่ม ATK +22% และ Break Effect +28%',
+    signatureCharacterId: 'lorelei',
+    signatureBonusDesc: 'ลอเรไลสวมใส่: เพิ่ม Energy Regen +16% และลด DEF ศัตรูแรงขึ้น',
+    bonuses: [
+      { stat: 'atk', mode: 'pct', value: 22 },
+      { stat: 'breakEffect', mode: 'pct', value: 28 },
+    ],
+  },
+  {
+    id: 'wpn_aurora_5',
+    name: 'คทาแสงเหนือรุ่งอรุณ',
+    rarity: 5,
+    path: 'sovereign',
+    baseAtk: 160,
+    baseHp: 565,
+    passiveName: 'จังหวะแสงเหนือ',
+    passiveDesc: 'เพิ่ม Energy Regen +26% และ SPD +10',
+    signatureCharacterId: 'aurora',
+    signatureBonusDesc: 'ออโรราสวมใส่: เพิ่ม HP +18% และเร่งเทิร์นเพื่อนพร้อมบัฟ ATK เพิ่ม',
+    bonuses: [
+      { stat: 'energyRegen', mode: 'pct', value: 26 },
+      { stat: 'speed', mode: 'flat', value: 10 },
+    ],
+  },
 ];
 
 export const WEAPONS_4STAR: WeaponDefinition[] = [
@@ -331,6 +379,23 @@ export const WEAPONS_4STAR: WeaponDefinition[] = [
     bonuses: [
       { stat: 'hp', mode: 'pct', value: 18 },
       { stat: 'energyRegen', mode: 'pct', value: 14 },
+    ],
+  },
+  {
+    id: 'wpn_kai_4',
+    name: 'ปืนคู่ประสานอัสนี',
+    rarity: 4,
+    path: 'marksman',
+    iconImage: '/assets/weapons/wpn_kai.png',
+    baseAtk: 152,
+    baseHp: 350,
+    passiveName: 'กระสุนประสาน',
+    passiveDesc: 'เพิ่ม Crit Rate +14% และ ATK +14%',
+    signatureCharacterId: 'kai',
+    signatureBonusDesc: 'ไคสวมใส่: การยิงประสาน Follow-up แรงขึ้น +20%',
+    bonuses: [
+      { stat: 'critRate', mode: 'pct', value: 14 },
+      { stat: 'atk', mode: 'pct', value: 14 },
     ],
   },
 ];

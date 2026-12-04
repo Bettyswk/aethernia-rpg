@@ -1,3 +1,4 @@
+import { getBondStatBonus } from '../data/affinity';
 import { CHARACTER_MAP } from '../data/characters';
 import { EQUIPMENT_SETS } from '../data/equipment';
 import { ELEMENTS, FACTIONS, type ElementId, type FactionId } from '../data/lore';
@@ -59,6 +60,7 @@ export function computeHeroTotalStats(
   equipmentBag: EquipmentItem[],
   eidolonLevel = 0,
   equippedWeapon?: OwnedWeaponItem | null,
+  bondLevel = 1,
 ): ComputedHeroStats {
   const safeLevel = Number.isFinite(level) ? Math.max(1, Math.floor(level)) : 1;
   const safeEidolon = Number.isFinite(eidolonLevel) ? Math.max(0, Math.min(6, Math.floor(eidolonLevel))) : 0;
@@ -129,6 +131,13 @@ export function computeHeroTotalStats(
   if (def.id === 'sylphia' && safeLevel >= 60) flatBonus.energyRegen += 0.15;
   if (def.id === 'vulcan' && safeLevel >= 60) flatBonus.critDmg += 0.25;
   if (def.id === 'electra' && safeLevel >= 60) flatBonus.critRate += 0.2;
+
+  // 1.5 Character Affinity / Bond Lv.1-10 Permanent Stat Bonuses (+ATK% / +HP%)
+  if (bondLevel > 1) {
+    const bondBonus = getBondStatBonus(bondLevel);
+    pctBonus.atk += bondBonus.atkPct;
+    pctBonus.hp += bondBonus.hpPct;
+  }
 
   // 2. Eidolon E1-E6 Stat Bonuses (E3 & E5 boost Skill/Ult/Talent levels in getEffectiveSkillMultipliers!)
   if (safeEidolon >= 1) {

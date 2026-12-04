@@ -52,6 +52,15 @@ const PRELOAD_IMAGE_URLS: string[] = [
   '/assets/characters/kyle_pixel.png',
   '/assets/characters/lyra_cutin.png',
   '/assets/characters/lyra_pixel.png',
+  // 4 Event Heroes (Iris, Lorelei, Aurora, Kai)
+  '/assets/characters/iris_cutin.png',
+  '/assets/characters/iris_pixel.png',
+  '/assets/characters/lorelei_cutin.png',
+  '/assets/characters/lorelei_pixel.png',
+  '/assets/characters/aurora_cutin.png',
+  '/assets/characters/aurora_pixel.png',
+  '/assets/characters/kai_cutin.png',
+  '/assets/characters/kai_pixel.png',
 
   // 4 Chapter Bosses + 2 Endgame Bosses + 4 Chapter Mobs
   '/assets/enemies/boss_valerian.png',
@@ -79,6 +88,10 @@ const PRELOAD_IMAGE_URLS: string[] = [
   '/assets/weapons/wpn_raven.png',
   '/assets/weapons/wpn_kyle.png',
   '/assets/weapons/wpn_lyra.png',
+  '/assets/weapons/wpn_iris.png',
+  '/assets/weapons/wpn_lorelei.png',
+  '/assets/weapons/wpn_aurora.png',
+  '/assets/weapons/wpn_kai.png',
 
   // Fantasy UI Textures, Frames, NPC & World Map
   '/assets/ui/npc_merchant.png',
@@ -99,6 +112,16 @@ const PRELOAD_IMAGE_URLS: string[] = [
   '/assets/ui/icon_idle_chest.png',
   '/assets/ui/icon_battle_crest.png',
   '/assets/ui/icon_summon_ticket.png',
+  // Match-3 Event Gems & Festival Token
+  '/assets/icons/gem_fire.png',
+  '/assets/icons/gem_ice.png',
+  '/assets/icons/gem_wind.png',
+  '/assets/icons/gem_lightning.png',
+  '/assets/icons/gem_light.png',
+  '/assets/icons/gem_dark.png',
+  '/assets/icons/gem_bomb.png',
+  '/assets/icons/gem_rainbow.png',
+  '/assets/icons/icon_event_token.png',
 ];
 
 let preloadStarted = false;

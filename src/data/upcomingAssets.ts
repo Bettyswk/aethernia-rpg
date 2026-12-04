@@ -30,6 +30,10 @@ export const UPCOMING_WEAPON_ICONS: Record<string, string> = {
   wpn_raven_5: '/assets/weapons/wpn_raven.png',
   wpn_kyle_4: '/assets/weapons/wpn_kyle.png',
   wpn_lyra_4: '/assets/weapons/wpn_lyra.png',
+  wpn_iris_5: '/assets/weapons/wpn_iris.png',
+  wpn_lorelei_5: '/assets/weapons/wpn_lorelei.png',
+  wpn_aurora_5: '/assets/weapons/wpn_aurora.png',
+  wpn_kai_4: '/assets/weapons/wpn_kai.png',
 };
 
 export const UPCOMING_UI_ASSETS = {
@@ -62,57 +66,59 @@ export const UPCOMING_UI_TEXTURES = {
 
 export const UPCOMING_HUD_ICONS = {
   gold: '/assets/icons/icon_gold.png',
-  gem: '/assets/icons/icon_gem.png',
-  soulShard: '/assets/icons/icon_soul_shard.png',
-  ticketStd: '/assets/icons/icon_ticket_std.png',
-  ticketLim: '/assets/icons/icon_ticket_lim.png',
-  starlightDust: '/assets/icons/icon_starlight_dust.png',
-  relicEssence: '/assets/icons/icon_relic_essence.png',
-  battle: '/assets/icons/icon_battle.png',
-  explore: '/assets/icons/icon_explore.png',
-  summon: '/assets/icons/icon_summon.png',
-  heroes: '/assets/icons/icon_heroes.png',
-  bag: '/assets/icons/icon_bag.png',
+  gem: '/assets/icons/icon_stargem.png',
+  soulShard: '/assets/icons/icon_shard.png',
+  ticketStd: '/assets/icons/ticket_astral.png',
+  ticketLim: '/assets/icons/ticket_eclipse.png',
+  starlightDust: '/assets/icons/icon_dust.png',
+  relicEssence: '/assets/icons/icon_essence.png',
+  battle: '/assets/ui/icon_battle_crest.png',
+  explore: '/assets/map/prop_anchor.png',
+  summon: '/assets/ui/icon_summon_ticket.png',
+  heroes: '/assets/icons/icon_tome.png',
+  bag: '/assets/icons/icon_chest.png',
   shop: '/assets/icons/icon_shop.png',
-  events: '/assets/icons/icon_events.png',
+  events: '/assets/icons/icon_trophy.png',
 } as const;
 
-/** 12 Artifact Icons across the 2 core sets (Solarion Flame & Astral Storm) + graceful fallback for others. */
+/** 24 Real Artifact Icons mapped 1:1 to public/assets/artifacts/ across all 4 core & expansion sets. */
 export const UPCOMING_ARTIFACT_ICONS: Record<string, string> = {
-  solarion_flame_head: '/assets/artifacts/art_sol_head.png',
-  solarion_flame_hands: '/assets/artifacts/art_sol_hands.png',
-  solarion_flame_body: '/assets/artifacts/art_sol_body.png',
-  solarion_flame_feet: '/assets/artifacts/art_sol_feet.png',
-  solarion_flame_relic: '/assets/artifacts/art_sol_relic.png',
-  solarion_flame_weapon: '/assets/artifacts/art_sol_weapon.png',
-  astral_storm_head: '/assets/artifacts/art_ast_head.png',
-  astral_storm_hands: '/assets/artifacts/art_ast_hands.png',
-  astral_storm_body: '/assets/artifacts/art_ast_body.png',
-  astral_storm_feet: '/assets/artifacts/art_ast_feet.png',
-  astral_storm_relic: '/assets/artifacts/art_ast_relic.png',
-  astral_storm_weapon: '/assets/artifacts/art_ast_weapon.png',
-  glacial_bastion_head: '/assets/artifacts/art_frost_head.png',
-  glacial_bastion_hands: '/assets/artifacts/art_frost_hands.png',
-  glacial_bastion_body: '/assets/artifacts/art_frost_body.png',
-  glacial_bastion_feet: '/assets/artifacts/art_frost_feet.png',
-  glacial_bastion_relic: '/assets/artifacts/art_frost_relic.png',
-  glacial_bastion_weapon: '/assets/artifacts/art_frost_weapon.png',
-  void_stalker_head: '/assets/artifacts/art_void_head.png',
-  void_stalker_hands: '/assets/artifacts/art_void_hands.png',
-  void_stalker_body: '/assets/artifacts/art_void_body.png',
-  void_stalker_feet: '/assets/artifacts/art_void_feet.png',
-  void_stalker_relic: '/assets/artifacts/art_void_relic.png',
-  void_stalker_weapon: '/assets/artifacts/art_void_weapon.png',
+  solarion_flame_head: '/assets/artifacts/art_solar_crown.png',
+  solarion_flame_hands: '/assets/artifacts/art_solar_ring.png',
+  solarion_flame_body: '/assets/artifacts/art_solar_pendant.png',
+  solarion_flame_feet: '/assets/artifacts/art_solar_earring.png',
+  solarion_flame_relic: '/assets/artifacts/art_solar_compass.png',
+  solarion_flame_weapon: '/assets/artifacts/art_solar_hourglass.png',
+  astral_storm_head: '/assets/artifacts/art_astral_amulet.png',
+  astral_storm_hands: '/assets/artifacts/art_astral_ring.png',
+  astral_storm_body: '/assets/artifacts/art_astral_brooch.png',
+  astral_storm_feet: '/assets/artifacts/art_astral_vial.png',
+  astral_storm_relic: '/assets/artifacts/art_astral_orb.png',
+  astral_storm_weapon: '/assets/artifacts/art_astral_charm.png',
+  glacial_bastion_head: '/assets/artifacts/art_frost_crown.png',
+  glacial_bastion_hands: '/assets/artifacts/art_frost_ring.png',
+  glacial_bastion_body: '/assets/artifacts/art_frost_pendant.png',
+  glacial_bastion_feet: '/assets/artifacts/art_frost_earring.png',
+  glacial_bastion_relic: '/assets/artifacts/art_frost_compass.png',
+  glacial_bastion_weapon: '/assets/artifacts/art_frost_hourglass.png',
+  void_stalker_head: '/assets/artifacts/art_void_crown.png',
+  void_stalker_hands: '/assets/artifacts/art_void_ring.png',
+  void_stalker_body: '/assets/artifacts/art_void_pendant.png',
+  void_stalker_feet: '/assets/artifacts/art_void_earring.png',
+  void_stalker_relic: '/assets/artifacts/art_void_orb.png',
+  void_stalker_weapon: '/assets/artifacts/art_void_charm.png',
 };
 
 export function getArtifactIconPath(setId: string, slot: string): string {
   return UPCOMING_ARTIFACT_ICONS[`${setId}_${slot}`] ?? `/assets/artifacts/art_${setId}_${slot}.png`;
 }
 
-/** Maps chapter (1..4) to its upcoming mob sprite key for BattleScene automatic pickup. */
-export function getMobSpriteKeyForChapter(chapter: 1 | 2 | 3 | 4): keyof typeof UPCOMING_ENEMY_SPRITES {
+/** Maps chapter (1..6) to its mob sprite key for BattleScene & ExplorationScene automatic pickup. */
+export function getMobSpriteKeyForChapter(
+  chapter: 1 | 2 | 3 | 4 | 5 | 6,
+): keyof typeof UPCOMING_ENEMY_SPRITES {
   if (chapter === 1) return 'mob_void_slime';
   if (chapter === 2) return 'mob_thorn_wolf';
-  if (chapter === 3) return 'mob_steam_automaton';
+  if (chapter === 3 || chapter === 5) return 'mob_steam_automaton';
   return 'mob_moon_wraith';
 }

@@ -1,23 +1,28 @@
 import type { EquipmentSetId } from '../types/equipment';
+import type { ChapterId } from './enemies';
+
+export type CampaignDifficulty = 'normal' | 'nightmare';
 
 export interface ChapterMeta {
-  chapter: 1 | 2 | 3 | 4;
+  chapter: ChapterId;
   titleTh: string;
   factionTh: string;
   bossNameTh: string;
   dropSetId: EquipmentSetId | 'all';
   dropSummaryTh: string;
   accentClass: string;
+  backgroundImage: string;
 }
 
 export interface CampaignStage {
   id: string;
-  index: number; // 0..19
-  chapter: 1 | 2 | 3 | 4;
-  stageInChapter: 1 | 2 | 3 | 4 | 5;
-  code: string; // '1-1' .. '4-5'
+  index: number; // 0..59 (6 chapters x 10 stages)
+  chapter: ChapterId;
+  stageInChapter: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
+  code: string; // '1-1' .. '6-10'
   nameTh: string;
   bossNameTh: string;
+  isMiniBoss: boolean;
   isChapterBoss: boolean;
   recommendedLevel: number;
   enemyScale: number;
@@ -64,6 +69,7 @@ export const CAMPAIGN_CHAPTERS: ChapterMeta[] = [
     dropSetId: 'solarion_flame',
     dropSummaryTh: 'ดรอปเซ็ตเพลิงสุริยะ (ATK / Crit DMG) + ศิลาวิญญาณ',
     accentClass: 'text-amber-300',
+    backgroundImage: '/assets/backgrounds/bg_chapter1.png',
   },
   {
     chapter: 2,
@@ -73,6 +79,7 @@ export const CAMPAIGN_CHAPTERS: ChapterMeta[] = [
     dropSetId: 'sylvan_vitality',
     dropSummaryTh: 'ดรอปเซ็ตพงไพรนิรันดร์ (HP / DEF / Break) + ตำราสกิล',
     accentClass: 'text-emerald-300',
+    backgroundImage: '/assets/backgrounds/bg_chapter2.png',
   },
   {
     chapter: 3,
@@ -82,24 +89,51 @@ export const CAMPAIGN_CHAPTERS: ChapterMeta[] = [
     dropSetId: 'astral_storm',
     dropSummaryTh: 'ดรอปเซ็ตดาราอัสนี (Energy Regen / SPD / Crit) + ทองสูง',
     accentClass: 'text-sky-300',
+    backgroundImage: '/assets/backgrounds/bg_chapter3.png',
   },
   {
     chapter: 4,
     titleTh: 'บทที่ 4: ภาคีเงาจันทรา',
     factionTh: 'Umbral Covenant',
     bossNameTh: 'มาลากอร์',
-    dropSetId: 'all',
-    dropSummaryTh: 'ดรอปอุปกรณ์ Epic–Legendary ทุกเซ็ต + รางวัล Idle สูงสุด',
+    dropSetId: 'void_stalker',
+    dropSummaryTh: 'ดรอปเซ็ตนักล่าเงาสุญญากาศ + อุปกรณ์ Epic–Legendary',
     accentClass: 'text-fuchsia-300',
+    backgroundImage: '/assets/backgrounds/bg_chapter4.png',
+  },
+  {
+    chapter: 5,
+    titleTh: 'บทที่ 5: หอคอยพิทักษ์ดาราจักร',
+    factionTh: 'Astral Bastion',
+    bossNameTh: 'ผู้พิทักษ์หอคอยดาราจักร',
+    dropSetId: 'glacial_bastion',
+    dropSummaryTh: 'ดรอปเซ็ตเกราะเหมันต์นิรันดร์ + ผงผลึกและเพชรดาราสูง',
+    accentClass: 'text-indigo-300',
+    backgroundImage: '/assets/ui/bg_chapter5.png',
+  },
+  {
+    chapter: 6,
+    titleTh: 'บทที่ 6: รังมังกรดาราจักรนิรันดร์',
+    factionTh: 'Eternal Dragon Sanctum',
+    bossNameTh: 'มังกรดาราจักรนิรันดร์',
+    dropSetId: 'all',
+    dropSummaryTh: 'ดรอปเซ็ตตำนานทุกเซ็ต + ปลดล็อกโหมดฝันร้าย (Nightmare)',
+    accentClass: 'text-yellow-300',
+    backgroundImage: '/assets/ui/bg_chapter6.png',
   },
 ];
 
-const STAGE_NAMES: Record<1 | 2 | 3 | 4, [string, string, string, string, string]> = {
+const STAGE_NAMES: Record<ChapterId, string[]> = {
   1: [
     'ทุ่งหมอกชายแดน',
     'ป้อมทหารต้องคำสาป',
     'ถนนหินสุริยัน',
     'วิหารแสงร้าง',
+    'ประตูชั้นในสุริยัน (มินิบอส)',
+    'ลานรูปปั้นทองคำ',
+    'ระเบียงหอระฆัง',
+    'โถงอัศวินต้องสาป',
+    'บันไดแท่นบูชาแสง',
     'มหาวิหารทองคำ (บอสวาเลเรียน)',
   ],
   2: [
@@ -107,6 +141,11 @@ const STAGE_NAMES: Record<1 | 2 | 3 | 4, [string, string, string, string, string
     'หุบเขานักล่าเงาไม้',
     'ลำธารพฤกษาลึก',
     'ลานรากไม้บรรพกาล',
+    'โพรงพฤกษามรกต (มินิบอส)',
+    'ป่าหมอกเรืองแสง',
+    'สะพานเถาวัลย์โบราณ',
+    'รังภูตพฤกษา',
+    'วงแหวนรากไม้ศักดิ์สิทธิ์',
     'ใจกลางพงไพร (บอสซิลวานัส)',
   ],
   3: [
@@ -114,6 +153,11 @@ const STAGE_NAMES: Record<1 | 2 | 3 | 4, [string, string, string, string, string
     'โรงหลอมแมงมุมจักรกล',
     'แนวป้อมปืนแปรธาตุ',
     'คลังเกราะจักรกลหนัก',
+    'สถานีควบคุมแรงดัน (มินิบอส)',
+    'อุโมงค์สายฟ้าแปรธาตุ',
+    'ลานทดสอบหุ่นรบ',
+    'ห้องเครื่องปฏิกรณ์',
+    'สะพานเหล็กแกนกลาง',
     'หอคอยแกนกลาง (บอสโอเมก้า-ไพรม์)',
   ],
   4: [
@@ -121,30 +165,70 @@ const STAGE_NAMES: Record<1 | 2 | 3 | 4, [string, string, string, string, string
     'สะพานอัศวินต้องสาป',
     'เขตแดนรอยแยกมิติ',
     'แท่นบูชาตราบาป',
+    'หอนาฬิกาจันทรา (มินิบอส)',
+    'โถงเงาต้องห้าม',
+    'ทางเดินโลหิตนิรันดร์',
+    'วิหารสุญญากาศ',
+    'ประตูสู่บัลลังก์เงา',
     'บัลลังก์จันทราสีเลือด (บอสมาลากอร์)',
+  ],
+  5: [
+    'เชิงหอคอยดาราจักร',
+    'ประตูผลึกแสงแรก',
+    'โถงกระจกสะท้อนดาว',
+    'ลานองครักษ์ดารา',
+    'หอสังเกตการณ์ชั้นกลาง (มินิบอส)',
+    'สะพานวงโคจรไร้แรงโน้มถ่วง',
+    'คลังศิลานิรันดร์',
+    'ทางเดินปริซึมพิพากษา',
+    'ยอดหอคอยชั้นใน',
+    'บัลลังก์ผู้พิทักษ์ดารา (บอสผู้พิทักษ์หอคอย)',
+  ],
+  6: [
+    'ปากทางเข้าหุบเขาดารา',
+    'สุสานเกล็ดมังกรโบราณ',
+    'ลำธารลาวาเนบิวลา',
+    'รังลูกมังกรดาราจักร',
+    'ประตูมังกรสุญญากาศ (มินิบอส)',
+    'หุบเหวปีกเพลิงนิรันดร์',
+    'แท่นศิลามงกุฎแตกสลาย',
+    'โถงคำรามแห่งจักรวาล',
+    'ใจกลางเนบิวลาทองคำ',
+    'รังมังกรดาราจักรนิรันดร์ (บอสมังกรดาราจักร)',
   ],
 };
 
-const CHAPTER_BOSS_NAMES: Record<1 | 2 | 3 | 4, string> = {
+const CHAPTER_BOSS_NAMES: Record<ChapterId, string> = {
   1: 'วาเลเรียน',
   2: 'ซิลวานัส',
   3: 'โอเมก้า-ไพรม์',
   4: 'มาลากอร์',
+  5: 'ผู้พิทักษ์หอคอยดาราจักร',
+  6: 'มังกรดาราจักรนิรันดร์',
 };
 
-const CHAPTER_DROP_HIGHLIGHT: Record<1 | 2 | 3 | 4, string> = {
+const CHAPTER_DROP_HIGHLIGHT: Record<ChapterId, string> = {
   1: 'เซ็ตเพลิงสุริยะ · ศิลาวิญญาณ',
   2: 'เซ็ตพงไพรนิรันดร์ · ตำราสกิล',
   3: 'เซ็ตดาราอัสนี · ทองปริมาณมาก',
-  4: 'อุปกรณ์ Epic–Legendary ทุกเซ็ต',
+  4: 'เซ็ตนักล่าเงา · อุปกรณ์ Epic–Legendary',
+  5: 'เซ็ตเกราะเหมันต์ · ผงผลึกและเพชรสูง',
+  6: 'อาร์ติแฟกต์ตำนานทุกเซ็ต · โหมดฝันร้าย',
 };
 
-export const CAMPAIGN_STAGES: CampaignStage[] = ([1, 2, 3, 4] as const).flatMap((chapter) =>
-  ([1, 2, 3, 4, 5] as const).map((stageInChapter) => {
-    const index = (chapter - 1) * 5 + (stageInChapter - 1);
-    const isChapterBoss = stageInChapter === 5;
-    const enemyScale = Number((Math.pow(1.22, index)).toFixed(2));
-    const recommendedLevel = Math.max(1, index * 3 + (isChapterBoss ? 2 : 1));
+export const NIGHTMARE_ENEMY_SCALE_MULT = 2.6;
+export const NIGHTMARE_REWARD_MULT = 1.85;
+
+export const CAMPAIGN_STAGES: CampaignStage[] = ([1, 2, 3, 4, 5, 6] as const).flatMap((chapter) =>
+  ([1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const).map((stageInChapter) => {
+    const index = (chapter - 1) * 10 + (stageInChapter - 1);
+    const isMiniBoss = stageInChapter === 5;
+    const isChapterBoss = stageInChapter === 10;
+    // Balanced exponential curve across 60 normal stages (1.0 -> ~150x)
+    const enemyScale = Number(
+      (Math.pow(1.088, index) * (isChapterBoss ? 1.18 : isMiniBoss ? 1.08 : 1.0)).toFixed(2),
+    );
+    const recommendedLevel = Math.max(1, Math.round(index * 1.45 + (isChapterBoss ? 4 : isMiniBoss ? 2 : 1)));
     return {
       id: `stage_${chapter}_${stageInChapter}`,
       index,
@@ -152,18 +236,23 @@ export const CAMPAIGN_STAGES: CampaignStage[] = ([1, 2, 3, 4] as const).flatMap(
       stageInChapter,
       code: `${chapter}-${stageInChapter}`,
       nameTh: STAGE_NAMES[chapter][stageInChapter - 1],
-      bossNameTh: isChapterBoss ? CHAPTER_BOSS_NAMES[chapter] : `หัวหน้าหน่วยบทที่ ${chapter}`,
+      bossNameTh: isChapterBoss
+        ? CHAPTER_BOSS_NAMES[chapter]
+        : isMiniBoss
+          ? `มินิบอสบทที่ ${chapter} (${CHAPTER_BOSS_NAMES[chapter]})`
+          : `หัวหน้าหน่วยบทที่ ${chapter}`,
+      isMiniBoss,
       isChapterBoss,
       recommendedLevel,
       enemyScale,
-      goldPerMin: Math.round(60 * Math.pow(1.25, index)),
-      shardsPerMin: Math.round(24 * Math.pow(1.22, index)),
-      tomesPerMin: Math.round(6 * Math.pow(1.18, index)),
+      goldPerMin: Math.round(60 * Math.pow(1.095, index)),
+      shardsPerMin: Math.round(24 * Math.pow(1.085, index)),
+      tomesPerMin: Math.round(6 * Math.pow(1.07, index)),
       dropHighlightTh: CHAPTER_DROP_HIGHLIGHT[chapter],
       firstClearReward: {
-        gold: Math.round((isChapterBoss ? 380 : 160) * Math.pow(1.22, index)),
-        soulShards: Math.round((isChapterBoss ? 150 : 65) * Math.pow(1.2, index)),
-        astralGems: isChapterBoss ? 150 + chapter * 50 : 40 + chapter * 10,
+        gold: Math.round((isChapterBoss ? 450 : isMiniBoss ? 280 : 160) * Math.pow(1.09, index)),
+        soulShards: Math.round((isChapterBoss ? 180 : isMiniBoss ? 110 : 65) * Math.pow(1.085, index)),
+        astralGems: isChapterBoss ? 200 + chapter * 50 : isMiniBoss ? 100 + chapter * 20 : 40 + chapter * 10,
       },
     };
   }),

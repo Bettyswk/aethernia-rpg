@@ -19,7 +19,29 @@ import {
   UNIVERSAL_REFINEMENT_CORE_COST,
   WEEKLY_RAID_BOSSES,
 } from '../data/endgame';
-import { CHAPTER_ENEMIES } from '../data/enemies';
+import {
+  applyBondExp,
+  BOND_GIFTS,
+  BOND_STORY_GEM_REWARD,
+  DEFAULT_BOND_GIFTS,
+  MAX_BOND_LEVEL,
+  type BondGiftId,
+  type HeroBondProgress,
+} from '../data/affinity';
+import {
+  evaluateDragonRank,
+  MAX_DRAGON_RAID_DAILY_ENTRIES,
+} from '../data/dragonRaid';
+import {
+  ASTRAL_PASS_TIERS,
+  EVENT_LOGIN_REWARDS,
+  FESTIVAL_SHOP_OFFERS,
+  MATCH3_DAILY_PLAYS,
+} from '../data/events';
+import {
+  isCosmeticUnlocked,
+} from '../data/profileCosmetics';
+import { CHAPTER_ENEMIES, type ChapterId } from '../data/enemies';
 import type { FactionId } from '../data/lore';
 import {
   createDefaultSkillLevels,
@@ -62,8 +84,10 @@ import { STORY_DIALOGUE_ORDER } from '../data/storyDialogues';
 import { SIGNATURE_WEAPONS_5STAR, WEAPON_MAP, type OwnedWeaponItem } from '../data/weapons';
 import {
   CAMPAIGN_STAGES,
+  NIGHTMARE_REWARD_MULT,
   RESOURCE_DUNGEONS,
   STARTER_INVENTORY,
+  type CampaignDifficulty,
   type DungeonDefinition,
   type InventoryItem,
 } from '../data/world';
@@ -125,7 +149,7 @@ export interface ShopState {
 }
 
 export interface ExplorationSaveState {
-  chapter: 1 | 2 | 3 | 4;
+  chapter: ChapterId;
   x: number;
   y: number;
   defeatedIds: string[];
@@ -177,6 +201,8 @@ export interface PersistedGameState {
   currentStageIndex: number;
   highestUnlockedStageIndex: number;
   clearedStageCodes: string[];
+  campaignDifficulty: CampaignDifficulty;
+  nightmareClearedStageCodes: string[];
   ownedHeroIds: string[];
   heroLevels: Record<string, number>;
   heroEidolons: Record<string, number>;
@@ -207,6 +233,24 @@ export interface PersistedGameState {
   staminaRefillsToday: number;
   staminaRefillDate: string;
   clearedArtifactTiers: string[];
+  highestDragonDamage: number;
+  dragonRaidEntriesToday: number;
+  dragonRaidDate: string;
+  honorPoints: number;
+  heroBonds: Record<string, HeroBondProgress>;
+  bondGifts: Record<BondGiftId, number>;
+  claimedBondStories: string[];
+  equippedFrameId: string;
+  equippedTitleId: string;
+  eventLoginDays: number;
+  lastEventLoginDate: string;
+  eventTokens: number;
+  match3HighScore: number;
+  match3DailyPlays: number;
+  lastMatch3Date: string;
+  astralPassExp: number;
+  astralPassClaimedLevels: number[];
+  trialClaimed: string[];
   seenCutscenes: string[];
   free5StarSelectors: number;
   claimedConquerorSteps: string[];
@@ -318,7 +362,7 @@ interface GameContextValue {
   claimFree5StarSelector: (heroId: string) => { heroName: string; isEidolon: boolean; eidolonRank?: number } | null;
   claimConquerorMilestone: (stageCode: string) => { title: string; summary: string } | null;
   conquerorClaimableCount: number;
-  claimChapterChest: (chapter: 1 | 2 | 3 | 4) => void;
+  claimChapterChest: (chapter: ChapterId) => void;
   // Unified Events Hub, Hero Trials & Redeem Codes
   eventsHubOpen: boolean;
   eventsHubTab: EventsHubTab;
@@ -356,13 +400,13 @@ interface GameContextValue {
   // Zone Exploration Mode (2.5D Top-Down) & MC Profile
   hubMode: 'battle' | 'explore';
   setHubMode: (mode: 'battle' | 'explore') => void;
-  enterZoneExploration: (chapter?: 1 | 2 | 3 | 4) => void;
+  enterZoneExploration: (chapter?: ChapterId) => void;
   engageExplorationEnemy: (enemy: ZoneEnemySpec) => void;
   openExplorationChest: (chest: ZoneChestSpec) => void;
   activateExplorationAnchor: (anchor: ZoneAnchorSpec) => void;
   activateExplorationSwitch: (runeSwitch: ZoneSwitchSpec) => void;
-  warpToAstralAnchor: (chapter: 1 | 2 | 3 | 4) => void;
-  resetZoneMonsters: (chapter: 1 | 2 | 3 | 4) => void;
+  warpToAstralAnchor: (chapter: ChapterId) => void;
+  resetZoneMonsters: (chapter: ChapterId) => void;
   mcProfileOpen: boolean;
   openMcProfile: () => void;
   closeMcProfile: () => void;
@@ -412,6 +456,30 @@ interface GameContextValue {
   startArtifactDungeon: (dungeonId: ArtifactDungeonId, tier: ArtifactDungeonTier) => void;
   sweepArtifactDungeon: (dungeonId: ArtifactDungeonId, tier: ArtifactDungeonTier) => void;
   refillAstralStamina: () => void;
+  // Campaign Nightmare Difficulty
+  isNightmareUnlocked: boolean;
+  setCampaignDifficulty: (mode: CampaignDifficulty) => void;
+  // World Boss: Astral Dragon Raid
+  dragonRaidOpen: boolean;
+  openDragonRaid: () => void;
+  closeDragonRaid: () => void;
+  startDragonRaid: () => void;
+  // Character Affinity / Bond
+  giveHeroBondGift: (heroId: string, giftId: BondGiftId) => void;
+  claimHeroBondStory: (heroId: string, episode: 1 | 2 | 3) => void;
+  buyBondGift: (giftId: BondGiftId) => void;
+  // Avatar Frames & Titles
+  codexCompletionPercent: number;
+  equipAvatarFrame: (frameId: string) => void;
+  equipProfileTitle: (titleId: string) => void;
+  // Event Hub (Match-3, 7-Day Event Check-In, Festival Shop, Astral Pass)
+  eventCenterOpen: boolean;
+  openEventCenter: () => void;
+  closeEventCenter: () => void;
+  claimEventLoginDay: () => void;
+  completeMatch3Run: (score: number) => { tokensEarned: number; passExpEarned: number };
+  buyFestivalOffer: (offerId: string) => void;
+  claimAstralPassLevel: (level: number) => void;
 }
 
 const SAVE_KEY = 'aethernia_rpg_save_v5';
@@ -468,6 +536,8 @@ function createDefaultState(): PersistedGameState {
     currentStageIndex: 0,
     highestUnlockedStageIndex: 0,
     clearedStageCodes: [],
+    campaignDifficulty: 'normal',
+    nightmareClearedStageCodes: [],
     ownedHeroIds: [],
     heroLevels: Object.fromEntries(PLAYABLE_CHARACTERS.map((c) => [c.id, 1])),
     heroEidolons: Object.fromEntries(PLAYABLE_CHARACTERS.map((c) => [c.id, 0])),
@@ -517,6 +587,24 @@ function createDefaultState(): PersistedGameState {
     staminaRefillsToday: 0,
     staminaRefillDate: today,
     clearedArtifactTiers: [],
+    highestDragonDamage: 0,
+    dragonRaidEntriesToday: 0,
+    dragonRaidDate: today,
+    honorPoints: 0,
+    heroBonds: {},
+    bondGifts: { ...DEFAULT_BOND_GIFTS },
+    claimedBondStories: [],
+    equippedFrameId: 'frame_default',
+    equippedTitleId: 'title_chronicler',
+    eventLoginDays: 0,
+    lastEventLoginDate: '',
+    eventTokens: 0,
+    match3HighScore: 0,
+    match3DailyPlays: 0,
+    lastMatch3Date: today,
+    astralPassExp: 0,
+    astralPassClaimedLevels: [],
+    trialClaimed: [],
     seenCutscenes: [],
     free5StarSelectors: 1,
     claimedConquerorSteps: [],
@@ -569,6 +657,10 @@ function loadSavedState(uid: string | null): { state: PersistedGameState; hasSav
       state: {
         ...defaults,
         ...parsed,
+        campaignDifficulty: parsed.campaignDifficulty === 'nightmare' ? 'nightmare' : 'normal',
+        nightmareClearedStageCodes: Array.isArray(parsed.nightmareClearedStageCodes)
+          ? parsed.nightmareClearedStageCodes
+          : [],
         resources: {
           ...defaults.resources,
           ...(parsed.resources ?? {}),
@@ -671,6 +763,55 @@ function loadSavedState(uid: string | null): { state: PersistedGameState; hasSav
         clearedArtifactTiers: Array.isArray(parsed.clearedArtifactTiers)
           ? parsed.clearedArtifactTiers
           : [],
+        highestDragonDamage: Number.isFinite(parsed.highestDragonDamage)
+          ? Math.max(0, parsed.highestDragonDamage ?? 0)
+          : 0,
+        dragonRaidEntriesToday:
+          parsed.dragonRaidDate === today && typeof parsed.dragonRaidEntriesToday === 'number'
+            ? Math.max(0, parsed.dragonRaidEntriesToday)
+            : 0,
+        dragonRaidDate: today,
+        honorPoints: Number.isFinite(parsed.honorPoints) ? Math.max(0, parsed.honorPoints ?? 0) : 0,
+        heroBonds:
+          parsed.heroBonds && typeof parsed.heroBonds === 'object' ? { ...parsed.heroBonds } : {},
+        bondGifts:
+          parsed.bondGifts && typeof parsed.bondGifts === 'object'
+            ? { ...DEFAULT_BOND_GIFTS, ...parsed.bondGifts }
+            : { ...DEFAULT_BOND_GIFTS },
+        claimedBondStories: Array.isArray(parsed.claimedBondStories) ? parsed.claimedBondStories : [],
+        equippedFrameId:
+          typeof parsed.equippedFrameId === 'string' && parsed.equippedFrameId
+            ? parsed.equippedFrameId
+            : 'frame_default',
+        equippedTitleId:
+          typeof parsed.equippedTitleId === 'string' && parsed.equippedTitleId
+            ? parsed.equippedTitleId
+            : 'title_chronicler',
+        eventLoginDays: Number.isFinite(parsed.eventLoginDays)
+          ? Math.max(0, Math.min(7, parsed.eventLoginDays ?? 0))
+          : 0,
+        lastEventLoginDate:
+          typeof parsed.lastEventLoginDate === 'string' ? parsed.lastEventLoginDate : '',
+        eventTokens: Number.isFinite(parsed.eventTokens) ? Math.max(0, parsed.eventTokens ?? 0) : 0,
+        match3HighScore: Number.isFinite(parsed.match3HighScore)
+          ? Math.max(0, parsed.match3HighScore ?? 0)
+          : 0,
+        match3DailyPlays:
+          parsed.lastMatch3Date === today && typeof parsed.match3DailyPlays === 'number'
+            ? Math.max(0, parsed.match3DailyPlays)
+            : 0,
+        lastMatch3Date: today,
+        astralPassExp: Number.isFinite(parsed.astralPassExp)
+          ? Math.max(0, parsed.astralPassExp ?? 0)
+          : 0,
+        astralPassClaimedLevels: Array.isArray(parsed.astralPassClaimedLevels)
+          ? parsed.astralPassClaimedLevels
+          : [],
+        trialClaimed: Array.isArray(parsed.trialClaimed)
+          ? parsed.trialClaimed
+          : Array.isArray(parsed.claimedTrials)
+            ? parsed.claimedTrials
+            : [],
         seenCutscenes: Array.isArray(parsed.seenCutscenes) ? parsed.seenCutscenes : [],
         free5StarSelectors:
           typeof parsed.free5StarSelectors === 'number' ? parsed.free5StarSelectors : 1,
@@ -714,6 +855,9 @@ function loadSavedState(uid: string | null): { state: PersistedGameState; hasSav
           weeklyBossWins: Number.isFinite(parsed.achievementStats?.weeklyBossWins)
             ? (parsed.achievementStats?.weeklyBossWins ?? 0)
             : 0,
+          artifactDungeonClears: Number.isFinite(parsed.achievementStats?.artifactDungeonClears)
+            ? (parsed.achievementStats?.artifactDungeonClears ?? 0)
+            : 0,
         },
         claimedAchievements: Array.isArray(parsed.claimedAchievements)
           ? parsed.claimedAchievements
@@ -725,7 +869,9 @@ function loadSavedState(uid: string | null): { state: PersistedGameState; hasSav
           chapter:
             parsed.exploration?.chapter === 2 ||
             parsed.exploration?.chapter === 3 ||
-            parsed.exploration?.chapter === 4
+            parsed.exploration?.chapter === 4 ||
+            parsed.exploration?.chapter === 5 ||
+            parsed.exploration?.chapter === 6
               ? parsed.exploration.chapter
               : 1,
           x: Number.isFinite(parsed.exploration?.x) ? (parsed.exploration?.x ?? 600) : 600,
@@ -788,6 +934,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const [labyrinthOpen, setLabyrinthOpen] = useState<boolean>(false);
   const [mailboxOpen, setMailboxOpen] = useState<boolean>(false);
   const [artifactDungeonOpen, setArtifactDungeonOpen] = useState<boolean>(false);
+  const [dragonRaidOpen, setDragonRaidOpen] = useState<boolean>(false);
+  const [eventCenterOpen, setEventCenterOpen] = useState<boolean>(false);
   const [lastArtifactDropResult, setLastArtifactDropResult] =
     useState<ArtifactDungeonDropResult | null>(null);
   const [mcProfileOpen, setMcProfileOpen] = useState<boolean>(false);
@@ -1169,6 +1317,29 @@ export function GameProvider({ children }: { children: ReactNode }) {
       onArtifactDungeonLost: () => {
         showToast('พ่ายแพ้ในดันเจี้ยนอาร์ติแฟกต์ — ไม่เสียพลังงานดารา');
       },
+      onDragonRaidFinished: ({ totalDamage }) => {
+        const tier = evaluateDragonRank(totalDamage);
+        const today = getEffectiveDateString(state.simulatedDayOffset);
+        setState((prev) => {
+          const usedToday = prev.dragonRaidDate === today ? (prev.dragonRaidEntriesToday ?? 0) : 0;
+          return {
+            ...prev,
+            highestDragonDamage: Math.max(prev.highestDragonDamage ?? 0, totalDamage),
+            dragonRaidEntriesToday: usedToday + 1,
+            dragonRaidDate: today,
+            honorPoints: (prev.honorPoints ?? 0) + tier.honorPoints,
+            resources: {
+              ...prev.resources,
+              astralGems: prev.resources.astralGems + tier.astralGems,
+              relicEssence: (prev.resources.relicEssence ?? 0) + tier.relicEssence,
+            },
+          };
+        });
+        soundEngine.playReward();
+        showToast(
+          `🐉 จบศึกมังกรดาราจักร Rank ${tier.rank}! (+${tier.astralGems} เพชร, +${tier.relicEssence} ผงผลึก, +${tier.honorPoints} เกียรติยศ)`,
+        );
+      },
       onTrialCleared: (heroId) => {
         const heroName = CHARACTER_MAP[heroId]?.name ?? heroId;
         let wasFirstClear = false;
@@ -1203,18 +1374,32 @@ export function GameProvider({ children }: { children: ReactNode }) {
         const stage = CAMPAIGN_STAGES[clearedIdx];
         if (!stage) return;
         setState((prev) => {
-          const isFirstClear = !prev.clearedStageCodes.includes(stage.code);
-          const nextUnlocked = Math.min(
-            CAMPAIGN_STAGES.length - 1,
-            Math.max(prev.highestUnlockedStageIndex, clearedIdx + 1),
+          const isNightmare = (prev.campaignDifficulty ?? 'normal') === 'nightmare';
+          const clearedList = isNightmare
+            ? (prev.nightmareClearedStageCodes ?? [])
+            : prev.clearedStageCodes;
+          const isFirstClear = !clearedList.includes(stage.code);
+          const nextUnlocked = isNightmare
+            ? prev.highestUnlockedStageIndex
+            : Math.min(
+                CAMPAIGN_STAGES.length - 1,
+                Math.max(prev.highestUnlockedStageIndex, clearedIdx + 1),
+              );
+          const rewardMult = isNightmare ? NIGHTMARE_REWARD_MULT : 1.0;
+          const gemMult = isNightmare ? 2.0 : 1.0;
+          const bonusGold = Math.round(
+            (isFirstClear ? stage.firstClearReward.gold : stage.firstClearReward.gold * 0.35) *
+              rewardMult,
           );
-          const bonusGold = isFirstClear
-            ? stage.firstClearReward.gold
-            : Math.round(stage.firstClearReward.gold * 0.35);
-          const bonusShards = isFirstClear
-            ? stage.firstClearReward.soulShards
-            : Math.round(stage.firstClearReward.soulShards * 0.35);
-          const bonusGems = isFirstClear ? stage.firstClearReward.astralGems : 0;
+          const bonusShards = Math.round(
+            (isFirstClear ? stage.firstClearReward.soulShards : stage.firstClearReward.soulShards * 0.35) *
+              rewardMult,
+          );
+          const bonusGems = isFirstClear
+            ? Math.round(stage.firstClearReward.astralGems * gemMult)
+            : isNightmare
+              ? 25
+              : 0;
 
           const setByChapter =
             stage.chapter === 1
@@ -1223,24 +1408,34 @@ export function GameProvider({ children }: { children: ReactNode }) {
                 ? 'sylvan_vitality'
                 : stage.chapter === 3
                   ? 'astral_storm'
-                  : null;
+                  : stage.chapter === 4
+                    ? 'void_stalker'
+                    : stage.chapter === 5
+                      ? 'glacial_bastion'
+                      : null;
           const pool = setByChapter
             ? EQUIPMENT_TEMPLATES.filter((t) => t.setId === setByChapter)
             : EQUIPMENT_TEMPLATES.filter((t) => t.rarity === 'epic' || t.rarity === 'legendary');
           const picked = pool[Math.floor(Math.random() * pool.length)] ?? EQUIPMENT_TEMPLATES[0];
           const droppedEquip: EquipmentItem = {
             ...picked,
+            rarity: isNightmare && Math.random() < 0.55 ? 'legendary' : picked.rarity,
             uid: `eq_boss_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
           };
-          const expNext = applyChroniclerExp(prev.chroniclerLevel, prev.chroniclerExp, 45);
+          const expNext = applyChroniclerExp(prev.chroniclerLevel, prev.chroniclerExp, isNightmare ? 80 : 45);
 
           return {
             ...prev,
             chroniclerLevel: expNext.level,
             chroniclerExp: expNext.exp,
             highestUnlockedStageIndex: nextUnlocked,
-            currentStageIndex: nextUnlocked,
-            clearedStageCodes: isFirstClear ? [...prev.clearedStageCodes, stage.code] : prev.clearedStageCodes,
+            currentStageIndex: isNightmare ? Math.min(CAMPAIGN_STAGES.length - 1, clearedIdx + 1) : nextUnlocked,
+            clearedStageCodes:
+              !isNightmare && isFirstClear ? [...prev.clearedStageCodes, stage.code] : prev.clearedStageCodes,
+            nightmareClearedStageCodes:
+              isNightmare && isFirstClear
+                ? [...(prev.nightmareClearedStageCodes ?? []), stage.code]
+                : (prev.nightmareClearedStageCodes ?? []),
             resources: {
               ...prev.resources,
               gold: prev.resources.gold + bonusGold,
@@ -1879,10 +2074,14 @@ export function GameProvider({ children }: { children: ReactNode }) {
       if (stageIndex > state.highestUnlockedStageIndex) return;
       const stage = CAMPAIGN_STAGES[stageIndex];
       const bossCutsceneMap: Record<string, CutsceneId> = {
-        '1-5': 'boss_1',
-        '2-5': 'boss_2',
-        '3-5': 'boss_3',
-        '4-5': 'boss_4',
+        '1-10': 'boss_1',
+        '2-10': 'boss_2',
+        '3-10': 'boss_3',
+        '4-10': 'boss_4',
+        '5-5': 'boss_5_mid',
+        '5-10': 'boss_5',
+        '6-5': 'boss_6_mid',
+        '6-10': 'boss_6',
       };
       const bossCutsceneId = stage ? bossCutsceneMap[stage.code] : undefined;
 
@@ -2593,7 +2792,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   }, [showToast]);
 
   const claimChapterChest = useCallback(
-    (chapter: 1 | 2 | 3 | 4) => {
+    (chapter: ChapterId) => {
       const chapterStages = CAMPAIGN_STAGES.filter((s) => s.chapter === chapter);
       const clearedCount = chapterStages.filter((s) => state.clearedStageCodes.includes(s.code)).length;
       if (clearedCount < 3) {
@@ -2656,22 +2855,41 @@ export function GameProvider({ children }: { children: ReactNode }) {
       if (!reward) {
         return { ok: false, message: 'รหัสลับไม่ถูกต้องหรือหมดอายุแล้ว' };
       }
-      if (state.redeemedCodes.includes(reward.code)) {
+      const redeemed = state.redeemedCodes ?? [];
+      if (redeemed.includes(reward.code)) {
         return { ok: false, message: 'ไอดีนี้เคยใช้รหัสลับนี้ไปแล้ว ไม่สามารถรับซ้ำได้' };
       }
       const summary = formatRedeemRewardSummary(reward);
+      const rolledArtifacts: EquipmentItem[] = [];
+      const count5 = reward.random5StarArtifacts ?? 0;
+      for (let i = 0; i < count5; i++) {
+        const tpl = EQUIPMENT_TEMPLATES[Math.floor(Math.random() * EQUIPMENT_TEMPLATES.length)] ?? EQUIPMENT_TEMPLATES[0];
+        rolledArtifacts.push({
+          ...tpl,
+          uid: `redeem_art_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`,
+          rarity: 'legendary',
+          enhanceLevel: 0,
+        });
+      }
+      const ticketGain =
+        (reward.standardTickets ?? 0) + (reward.limitedTickets ?? 0) + (reward.summonTickets ?? 0);
       setState((prev) => {
-        if (prev.redeemedCodes.includes(reward.code)) return prev;
+        const prevRedeemed = prev.redeemedCodes ?? [];
+        if (prevRedeemed.includes(reward.code)) return prev;
         return {
           ...prev,
-          redeemedCodes: [...prev.redeemedCodes, reward.code],
+          redeemedCodes: [...prevRedeemed, reward.code],
+          equipmentBag:
+            rolledArtifacts.length > 0 ? [...prev.equipmentBag, ...rolledArtifacts] : prev.equipmentBag,
           resources: {
             ...prev.resources,
             astralGems: prev.resources.astralGems + (reward.astralGems ?? 0),
             gold: prev.resources.gold + (reward.gold ?? 0),
-            summonTickets: prev.resources.summonTickets + (reward.summonTickets ?? 0),
+            summonTickets: prev.resources.summonTickets + ticketGain,
             skillTomes: prev.resources.skillTomes + (reward.skillTomes ?? 0),
             soulShards: prev.resources.soulShards + (reward.soulShards ?? 0),
+            starlightDust: (prev.resources.starlightDust ?? 0) + (reward.starlightDust ?? 0),
+            relicEssence: (prev.resources.relicEssence ?? 0) + (reward.relicEssence ?? 0),
           },
         };
       });
@@ -3445,7 +3663,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   }, [showToast, openExplorationChest, activateExplorationAnchor, activateExplorationSwitch]);
 
   const enterZoneExploration = useCallback(
-    (targetChapter?: 1 | 2 | 3 | 4) => {
+    (targetChapter?: ChapterId) => {
       const ch = targetChapter ?? state.exploration?.chapter ?? 1;
       const switchingChapter = ch !== state.exploration?.chapter;
       if (switchingChapter) {
@@ -3476,7 +3694,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   );
 
   const warpToAstralAnchor = useCallback(
-    (targetChapter: 1 | 2 | 3 | 4) => {
+    (targetChapter: ChapterId) => {
       const cfg = ZONE_CONFIGS[targetChapter];
       const unlocked = state.exploration?.unlockedAnchors?.includes(cfg.anchor.id) ?? false;
       if (!unlocked) {
@@ -4068,7 +4286,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   );
 
   const resetZoneMonsters = useCallback(
-    (targetChapter: 1 | 2 | 3 | 4) => {
+    (targetChapter: ChapterId) => {
       const prefix = `z${targetChapter}_`;
       setState((prev) => {
         const exp = prev.exploration ?? {
@@ -4245,6 +4463,366 @@ export function GameProvider({ children }: { children: ReactNode }) {
     showToast,
   ]);
 
+  // Sync Character Bond Lv.1-10 into combatEngine so +ATK% / +HP% apply in battle
+  useEffect(() => {
+    const map: Record<string, number> = {};
+    for (const [heroId, prog] of Object.entries(state.heroBonds ?? {})) {
+      map[heroId] = prog?.level ?? 1;
+    }
+    combatEngine.syncHeroBondLevels(map);
+  }, [state.heroBonds]);
+
+  const openDragonRaid = useCallback(() => setDragonRaidOpen(true), []);
+  const closeDragonRaid = useCallback(() => setDragonRaidOpen(false), []);
+
+  const startDragonRaid = useCallback(() => {
+    const usedToday =
+      state.dragonRaidDate === effectiveDateStr ? (state.dragonRaidEntriesToday ?? 0) : 0;
+    if (usedToday >= MAX_DRAGON_RAID_DAILY_ENTRIES) {
+      showToast(`ใช้สิทธิ์เข้าท้าทายบอสโลกครบ ${MAX_DRAGON_RAID_DAILY_ENTRIES} ครั้งของวันนี้แล้ว`);
+      return;
+    }
+    setDragonRaidOpen(false);
+    setActiveTab('battle');
+    setHubMode('battle');
+    combatEngine.startDragonRaidBattle();
+  }, [state.dragonRaidDate, state.dragonRaidEntriesToday, effectiveDateStr, showToast]);
+
+  const giveHeroBondGift = useCallback(
+    (heroId: string, giftId: BondGiftId) => {
+      const gift = BOND_GIFTS.find((g) => g.id === giftId);
+      if (!gift) return;
+      const owned = state.bondGifts?.[giftId] ?? 0;
+      if (owned <= 0) {
+        showToast(`ไม่มี ${gift.nameTh} ในกระเป๋า (หาได้จากร้านค้า หีบสำรวจ และเควสต์รายวัน)`);
+        return;
+      }
+      const prevProg = state.heroBonds?.[heroId] ?? { level: 1, exp: 0 };
+      if (prevProg.level >= MAX_BOND_LEVEL) {
+        showToast('สายสัมพันธ์ตัวละครนี้ถึงระดับสูงสุด Lv.10 แล้ว!');
+        return;
+      }
+      const nextProg = applyBondExp(prevProg, gift.bondExp);
+      setState((prev) => ({
+        ...prev,
+        bondGifts: {
+          ...DEFAULT_BOND_GIFTS,
+          ...(prev.bondGifts ?? {}),
+          [giftId]: Math.max(0, (prev.bondGifts?.[giftId] ?? 0) - 1),
+        },
+        heroBonds: {
+          ...(prev.heroBonds ?? {}),
+          [heroId]: nextProg,
+        },
+      }));
+      soundEngine.playReward();
+      const heroName = CHARACTER_MAP[heroId]?.name ?? heroId;
+      showToast(
+        nextProg.level > prevProg.level
+          ? `💖 สายสัมพันธ์กับ ${heroName} เลื่อนเป็น Lv.${nextProg.level}! (+ATK% / +HP% ถาวร)`
+          : `💖 มอบ ${gift.nameTh} ให้ ${heroName} (+${gift.bondExp} Bond EXP)`,
+      );
+    },
+    [state.bondGifts, state.heroBonds, showToast],
+  );
+
+  const claimHeroBondStory = useCallback(
+    (heroId: string, episode: 1 | 2 | 3) => {
+      const reqLv = episode === 1 ? 3 : episode === 2 ? 6 : 10;
+      const curLv = state.heroBonds?.[heroId]?.level ?? 1;
+      const key = `${heroId}:${episode}`;
+      if (curLv < reqLv) {
+        showToast(`ต้องมีสายสัมพันธ์ถึง Lv.${reqLv} เพื่อปลดล็อกตอนนี้`);
+        return;
+      }
+      if ((state.claimedBondStories ?? []).includes(key)) return;
+      setState((prev) => ({
+        ...prev,
+        claimedBondStories: [...(prev.claimedBondStories ?? []), key],
+        resources: {
+          ...prev.resources,
+          astralGems: prev.resources.astralGems + BOND_STORY_GEM_REWARD,
+        },
+      }));
+      soundEngine.playReward();
+      showToast(`ปลดล็อกบันทึกเรื่องราวส่วนตัวตอนที่ ${episode}! รับ +${BOND_STORY_GEM_REWARD} เพชรดารา`);
+    },
+    [state.heroBonds, state.claimedBondStories, showToast],
+  );
+
+  const buyBondGift = useCallback(
+    (giftId: BondGiftId) => {
+      const gift = BOND_GIFTS.find((g) => g.id === giftId);
+      if (!gift) return;
+      if (state.resources.gold < gift.goldPrice) {
+        showToast(`ทองไม่พอ (ต้องการ ${gift.goldPrice.toLocaleString()} Gold)`);
+        return;
+      }
+      setState((prev) => ({
+        ...prev,
+        resources: {
+          ...prev.resources,
+          gold: prev.resources.gold - gift.goldPrice,
+        },
+        bondGifts: {
+          ...DEFAULT_BOND_GIFTS,
+          ...(prev.bondGifts ?? {}),
+          [giftId]: (prev.bondGifts?.[giftId] ?? 0) + 1,
+        },
+      }));
+      soundEngine.playReward();
+      showToast(`ซื้อ ${gift.nameTh} x1 สำเร็จ!`);
+    },
+    [state.resources.gold, showToast],
+  );
+
+  const codexCompletionPercent = useMemo(() => {
+    const allEnemiesCount = ([1, 2, 3, 4, 5, 6] as const).reduce(
+      (sum, ch) => sum + 1 + CHAPTER_ENEMIES[ch].length,
+      0,
+    );
+    const totalEntries =
+      PLAYABLE_CHARACTERS.length +
+      SIGNATURE_WEAPONS_5STAR.length +
+      allEnemiesCount +
+      STORY_DIALOGUE_ORDER.length;
+    if (totalEntries <= 0) return 0;
+    const ownedWeaponIds = new Set(state.weaponBag.map((w) => w.weaponId));
+    const unlockedEntries =
+      state.ownedHeroIds.length +
+      SIGNATURE_WEAPONS_5STAR.filter((w) => ownedWeaponIds.has(w.id)).length +
+      state.codexDiscoveredEnemyIds.length +
+      state.seenCutscenes.length;
+    return Math.min(100, Math.round((unlockedEntries / totalEntries) * 100));
+  }, [
+    state.ownedHeroIds,
+    state.weaponBag,
+    state.codexDiscoveredEnemyIds,
+    state.seenCutscenes,
+  ]);
+
+  const equipAvatarFrame = useCallback(
+    (frameId: string) => {
+      const unlocked = isCosmeticUnlocked(frameId, {
+        clearedChapter6: (state.clearedStageCodes ?? []).includes('6-10'),
+        codexPercent: codexCompletionPercent,
+        reachedDragonSSS: evaluateDragonRank(state.highestDragonDamage ?? 0).rank === 'SSS',
+      });
+      if (!unlocked) {
+        showToast('ยังไม่ผ่านเงื่อนไขปลดล็อกกรอบโปรไฟล์นี้');
+        return;
+      }
+      setState((prev) => ({ ...prev, equippedFrameId: frameId }));
+      soundEngine.playClick();
+      showToast('เปลี่ยนกรอบโปรไฟล์เรียบร้อยแล้ว!');
+    },
+    [state.clearedStageCodes, state.highestDragonDamage, codexCompletionPercent, showToast],
+  );
+
+  const equipProfileTitle = useCallback(
+    (titleId: string) => {
+      const unlocked = isCosmeticUnlocked(titleId, {
+        clearedChapter6: (state.clearedStageCodes ?? []).includes('6-10'),
+        codexPercent: codexCompletionPercent,
+        reachedDragonSSS: evaluateDragonRank(state.highestDragonDamage ?? 0).rank === 'SSS',
+      });
+      if (!unlocked) {
+        showToast('ยังไม่ผ่านเงื่อนไขปลดล็อกฉายานี้');
+        return;
+      }
+      setState((prev) => ({ ...prev, equippedTitleId: titleId }));
+      soundEngine.playClick();
+      showToast('สวมใส่ฉายาโปรไฟล์เรียบร้อยแล้ว!');
+    },
+    [state.clearedStageCodes, state.highestDragonDamage, codexCompletionPercent, showToast],
+  );
+
+  const openEventCenter = useCallback(() => setEventCenterOpen(true), []);
+  const closeEventCenter = useCallback(() => setEventCenterOpen(false), []);
+
+  const claimEventLoginDay = useCallback(() => {
+    const today = effectiveDateStr;
+    if ((state.lastEventLoginDate ?? '') === today) {
+      showToast('เช็กอินกิจกรรมวันนี้ไปแล้ว กลับมาใหม่พรุ่งนี้นะ!');
+      return;
+    }
+    const nextDay = (state.eventLoginDays ?? 0) + 1;
+    if (nextDay > 7) {
+      showToast('รับรางวัลเช็กอินกิจกรรมครบทั้ง 7 วันแล้ว!');
+      return;
+    }
+    const reward = EVENT_LOGIN_REWARDS[nextDay - 1];
+    if (!reward) return;
+
+    setState((prev) => {
+      const owned = prev.ownedHeroIds ?? [];
+      const addHero = reward.heroId && !owned.includes(reward.heroId);
+      const nextEidolons = { ...prev.heroEidolons };
+      if (reward.heroId && owned.includes(reward.heroId)) {
+        nextEidolons[reward.heroId] = Math.min(6, (nextEidolons[reward.heroId] ?? 0) + 1);
+      }
+      return {
+        ...prev,
+        eventLoginDays: nextDay,
+        lastEventLoginDate: today,
+        astralPassExp: (prev.astralPassExp ?? 0) + 80,
+        ownedHeroIds: addHero && reward.heroId ? [...owned, reward.heroId] : owned,
+        heroEidolons: nextEidolons,
+        bondGifts:
+          reward.bondGiftId && reward.bondGiftQty
+            ? {
+                ...DEFAULT_BOND_GIFTS,
+                ...(prev.bondGifts ?? {}),
+                [reward.bondGiftId]: (prev.bondGifts?.[reward.bondGiftId] ?? 0) + reward.bondGiftQty,
+              }
+            : prev.bondGifts,
+        resources: {
+          ...prev.resources,
+          astralGems: prev.resources.astralGems + (reward.astralGems ?? 0),
+          summonTickets: prev.resources.summonTickets + (reward.summonTickets ?? 0),
+          relicEssence: (prev.resources.relicEssence ?? 0) + (reward.relicEssence ?? 0),
+        },
+      };
+    });
+    soundEngine.playReward();
+    showToast(`เช็กอินวันที่ ${nextDay} สำเร็จ! รับ ${reward.labelTh} (+80 Pass EXP)`);
+  }, [effectiveDateStr, state.lastEventLoginDate, state.eventLoginDays, showToast]);
+
+  const completeMatch3Run = useCallback(
+    (score: number): { tokensEarned: number; passExpEarned: number } => {
+      const today = effectiveDateStr;
+      const usedToday = state.lastMatch3Date === today ? (state.match3DailyPlays ?? 0) : 0;
+      const safeScore = Math.max(0, Math.round(score));
+      const tokensEarned = Math.max(25, Math.min(350, Math.round(safeScore / 18)));
+      const passExpEarned = 75;
+      if (usedToday >= MATCH3_DAILY_PLAYS) {
+        return { tokensEarned: 0, passExpEarned: 0 };
+      }
+      setState((prev) => ({
+        ...prev,
+        eventTokens: (prev.eventTokens ?? 0) + tokensEarned,
+        match3HighScore: Math.max(prev.match3HighScore ?? 0, safeScore),
+        match3DailyPlays: usedToday + 1,
+        lastMatch3Date: today,
+        astralPassExp: (prev.astralPassExp ?? 0) + passExpEarned,
+      }));
+      soundEngine.playReward();
+      showToast(
+        `💎 จบรอบอัญมณีดาราจักร! คะแนน ${safeScore.toLocaleString()} → รับ +${tokensEarned} เหรียญเทศกาล (+${passExpEarned} Pass EXP)`,
+      );
+      return { tokensEarned, passExpEarned };
+    },
+    [effectiveDateStr, state.lastMatch3Date, state.match3DailyPlays, showToast],
+  );
+
+  const buyFestivalOffer = useCallback(
+    (offerId: string) => {
+      const offer = FESTIVAL_SHOP_OFFERS.find((o) => o.id === offerId);
+      if (!offer) return;
+      if ((state.eventTokens ?? 0) < offer.tokenCost) {
+        showToast(`เหรียญเทศกาลไม่พอ (ต้องการ ${offer.tokenCost} เหรียญ)`);
+        return;
+      }
+      let extraEquip: EquipmentItem | null = null;
+      if (offer.reward.random5StarArtifact) {
+        const tpl = EQUIPMENT_TEMPLATES[Math.floor(Math.random() * EQUIPMENT_TEMPLATES.length)] ?? EQUIPMENT_TEMPLATES[0];
+        extraEquip = {
+          ...tpl,
+          uid: `fest_art_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          rarity: 'legendary',
+          enhanceLevel: 0,
+        };
+      }
+      setState((prev) => ({
+        ...prev,
+        eventTokens: Math.max(0, (prev.eventTokens ?? 0) - offer.tokenCost),
+        equipmentBag: extraEquip ? [extraEquip, ...prev.equipmentBag] : prev.equipmentBag,
+        bondGifts:
+          offer.reward.bondGiftId && offer.reward.bondGiftQty
+            ? {
+                ...DEFAULT_BOND_GIFTS,
+                ...(prev.bondGifts ?? {}),
+                [offer.reward.bondGiftId]:
+                  (prev.bondGifts?.[offer.reward.bondGiftId] ?? 0) + offer.reward.bondGiftQty,
+              }
+            : prev.bondGifts,
+        resources: {
+          ...prev.resources,
+          summonTickets: prev.resources.summonTickets + (offer.reward.summonTickets ?? 0),
+          relicEssence: (prev.resources.relicEssence ?? 0) + (offer.reward.relicEssence ?? 0),
+        },
+      }));
+      soundEngine.playReward();
+      showToast(`แลกซื้อ ${offer.nameTh} สำเร็จ!`);
+    },
+    [state.eventTokens, showToast],
+  );
+
+  const claimAstralPassLevel = useCallback(
+    (level: number) => {
+      const tier = ASTRAL_PASS_TIERS.find((t) => t.level === level);
+      if (!tier) return;
+      if ((state.astralPassExp ?? 0) < tier.expRequired) {
+        showToast(`ต้องการ ${tier.expRequired} Pass EXP เพื่อรับรางวัล Lv.${level}`);
+        return;
+      }
+      if ((state.astralPassClaimedLevels ?? []).includes(level)) return;
+      setState((prev) => ({
+        ...prev,
+        astralPassClaimedLevels: [...(prev.astralPassClaimedLevels ?? []), level],
+        bondGifts:
+          tier.bondGiftId && tier.bondGiftQty
+            ? {
+                ...DEFAULT_BOND_GIFTS,
+                ...(prev.bondGifts ?? {}),
+                [tier.bondGiftId]: (prev.bondGifts?.[tier.bondGiftId] ?? 0) + tier.bondGiftQty,
+              }
+            : prev.bondGifts,
+        resources: {
+          ...prev.resources,
+          astralGems: prev.resources.astralGems + (tier.astralGems ?? 0),
+          gold: prev.resources.gold + (tier.gold ?? 0),
+          summonTickets: prev.resources.summonTickets + (tier.summonTickets ?? 0),
+          relicEssence: (prev.resources.relicEssence ?? 0) + (tier.relicEssence ?? 0),
+        },
+      }));
+      soundEngine.playReward();
+      showToast(`รับรางวัล Astral Pass Lv.${level} (${tier.labelTh}) สำเร็จ!`);
+    },
+    [state.astralPassExp, state.astralPassClaimedLevels, showToast],
+  );
+
+  // Sync campaign difficulty (Normal / Nightmare) to combatEngine
+  useEffect(() => {
+    combatEngine.setCampaignDifficulty(state.campaignDifficulty ?? 'normal');
+  }, [state.campaignDifficulty]);
+
+  const isNightmareUnlocked = useMemo(
+    () => (state.clearedStageCodes ?? []).includes('6-10'),
+    [state.clearedStageCodes],
+  );
+
+  const setCampaignDifficulty = useCallback(
+    (mode: CampaignDifficulty) => {
+      if (mode === 'nightmare' && !(state.clearedStageCodes ?? []).includes('6-10')) {
+        showToast('ต้องเคลียร์บทที่ 6 ด่าน 6-10 ในโหมดปกติก่อน เพื่อปลดล็อกโหมดฝันร้าย!');
+        return;
+      }
+      setState((prev) => ({
+        ...prev,
+        campaignDifficulty: mode,
+      }));
+      combatEngine.setCampaignDifficulty(mode);
+      soundEngine.playClick();
+      showToast(
+        mode === 'nightmare'
+          ? '🔥 เปิดใช้งานโหมดฝันร้าย (Nightmare)! ศัตรูแกร่งขึ้น 2.6x · รางวัลเพชร & ทรัพยากรสูงขึ้นมาก!'
+          : 'สลับกลับสู่โหมดปกติ (Normal) แล้ว',
+      );
+    },
+    [state.clearedStageCodes, showToast],
+  );
+
   return (
     <GameContext.Provider
       value={{
@@ -4407,6 +4985,25 @@ export function GameProvider({ children }: { children: ReactNode }) {
         startArtifactDungeon,
         sweepArtifactDungeon,
         refillAstralStamina,
+        isNightmareUnlocked,
+        setCampaignDifficulty,
+        dragonRaidOpen,
+        openDragonRaid,
+        closeDragonRaid,
+        startDragonRaid,
+        giveHeroBondGift,
+        claimHeroBondStory,
+        buyBondGift,
+        codexCompletionPercent,
+        equipAvatarFrame,
+        equipProfileTitle,
+        eventCenterOpen,
+        openEventCenter,
+        closeEventCenter,
+        claimEventLoginDay,
+        completeMatch3Run,
+        buyFestivalOffer,
+        claimAstralPassLevel,
       }}
     >
       {children}

@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import type { ChapterId } from '../../data/enemies';
 import {
   UPCOMING_ENEMY_SPRITES,
   UPCOMING_MAP_PROPS,
@@ -6,6 +7,7 @@ import {
 } from '../../data/upcomingAssets';
 import { performanceSettings } from '../../utils/performanceSettings';
 import { combatEngine } from '../combatEngine';
+import { getEffectiveRenderScale } from '../config';
 import {
   explorationBridge,
   ZONE_CONFIGS,
@@ -91,7 +93,7 @@ const GRID_COLS = Math.floor(ZONE_W / CELL_SIZE); // 30
 const GRID_ROWS = Math.floor(ZONE_H / CELL_SIZE); // 35
 
 const BIOME_PALETTES: Record<
-  1 | 2 | 3 | 4,
+  ChapterId,
   {
     meadowA: number;
     meadowB: number;
@@ -153,6 +155,30 @@ const BIOME_PALETTES: Record<
     sunRay: 0xf5d0fe,
     firefly: 0xf472b6,
   },
+  5: {
+    meadowA: 0x141b38,
+    meadowB: 0x1e274d,
+    roadBase: 0x26315e,
+    roadBrick: 0x34437a,
+    roadTrim: 0xfde047,
+    streamBase: 0x1e1b4b,
+    streamEdge: 0x818cf8,
+    streamGlint: 0xfef08a,
+    sunRay: 0xe0e7ff,
+    firefly: 0xfde047,
+  },
+  6: {
+    meadowA: 0x23142e,
+    meadowB: 0x331c42,
+    roadBase: 0x422645,
+    roadBrick: 0x573255,
+    roadTrim: 0xf59e0b,
+    streamBase: 0x3b1236,
+    streamEdge: 0xf59e0b,
+    streamGlint: 0xfef08a,
+    sunRay: 0xfde68a,
+    firefly: 0xfbbf24,
+  },
 };
 
 export class ExplorationScene extends Phaser.Scene {
@@ -192,7 +218,7 @@ export class ExplorationScene extends Phaser.Scene {
   private animPhase = 0;
   private frameAccumMs = 0;
   private bridgeSyncAccumMs = 0;
-  private renderedChapter: 1 | 2 | 3 | 4 = 1;
+  private renderedChapter: ChapterId = 1;
   private lastDefeatedSig = '';
   private lastChestsSig = '';
   private lastAnchorsSig = '';
@@ -249,9 +275,8 @@ export class ExplorationScene extends Phaser.Scene {
   }
 
   create(): void {
-    const { graphicsQuality, resolutionScale, particleDensity, bloomGlow } =
+    const { graphicsQuality, particleDensity, bloomGlow } =
       performanceSettings.getSnapshot();
-    const scaleFactor = resolutionScale || 1.0;
 
     this.textures.each((tex: Phaser.Textures.Texture) => {
       if (tex.key !== '__DEFAULT' && tex.key !== '__MISSING') {
@@ -259,7 +284,8 @@ export class ExplorationScene extends Phaser.Scene {
       }
     }, this);
 
-    this.cameras.main.setZoom(scaleFactor);
+    const effectiveZoom = getEffectiveRenderScale();
+    this.cameras.main.setZoom(effectiveZoom);
     this.cameras.main.setBounds(0, 0, ZONE_W, ZONE_H);
 
     const snap = explorationBridge.getSnapshot();
@@ -291,7 +317,7 @@ export class ExplorationScene extends Phaser.Scene {
     this.buildRoamingEnemies(snap.chapter, snap.defeatedIds, effQuality);
     this.buildAtmosphericVignette(graphicsQuality === 'low' ? 'low' : 'high');
     this.applyBloomMode(bloomGlow);
-    this.setupControls(scaleFactor);
+    this.setupControls(effectiveZoom);
 
     this.autoPathGraphics = this.add.graphics().setDepth(-8);
 
@@ -301,13 +327,20 @@ export class ExplorationScene extends Phaser.Scene {
       this.cameras.main.centerOn(this.playerX, this.playerY);
     }
 
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+    const cleanupExploration = () => {
       explorationBridge.commitPosition();
       explorationBridge.setAutoPathingStatus(false, null);
-    });
+      this.tweens?.killAll();
+      this.input?.removeAllListeners();
+      this.enemyNodes = [];
+      this.chestNodes = [];
+      this.waterGlints = [];
+    };
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, cleanupExploration);
+    this.events.once(Phaser.Scenes.Events.DESTROY, cleanupExploration);
   }
 
-  private buildPainterlyEnvironment(chapter: 1 | 2 | 3 | 4, quality: 'low' | 'medium' | 'high'): void {
+  private buildPainterlyEnvironment(chapter: ChapterId, quality: 'low' | 'medium' | 'high'): void {
     const cfg = ZONE_CONFIGS[chapter];
     const pal = BIOME_PALETTES[chapter];
     this.obstacles = cfg.obstacles;
@@ -732,7 +765,7 @@ export class ExplorationScene extends Phaser.Scene {
   }
 
   private buildInteractables(
-    chapter: 1 | 2 | 3 | 4,
+    chapter: ChapterId,
     claimedChests: string[],
     unlockedAnchors: string[],
     activatedSwitches: string[],
@@ -947,7 +980,7 @@ export class ExplorationScene extends Phaser.Scene {
   }
 
   private buildRoamingEnemies(
-    chapter: 1 | 2 | 3 | 4,
+    chapter: ChapterId,
     defeatedIds: string[],
     quality: 'low' | 'medium' | 'high',
   ): void {

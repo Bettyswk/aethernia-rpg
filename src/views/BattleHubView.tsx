@@ -70,6 +70,7 @@ export function BattleHubView() {
     setStarterSelectorOpen,
     setActiveTab,
     openEventsHub,
+    openEventCenter,
     openShop,
     canClaimDailyFreeSupply,
     openMcProfile,
@@ -161,11 +162,26 @@ export function BattleHubView() {
       {/* ================================================================ */}
       {/* LAYER 0: EDGE-TO-EDGE FULLSCREEN SCENIC BACKDROP + PHASER ARENA  */}
       {/* ================================================================ */}
-      <div className="absolute inset-0 z-0">
-        {/* Full-bleed HD chapter environment sky-to-ground */}
+      <div
+        className={`absolute inset-0 z-0 ${
+          snap.chapter === 5
+            ? 'bg-gradient-to-b from-[#0b102d] via-[#1b1a4a] to-[#1a1326]'
+            : snap.chapter === 6
+              ? 'bg-gradient-to-b from-[#1a0d24] via-[#2c1538] to-[#241608]'
+              : ''
+        }`}
+      >
+        {/* Full-bleed HD chapter environment sky-to-ground (with cosmic-gold gradient fallback for Ch.5-6) */}
         <img
-          src={`./assets/backgrounds/bg_chapter${snap.chapter}.png`}
+          src={
+            snap.chapter >= 5
+              ? `./assets/ui/bg_chapter${snap.chapter}.png`
+              : `./assets/backgrounds/bg_chapter${snap.chapter}.png`
+          }
           alt={`Chapter ${snap.chapter}`}
+          onError={(e) => {
+            e.currentTarget.style.display = 'none';
+          }}
           className="h-full w-full object-cover object-center opacity-90"
         />
         {/* Soft atmospheric top & bottom vignette so floating HUD stays crisp */}
@@ -436,6 +452,29 @@ export function BattleHubView() {
           </div>
           <span className="mt-0.5 rounded-full border border-amber-300/40 bg-slate-950/90 px-1.5 py-0.2 text-[9px] leading-snug font-black text-amber-200 shadow">
             กิจกรรม
+          </span>
+        </button>
+
+        {/* [เทศกาล] Event Center Button (Match-3 Minigame, 7-Day Kai, Festival Shop & Astral Pass) */}
+        <button
+          type="button"
+          onClick={() => {
+            soundEngine.playClick();
+            openEventCenter();
+          }}
+          className="group relative flex cursor-pointer flex-col items-center"
+          title="ศูนย์รวมกิจกรรมเทศกาล (มินิเกมเรียงเพชร, เช็กอิน 7 วันรับไค, Astral Pass)"
+          aria-label="ศูนย์รวมกิจกรรมเทศกาล"
+        >
+          <div
+            className={`relative flex h-10 w-10 items-center justify-center rounded-2xl border-2 border-fuchsia-300/80 bg-gradient-to-br from-fuchsia-600/85 via-violet-600/80 to-indigo-700/85 text-white transition-transform group-hover:scale-105 ${
+              isLowGfx ? '' : 'shadow-[0_0_16px_rgba(232,121,249,0.55)]'
+            }`}
+          >
+            <Sparkles className="h-4.5 w-4.5" />
+          </div>
+          <span className="mt-0.5 rounded-full border border-fuchsia-300/45 bg-slate-950/90 px-1.5 py-0.2 text-[9px] leading-relaxed font-black text-fuchsia-200 shadow">
+            เทศกาล
           </span>
         </button>
 

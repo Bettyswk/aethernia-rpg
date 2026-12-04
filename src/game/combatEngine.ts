@@ -1,5 +1,11 @@
 import { CHARACTER_MAP, PLAYABLE_CHARACTERS } from '../data/characters';
-import { CHAPTER_BOSSES, CHAPTER_ENEMIES, TOXIC_SHOOT_SUMMON, type EnemyDefinition } from '../data/enemies';
+import {
+  CHAPTER_BOSSES,
+  CHAPTER_ENEMIES,
+  TOXIC_SHOOT_SUMMON,
+  type ChapterId,
+  type EnemyDefinition,
+} from '../data/enemies';
 import {
   getMainTowerFloor,
   RAID_DIFFICULTIES,
@@ -16,7 +22,16 @@ import {
 } from '../data/artifactDungeons';
 import { ELEMENTS, type ElementId, type FactionId } from '../data/lore';
 import { SIGNATURE_WEAPONS_5STAR, type OwnedWeaponItem } from '../data/weapons';
-import { CAMPAIGN_STAGES } from '../data/world';
+import {
+  DRAGON_RAID_MAX_TURNS,
+  evaluateDragonRank,
+} from '../data/dragonRaid';
+import {
+  CAMPAIGN_STAGES,
+  NIGHTMARE_ENEMY_SCALE_MULT,
+  NIGHTMARE_REWARD_MULT,
+  type CampaignDifficulty,
+} from '../data/world';
 import type {
   CharacterDefinition,
   CombatLogEntry,
@@ -78,7 +93,8 @@ export type CombatMode =
   | 'trial'
   | 'exploration'
   | 'labyrinth'
-  | 'artifact_dungeon';
+  | 'artifact_dungeon'
+  | 'dragon_raid';
 
 export interface CombatSnapshot {
   combatMode: CombatMode;
@@ -92,7 +108,7 @@ export interface CombatSnapshot {
   wave: number;
   stageIndex: number;
   stageCode: string;
-  chapter: 1 | 2 | 3 | 4;
+  chapter: ChapterId;
   isBossChallenge: boolean;
   energySuppressTurns: number;
   turn: number;
@@ -125,7 +141,7 @@ export interface CombatCallbacks {
   onTowerCleared?: (payload: { towerId: 'main' | FactionId; floor: number; stars: number }) => void;
   onRaidFinished?: (payload: { bossIndex: number; difficultyLevel: number; totalDamage: number }) => void;
   onTrialCleared?: (heroId: string) => void;
-  onExplorationWon?: (payload: { chapter: 1 | 2 | 3 | 4; isBoss: boolean }) => void;
+  onExplorationWon?: (payload: { chapter: ChapterId; isBoss: boolean }) => void;
   onWeaknessBreak?: () => void;
   onElementalReaction?: () => void;
   onBattleFinished?: (report: BattleReportPayload) => void;
@@ -142,6 +158,7 @@ export interface CombatCallbacks {
     dungeonId: ArtifactDungeonId;
     tier: ArtifactDungeonTier;
   }) => void;
+  onDragonRaidFinished?: (payload: { totalDamage: number }) => void;
 }
 
 type StateListener = () => void;
@@ -169,6 +186,18 @@ function resolveElementalReaction(aura: ElementId, trigger: ElementId): Elementa
 
   if (pair.has('fire') && pair.has('water')) {
     return { nameTh: 'ระเหย (Vaporize x1.5)', damageMultiplier: 1.5 };
+  }
+  if (pair.has('fire') && pair.has('ice')) {
+    return { nameTh: 'หลอมละลาย (Melt x1.6)', damageMultiplier: 1.6 };
+  }
+  if (pair.has('water') && pair.has('ice')) {
+    return { nameTh: 'แช่แข็ง (Freeze x1.25)', damageMultiplier: 1.25, aoeBonusMultiplier: 0.4 };
+  }
+  if (pair.has('lightning') && pair.has('ice')) {
+    return { nameTh: 'นำยิ่งยวด (Superconduct AoE)', damageMultiplier: 1.15, aoeBonusMultiplier: 0.75 };
+  }
+  if (pair.has('earth') && pair.has('ice')) {
+    return { nameTh: 'ผลึกเหมันต์แตก (Shatter x1.4)', damageMultiplier: 1.4 };
   }
   if (pair.has('fire') && pair.has('lightning')) {
     return { nameTh: 'โอเวอร์โหลด (Overload AoE)', damageMultiplier: 1.0, aoeBonusMultiplier: 0.85 };
@@ -200,6 +229,9 @@ function resolveElementalReaction(aura: ElementId, trigger: ElementId): Elementa
   if (pair.has('dark')) {
     return { nameTh: 'สุริยคราสเงา (Void True DMG)', damageMultiplier: 1.0, trueDamageMultiplier: 0.9 };
   }
+  if (pair.has('light')) {
+    return { nameTh: 'แสงหักเหดารา (Radiant Prism)', damageMultiplier: 1.25, trueDamageMultiplier: 0.45 };
+  }
   return null;
 }
 
@@ -210,8 +242,9 @@ function createRuntimeHero(
   equipmentBag: EquipmentItem[],
   eidolonLevel = 0,
   equippedWeapon?: OwnedWeaponItem | null,
+  bondLevel = 1,
 ): HeroRuntimeState {
-  const stats = computeHeroTotalStats(def, level, loadout, equipmentBag, eidolonLevel, equippedWeapon);
+  const stats = computeHeroTotalStats(def, level, loadout, equipmentBag, eidolonLevel, equippedWeapon, bondLevel);
   const startStacks = def.id === 'mordred' && level >= 20 ? 2 : 0;
   const startGauge = def.id === 'fenris' && level >= 20 ? 9500 : 0;
   const deathSaveReady = def.id === 'caleb' && level >= 20;
@@ -302,6 +335,7 @@ class CombatEngine {
   private activeLabyrinthBlessings: LabyrinthBlessingId[] = [];
   private activeArtifactDungeonId: ArtifactDungeonId = 'solar_astral_sanctum';
   private activeArtifactDungeonTier: ArtifactDungeonTier = 1;
+  private campaignDifficulty: CampaignDifficulty = 'normal';
   private activeTowerId: 'main' | FactionId = 'main';
   private activeTowerFloor = 1;
   private activeTowerAnomaly: TowerAnomalyId | null = null;
@@ -337,6 +371,7 @@ class CombatEngine {
   private bannerIdCounter = 1;
 
   private heroLevels: Record<string, number> = Object.fromEntries(PLAYABLE_CHARACTERS.map((c) => [c.id, 1]));
+  private heroBondLevels: Record<string, number> = {};
   private heroEidolons: Record<string, number> = Object.fromEntries(PLAYABLE_CHARACTERS.map((c) => [c.id, 0]));
   private heroSkillLevels: Record<string, HeroSkillLevels> = Object.fromEntries(
     PLAYABLE_CHARACTERS.map((c) => [c.id, createDefaultSkillLevels()]),
@@ -634,8 +669,18 @@ class CombatEngine {
     this.emit();
   }
 
-  startExplorationEncounter(chapter: 1 | 2 | 3 | 4, isBoss: boolean): void {
-    const stageIdx = Math.max(0, Math.min(CAMPAIGN_STAGES.length - 1, (chapter - 1) * 5 + (isBoss ? 4 : 1)));
+  setCampaignDifficulty(mode: CampaignDifficulty): void {
+    if (this.campaignDifficulty === mode) return;
+    this.campaignDifficulty = mode;
+    if (this.combatMode === 'campaign') {
+      this.rebuildActiveHeroes(true);
+      this.spawnWave(1, false);
+    }
+    this.emit();
+  }
+
+  startExplorationEncounter(chapter: ChapterId, isBoss: boolean): void {
+    const stageIdx = Math.max(0, Math.min(CAMPAIGN_STAGES.length - 1, (chapter - 1) * 10 + (isBoss ? 9 : 2)));
     this.stageIndex = stageIdx;
     this.combatMode = 'exploration';
     this.isBossChallenge = isBoss;
@@ -907,7 +952,96 @@ class CombatEngine {
     this.emit();
   }
 
+  syncHeroBondLevels(levels: Record<string, number>): void {
+    this.heroBondLevels = { ...levels };
+    this.rebuildActiveHeroes(false);
+    this.emit();
+  }
+
+  startDragonRaidBattle(): void {
+    const dragonDef = CHAPTER_BOSSES[6];
+    this.combatMode = 'dragon_raid';
+    this.raidBossTurnsRemaining = DRAGON_RAID_MAX_TURNS;
+    this.raidTotalDamage = 0;
+    this.isBossChallenge = true;
+    this.energySuppressTurns = 0;
+    this.ultimateQueue = [];
+    this.followUpQueue = [];
+    this.rebuildActiveHeroes(true);
+    this.resetBattleStats();
+    const hasVulcanStart4Sp = this.heroes.some((h) => hasPassive(h, 'vulcan_p1_start_4sp'));
+    this.sp = hasVulcanStart4Sp ? 4 : INITIAL_SP;
+    soundEngine.setBossMode(true);
+
+    const INFINITE_HP = 999_999_999;
+    this.enemies = [
+      {
+        id: dragonDef.id,
+        nameTh: `[บอสโลก] ${dragonDef.nameTh}`,
+        element: dragonDef.element,
+        weaknesses: [...dragonDef.weaknesses],
+        colorHex: dragonDef.colorHex,
+        eyeHex: dragonDef.eyeHex,
+        size: 30,
+        isBoss: true,
+        bossMechanicId: 'astral_dragon',
+        hp: INFINITE_HP,
+        maxHp: INFINITE_HP,
+        shieldHp: 0,
+        atk: 118,
+        def: 52,
+        speed: 96,
+        toughness: 280,
+        maxToughness: 280,
+        isBroken: false,
+        stunnedTurns: 0,
+        elementalAura: null,
+        dots: [],
+        alive: true,
+        actionGauge: 0,
+        bossTurnCounter: 0,
+        damageReductionPct: 0,
+        chargingUltimate: false,
+        chargeWarningTh: null,
+        lockedTargetHeroId: null,
+        sinStacks: 0,
+        reflectMode: false,
+      },
+    ];
+    this.pushLog('system', `🐉 เข้าสู่ศึกบอสโลก: ${dragonDef.nameTh} (HP ไม่จำกัด · ${DRAGON_RAID_MAX_TURNS} เทิร์น)!`);
+    this.emit();
+  }
+
+  private completeDragonRaidAndReturn(): void {
+    const totalDmg = Math.round(this.raidTotalDamage);
+    const tier = evaluateDragonRank(totalDmg);
+    const report = this.buildBattleReport(
+      'victory',
+      'dragon_raid',
+      `บอสโลก · มังกรดาราจักรนิรันดร์ (Rank ${tier.rank})`,
+      [
+        { labelTh: 'ดาเมจรวม', amountText: `${totalDmg.toLocaleString()}`, colorClass: 'text-amber-300' },
+        { labelTh: 'เพชรดารา', amountText: `+${tier.astralGems}`, colorClass: 'text-violet-300' },
+        { labelTh: 'ผงผลึก', amountText: `+${tier.relicEssence}`, colorClass: 'text-cyan-300' },
+        { labelTh: 'แต้มเกียรติยศ', amountText: `+${tier.honorPoints}`, colorClass: 'text-emerald-300' },
+      ],
+    );
+    this.combatMode = 'campaign';
+    this.isBossChallenge = false;
+    soundEngine.setBossMode(false);
+    this.pushLog('system', `🐉 จบศึกบอสโลกมังกรดาราจักร! ดาเมจรวม ${totalDmg.toLocaleString()} (Rank ${tier.rank})`);
+    this.callbacks.onDragonRaidFinished?.({ totalDamage: totalDmg });
+    this.callbacks.onBattleFinished?.(report);
+    this.rebuildActiveHeroes(true);
+    this.spawnWave(1, false);
+    this.emit();
+  }
+
   finishRaidEarly(): void {
+    if (this.combatMode === 'dragon_raid') {
+      this.completeDragonRaidAndReturn();
+      return;
+    }
     if (this.combatMode !== 'raid') return;
     this.completeRaidAndReturn();
   }
@@ -1016,7 +1150,8 @@ class CombatEngine {
           hp: Math.min(boostedHp, existing.hp + Math.max(0, boostedHp - prevMaxHp)),
         };
       }
-      const runtime = createRuntimeHero(def, lv, loadout, this.equipmentBag, eidolon, equippedWeapon);
+      const bondLv = this.heroBondLevels[def.id] ?? 1;
+      const runtime = createRuntimeHero(def, lv, loadout, this.equipmentBag, eidolon, equippedWeapon, bondLv);
       runtime.maxHp = Math.round(runtime.maxHp * (1 + resonance.hpPct));
       runtime.hp = runtime.maxHp;
       runtime.atk = Math.round(runtime.atk * (1 + resonance.atkPct));
@@ -1149,22 +1284,25 @@ class CombatEngine {
     this.wave = waveNum;
     const stage = CAMPAIGN_STAGES[this.stageIndex] ?? CAMPAIGN_STAGES[0];
     const chapterPool = CHAPTER_ENEMIES[stage.chapter];
-    const scale = stage.enemyScale * (1 + (waveNum - 1) * 0.1);
+    const diffMult = this.campaignDifficulty === 'nightmare' ? NIGHTMARE_ENEMY_SCALE_MULT : 1.0;
+    const stageScale = stage.enemyScale * diffMult;
+    const scale = stageScale * (1 + (waveNum - 1) * 0.1);
+    const nmTag = this.campaignDifficulty === 'nightmare' ? '[ฝันร้าย] ' : '';
 
     if (bossMode) {
       const bossDef = CHAPTER_BOSSES[stage.chapter];
-      const boss = createRuntimeEnemy(bossDef, `boss_${stage.code}_${Date.now()}`, stage.enemyScale, `[BOSS] ${bossDef.nameTh}`, 0);
+      const boss = createRuntimeEnemy(bossDef, `boss_${stage.code}_${Date.now()}`, stageScale, `${nmTag}[BOSS] ${bossDef.nameTh}`, 0);
       if (!stage.isChapterBoss) {
-        boss.maxHp = Math.round(boss.maxHp * 0.72);
+        boss.maxHp = Math.round(boss.maxHp * (stage.isMiniBoss ? 0.82 : 0.72));
         boss.hp = boss.maxHp;
       }
       const guardDef = chapterPool[0];
-      const guard = createRuntimeEnemy(guardDef, `guard_${stage.code}_1`, stage.enemyScale * 0.85, `องครักษ์${guardDef.nameTh}`, 1400);
+      const guard = createRuntimeEnemy(guardDef, `guard_${stage.code}_1`, stageScale * 0.85, `องครักษ์${guardDef.nameTh}`, 1400);
       this.enemies = [boss, guard];
       this.callbacks.onEnemiesEncountered?.([bossDef.id, guardDef.id]);
     } else {
       this.enemies = chapterPool.map((def, idx) =>
-        createRuntimeEnemy(def, `enemy_${stage.code}_${waveNum}_${idx}`, scale, def.nameTh, idx * 1300),
+        createRuntimeEnemy(def, `enemy_${stage.code}_${waveNum}_${idx}`, scale, `${nmTag}${def.nameTh}`, idx * 1300),
       );
       this.callbacks.onEnemiesEncountered?.(chapterPool.map((d) => d.id));
     }
@@ -1373,7 +1511,8 @@ class CombatEngine {
       }
 
       const stage = CAMPAIGN_STAGES[this.stageIndex] ?? CAMPAIGN_STAGES[0];
-      const reward = Math.round(18 * stage.enemyScale);
+      const rewardMult = this.campaignDifficulty === 'nightmare' ? NIGHTMARE_REWARD_MULT : 1.0;
+      const reward = Math.round(18 * stage.enemyScale * rewardMult);
       this.callbacks.onGoldEarned?.(reward);
       this.pushLog('system', `เคลียร์เวฟ ${this.wave} (ด่าน ${stage.code}) รับ +${reward} ทอง`);
       this.spawnWave(this.wave + 1, false);
@@ -1445,6 +1584,10 @@ class CombatEngine {
         this.pushLog('system', 'พ่ายแพ้ในการปะทะ! กลับสู่จุดพักฟื้น');
         this.callbacks.onBattleFinished?.(report);
         this.emit();
+        return;
+      }
+      if (this.combatMode === 'dragon_raid') {
+        this.completeDragonRaidAndReturn();
         return;
       }
       if (this.combatMode === 'raid') {
@@ -1700,6 +1843,25 @@ class CombatEngine {
       return;
     }
 
+    // Aurora: 100% Action Advance to highest-ATK ally + Team Heal + ATK Buff
+    if (def.id === 'aurora') {
+      const alive = this.getAliveHeroes();
+      const allies = alive.filter((a) => a.id !== hero.id);
+      const bestDps = allies.sort((a, b) => b.atk - a.atk)[0] ?? hero;
+      bestDps.actionGauge = ACTION_THRESHOLD;
+      const healAmt = Math.round(hero.maxHp * 0.22);
+      alive.forEach((a) => {
+        this.healHero(a, healAmt);
+        a.atkBuffPct = Math.max(a.atkBuffPct, 0.25);
+        a.atkBuffTurns = Math.max(a.atkBuffTurns, 2);
+      });
+      this.pushLog('skill', `✨ ${def.name} [${def.skill.nameTh}] เร่งเทิร์น ${CHARACTER_MAP[bestDps.id].name} 100% + ฮีลทีม +${healAmt}!`);
+      this.emitVisual({ kind: 'hero_heal', actorId: hero.id, targetIds: alive.map((a) => a.id), value: healAmt });
+      this.gainEnergy(hero, def.skill.energyGain);
+      this.onAnyAllyUsedSkill(hero.id);
+      return;
+    }
+
     // Vulcan: Action Advance 100% + ATK Buff to strongest DPS
     if (def.id === 'vulcan') {
       const allies = this.getAliveHeroes().filter((a) => a.id !== hero.id);
@@ -1851,6 +2013,23 @@ class CombatEngine {
       this.pushLog('heal', `❄️ [เซ็ตเกราะเหมันต์ 4/4] กางโล่ 18% Max HP ให้ทั้งทีมหลังใช้อัลติเมท!`);
     }
 
+    // Aurora Ult: Team Heal + +30 Energy + 100% Action Advance to highest-ATK ally
+    if (def.id === 'aurora') {
+      const alive = this.getAliveHeroes();
+      const healAmt = Math.round(hero.maxHp * mults.ultimate);
+      const bestDps = alive.filter((a) => a.id !== hero.id).sort((a, b) => b.atk - a.atk)[0] ?? hero;
+      bestDps.actionGauge = ACTION_THRESHOLD;
+      alive.forEach((a) => {
+        this.healHero(a, healAmt);
+        if (a.id !== hero.id) this.gainEnergy(a, 30);
+        a.atkBuffPct = Math.max(a.atkBuffPct, 0.3);
+        a.atkBuffTurns = Math.max(a.atkBuffTurns, 2);
+      });
+      this.pushLog('ultimate', `★ ${def.name} ULTIMATE [${def.ultimate.nameTh}] ฮีลทีม +${healAmt}, +30 EN & เร่งเทิร์น ${CHARACTER_MAP[bestDps.id].name} 100%!`);
+      this.emitVisual({ kind: 'hero_heal', actorId: hero.id, targetIds: alive.map((a) => a.id), value: healAmt });
+      return;
+    }
+
     // Seraphine Ult: Restore +28 Energy to allies + Team ATK/Crit Buff
     if (def.id === 'seraphine') {
       const alive = this.getAliveHeroes();
@@ -1960,6 +2139,15 @@ class CombatEngine {
     // Serena Ult amplifies Elemental Reactions by +35%
     if (def.id === 'serena') {
       this.reactionAmpTurns = 3;
+    }
+
+    // Lorelei Ult: Deep Sea Domain freezes enemies (65% chance)
+    if (def.id === 'lorelei') {
+      targets.forEach((e) => {
+        if (e.alive && Math.random() < 0.65) {
+          e.stunnedTurns = Math.max(e.stunnedTurns, 1);
+        }
+      });
     }
 
     let totalDmg = 0;
@@ -2267,6 +2455,24 @@ class CombatEngine {
         this.raidBossTurnsRemaining = Math.max(0, this.raidBossTurnsRemaining - 1);
         if (this.raidBossTurnsRemaining === 0) this.completeRaidAndReturn();
       }
+      if (this.combatMode === 'dragon_raid') {
+        this.raidBossTurnsRemaining = Math.max(0, this.raidBossTurnsRemaining - 1);
+        if (this.raidBossTurnsRemaining === 0) this.completeDragonRaidAndReturn();
+      }
+      return;
+    }
+
+    if (this.combatMode === 'dragon_raid') {
+      const aliveHeroes = this.getAliveHeroes();
+      aliveHeroes.forEach((h) => this.dealEnemyDamageToHero(enemy, h, 0.92));
+      this.raidBossTurnsRemaining = Math.max(0, this.raidBossTurnsRemaining - 1);
+      this.pushLog(
+        'enemy',
+        `🐉 ${enemy.nameTh} พ่นลมหายใจดาราจักร! (เหลือ ${this.raidBossTurnsRemaining}/${DRAGON_RAID_MAX_TURNS} เทิร์น)`,
+      );
+      if (this.raidBossTurnsRemaining === 0) {
+        this.completeDragonRaidAndReturn();
+      }
       return;
     }
 
@@ -2527,9 +2733,9 @@ class CombatEngine {
     if (attackerId && damage > 0) {
       this.ensureHeroStat(attackerId).damageDealt += damage;
     }
-    if (this.combatMode === 'raid') {
+    if (this.combatMode === 'raid' || this.combatMode === 'dragon_raid') {
       this.raidTotalDamage += damage;
-      return; // Infinite HP boss in Weekly Raid!
+      return; // Infinite HP boss in Weekly Raid & World Boss Dragon Raid!
     }
     let remaining = damage;
     if (enemy.shieldHp > 0) {
@@ -2609,6 +2815,19 @@ class CombatEngine {
   private onAnyAllyUsedSkill(casterId: string): void {
     const vulcan = this.heroes.find((h) => h.id === 'vulcan' && h.alive);
     if (vulcan && casterId !== 'vulcan') this.addTalentStack(vulcan, 1);
+
+    // Kai: Automatic Follow-Up Attack when any Lightning or Light ally uses a Skill
+    const kai = this.heroes.find((h) => h.id === 'kai' && h.alive);
+    const casterEl = CHARACTER_MAP[casterId]?.element;
+    if (kai && casterId !== 'kai' && (casterEl === 'lightning' || casterEl === 'light')) {
+      this.addTalentStack(kai, 1);
+    }
+
+    // Iris: Frame Mark builds stack on ally skill hits -> explodes Wind AoE at 3 stacks
+    const iris = this.heroes.find((h) => h.id === 'iris' && h.alive);
+    if (iris) {
+      this.addTalentStack(iris, 1);
+    }
   }
 
   private getAliveHeroes(): HeroRuntimeState[] {

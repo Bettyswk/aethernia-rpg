@@ -32,7 +32,19 @@ export type PassiveEffectId =
   | 'mordred_p3_ult_kill_refund_40'
   | 'standard_p1'
   | 'standard_p2'
-  | 'standard_p3';
+  | 'standard_p3'
+  | 'iris_p1_frame_dmg'
+  | 'iris_p2_spd_boost'
+  | 'iris_p3_ult_refund'
+  | 'lorelei_p1_def_shred'
+  | 'lorelei_p2_freeze_bonus'
+  | 'lorelei_p3_energy'
+  | 'aurora_p1_start_en'
+  | 'aurora_p2_team_crit'
+  | 'aurora_p3_sp_save'
+  | 'kai_p1_fua_crit'
+  | 'kai_p2_lightning_amp'
+  | 'kai_p3_break_boost';
 
 export interface BasicAtkSkill {
   name: string;

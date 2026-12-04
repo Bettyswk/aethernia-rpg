@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { useGame } from '../context/GameContext';
+import { getAvatarFrameById } from '../data/profileCosmetics';
 import { UPCOMING_MC_ASSETS } from '../data/upcomingAssets';
 
 export type McGender = 'male' | 'female';
@@ -6,26 +8,29 @@ export type McGender = 'male' | 'female';
 interface McAvatarProps {
   gender: McGender;
   className?: string;
+  frameId?: string;
 }
 
 /**
  * Renders the Main Character (MC) Male/Female portrait from /assets/mc/,
- * seamlessly falling back to a handcrafted AFK-Journey-style fantasy SVG portrait
- * when the PNG has not been placed yet.
+ * styled with the player's equipped Avatar Frame and seamlessly falling back to SVG.
  */
-export function McAvatar({ gender, className = 'h-10 w-10 rounded-xl' }: McAvatarProps) {
+export function McAvatar({ gender, className = 'h-10 w-10 rounded-xl', frameId }: McAvatarProps) {
+  const { state } = useGame();
   const [failedGender, setFailedGender] = useState<McGender | null>(null);
+  const frame = getAvatarFrameById(frameId ?? state.equippedFrameId);
   const src =
     gender === 'female' ? `.${UPCOMING_MC_ASSETS.femalePortrait}` : `.${UPCOMING_MC_ASSETS.malePortrait}`;
 
   if (failedGender === gender) {
     return (
       <div
+        style={frame.glowStyle ? { boxShadow: frame.glowStyle } : undefined}
         className={`relative flex items-center justify-center overflow-hidden bg-gradient-to-br ${
           gender === 'female'
             ? 'from-indigo-950 via-violet-900 to-amber-900/70'
             : 'from-slate-900 via-sky-950 to-amber-900/70'
-        } ${className}`}
+        } ${frame.ringClass} ${className}`}
       >
         <svg viewBox="0 0 64 64" className="h-full w-full">
           {/* Warm astral halo behind MC */}
@@ -90,7 +95,8 @@ export function McAvatar({ gender, className = 'h-10 w-10 rounded-xl' }: McAvata
       src={src}
       alt={gender === 'female' ? 'ผู้จารึกหญิง' : 'ผู้จารึกชาย'}
       onError={() => setFailedGender(gender)}
-      className={`object-cover object-top ${className}`}
+      style={frame.glowStyle ? { boxShadow: frame.glowStyle } : undefined}
+      className={`object-cover object-top ${frame.ringClass} ${className}`}
     />
   );
 }

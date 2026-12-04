@@ -211,6 +211,181 @@ export const STORY_DIALOGUES: Record<CutsceneId, StoryDialogueScript> = {
       },
     ],
   },
+
+  boss_5_mid: {
+    id: 'boss_5_mid',
+    stageCode: '5-5',
+    titleTh: 'บทที่ 5-5: เหมันต์และบทเพลงกลางหอคอยดารา',
+    subtitleTh: 'คัสซานดราและเซราฟินปรากฏตัวช่วยผู้จารึก ณ หอสังเกตการณ์ชั้นกลาง',
+    background: '/assets/ui/bg_chapter5.png',
+    bossPreviewImage: '/assets/enemies/boss_tower_warden.png',
+    lines: [
+      {
+        speakerRole: 'narrator',
+        speakerName: 'บันทึกดาราจักร',
+        side: 'center',
+        text: 'หลังพิชิตจ้าวเงามาลากอร์ แรงสั่นสะเทือนจาก "หอคอยพิทักษ์ดาราจักร (Astral Bastion)" ได้เปิดเส้นทางสู่ชั้นบรรยากาศเบื้องบน ทว่าทันทีที่ก้าวเข้าสู่หอสังเกตการณ์ชั้นกลาง ฝูงจักรกลผลึกดาวตกกลับล้อมกรอบผู้จารึกไว้ทุกทิศทาง!',
+      },
+      {
+        speakerRole: 'mc',
+        speakerName: 'ผู้จารึกแห่งเอเธอร์เนีย',
+        side: 'left',
+        text: 'ม่านพลังปริซึมของหอคอยกำลังปิดทางหนีทั้งหมด! ถ้าปล่อยให้พวกมันชาร์จลำแสงพร้อมกัน ทีมของเราจะแย่แน่!',
+      },
+      {
+        speakerRole: 'hero',
+        speakerName: 'คัสซานดรา',
+        heroId: 'cassandra',
+        side: 'right',
+        text: 'หยุดอยู่ตรงนั้นแหละ พวกเศษจักรกลไร้ระเบียบ... "พายุเหมันต์นิรันดร์" จงแช่แข็งวงโคจรของพวกมันให้สิ้นซาก!',
+      },
+      {
+        speakerRole: 'hero',
+        speakerName: 'เซราฟิน',
+        heroId: 'seraphine',
+        side: 'right',
+        text: 'ไม่เป็นไรแล้วค่ะ ผู้จารึก! บทเพลงประสานแสงของเซราฟินจะเติมพลังให้ทีมของท่านเอง พวกเราจับตามองหอคอยนี้มานานแล้วค่ะ',
+      },
+      {
+        speakerRole: 'mc',
+        speakerName: 'ผู้จารึกแห่งเอเธอร์เนีย',
+        side: 'left',
+        text: 'คัสซานดรา กับ เซราฟิน... ขอบคุณมากที่มาช่วยได้ทันเวลา! ถ้างั้นพวกเราร่วมมือกันฝ่าหอสังเกตการณ์ชั้นกลางนี้ไปให้ได้เถอะ!',
+      },
+    ],
+  },
+
+  boss_5: {
+    id: 'boss_5',
+    stageCode: '5-10',
+    titleTh: 'บทที่ 5-10: คำพิพากษาแห่งผู้พิทักษ์หอคอยดารา',
+    subtitleTh: 'เผชิญหน้าผู้พิทักษ์หอคอยดาราจักร ณ ยอดบัลลังก์ดารา',
+    background: '/assets/ui/bg_chapter5.png',
+    bossPreviewImage: '/assets/enemies/boss_tower_warden.png',
+    lines: [
+      {
+        speakerRole: 'boss',
+        speakerName: 'ผู้พิทักษ์หอคอยดาราจักร',
+        bossImage: '/assets/enemies/boss_tower_warden.png',
+        side: 'right',
+        text: 'ตรวจพบผู้ถือคัมภีร์ไร้หน้า... ตามบัญชาบรรพกาล ผู้ใดมิอาจผ่านบททดสอบแห่งปริซึมดาราจักร ย่อมไม่มีสิทธิ์ก้าวเข้าสู่รังมังกรนิรันดร์!',
+      },
+      {
+        speakerRole: 'hero',
+        speakerName: 'คัสซานดรา',
+        heroId: 'cassandra',
+        side: 'left',
+        text: 'ระวังโล่ปริซึมของมันด้วย ผู้จารึก พลังเวทของหอคอยทั้งหมดกำลังไหลรวมไปที่แกนกลาง ถ้าทำลายเกราะขาวมันได้ ข้าจะแช่แข็งจังหวะสวนกลับให้เอง',
+      },
+      {
+        speakerRole: 'hero',
+        speakerName: 'เซราฟิน',
+        heroId: 'seraphine',
+        side: 'left',
+        text: 'ทุกคนพร้อมนะคะ! ให้ซิมโฟนีแห่งแสงสวรรค์นำทางพวกเราทะลวงยอดหอคอยแห่งนี้ไปกันเถอะ!',
+      },
+      {
+        speakerRole: 'mc',
+        speakerName: 'ผู้จารึกแห่งเอเธอร์เนีย',
+        side: 'left',
+        text: 'เพื่อฟื้นฟูมงกุฎปฐมธาตุและเปิดประตูสู่บทสุดท้าย... พวกเราจะผ่านบททดสอบของท่านให้ดู ผู้พิทักษ์หอคอย!',
+      },
+    ],
+  },
+
+  boss_6_mid: {
+    id: 'boss_6_mid',
+    stageCode: '6-5',
+    titleTh: 'บทที่ 6-5: คมมีดเงา ณ ประตูมังกรสุญญากาศ',
+    subtitleTh: 'เรเวนปรากฏตัวแหวกวงล้อมเนบิวลาช่วยผู้จารึกในยามวิกฤต',
+    background: '/assets/ui/bg_chapter6.png',
+    bossPreviewImage: '/assets/enemies/boss_astral_dragon.png',
+    lines: [
+      {
+        speakerRole: 'narrator',
+        speakerName: 'บันทึกดาราจักร',
+        side: 'center',
+        text: 'เหนือยอดหอคอยพิทักษ์ดาราจักรคือ "รังมังกรดาราจักรนิรันดร์ (Eternal Dragon Sanctum)" ดินแดนแห่งเนบิวลาสีทองและเปลวเพลิงอวกาศ ทันใดนั้น ไวเวิร์นเนบิวลาขนาดมหึมาก็โฉบลงมาจากฟ้าพร้อมแรงกดดันระดับหายนะ!',
+      },
+      {
+        speakerRole: 'mc',
+        speakerName: 'ผู้จารึกแห่งเอเธอร์เนีย',
+        side: 'left',
+        text: 'แรงกดดันพลังมังกรตรงประตูนี้หนักหน่วงเกินไป... เกราะของพวกเรากำลังจะรับไม่ไหวแล้ว!',
+      },
+      {
+        speakerRole: 'hero',
+        speakerName: 'เรเวน',
+        heroId: 'raven',
+        side: 'right',
+        text: 'ช้าเกินไปนะ... ก้มหัวลงซะ! — คมมีดสุญญากาศปลิดวิญญาณ!',
+      },
+      {
+        speakerRole: 'narrator',
+        speakerName: 'บันทึกดาราจักร',
+        side: 'center',
+        text: 'ประกายดาบเงาสีม่วงครามพุ่งตัดผ่านคลื่นเปลวเพลิงในเสี้ยววินาที แหวกทางรอดให้ผู้จารึกก่อนที่ร่างในผ้าคลุมรัตติกาลจะลงมายืนเคียงข้าง',
+      },
+      {
+        speakerRole: 'hero',
+        speakerName: 'เรเวน',
+        heroId: 'raven',
+        side: 'right',
+        text: 'ข้าชื่อเรเวน... คัสซานดรากับเซราฟินบอกไว้แล้วว่าเจ้ากำลังมุ่งหน้าไปหามังกรดาราจักร อย่าเพิ่งมาตายตรงประตูทางเข้าก็แล้วกัน ผู้จารึก',
+      },
+      {
+        speakerRole: 'mc',
+        speakerName: 'ผู้จารึกแห่งเอเธอร์เนีย',
+        side: 'left',
+        text: 'ขอบคุณมาก เรเวน! ตอนนี้พวกเรามีทั้งแสง เหมันต์ และเงาอยู่พร้อมหน้าแล้ว — ลุยฝ่าประตูมังกรกันเลย!',
+      },
+    ],
+  },
+
+  boss_6: {
+    id: 'boss_6',
+    stageCode: '6-10',
+    titleTh: 'บทที่ 6-10: มังกรดาราจักรนิรันดร์และชะตากรรมเอเธอร์เนีย',
+    subtitleTh: 'ศึกตัดสินสูงสุด ณ ใจกลางรังมังกรดาราจักรนิรันดร์',
+    background: '/assets/ui/bg_chapter6.png',
+    bossPreviewImage: '/assets/enemies/boss_astral_dragon.png',
+    lines: [
+      {
+        speakerRole: 'boss',
+        speakerName: 'มังกรดาราจักรนิรันดร์',
+        bossImage: '/assets/enemies/boss_astral_dragon.png',
+        side: 'right',
+        text: 'โฮกกกก!! มนุษย์ตัวจ้อยผู้ถือคัมภีร์ไร้หน้า... เจ้ากล้าก้าวเข้ามารบกวนการหลับใหลของข้าผู้พิทักษ์เศษเสี้ยวสุดท้ายแห่งมงกุฎปฐมธาตุเชียวหรือ!',
+      },
+      {
+        speakerRole: 'hero',
+        speakerName: 'เซราฟิน',
+        heroId: 'seraphine',
+        side: 'left',
+        text: 'เศษเสี้ยวมงกุฎชิ้นสุดท้ายกำลังส่องแสงอยู่ในอกของมังกรตนนั้นค่ะ! แต่พลังสุญญากาศกำลังทำให้มันคลุ้มคลั่ง!',
+      },
+      {
+        speakerRole: 'hero',
+        speakerName: 'เรเวน',
+        heroId: 'raven',
+        side: 'left',
+        text: 'ถ้าอย่างนั้นก็ไม่มีทางเลือกอื่น นอกจากฟันโซ่ตรวนสุญญากาศบนตัวมันให้ขาดสะบั้น... ลุยให้สุดแรงไปเลย!',
+      },
+      {
+        speakerRole: 'hero',
+        speakerName: 'คัสซานดรา',
+        heroId: 'cassandra',
+        side: 'left',
+        text: 'นี่คือศึกตัดสินชะตากรรมของเอเธอร์เนียทั้งหมด... แสดงพลังของพวกเราให้ทั้งดาราจักรได้เห็นกันเถอะ ผู้จารึก!',
+      },
+      {
+        speakerRole: 'mc',
+        speakerName: 'ผู้จารึกแห่งเอเธอร์เนีย',
+        side: 'left',
+        text: 'ในนามแห่งคัมภีร์ไร้หน้าและสหายทุกคนที่ร่วมเดินทางมา... จงสยบลงเถิด มังกรดาราจักรนิรันดร์!',
+      },
+    ],
+  },
 };
 
 export const STORY_DIALOGUE_ORDER: CutsceneId[] = [
@@ -219,4 +394,8 @@ export const STORY_DIALOGUE_ORDER: CutsceneId[] = [
   'boss_2',
   'boss_3',
   'boss_4',
+  'boss_5_mid',
+  'boss_5',
+  'boss_6_mid',
+  'boss_6',
 ];
