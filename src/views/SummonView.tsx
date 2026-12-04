@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState } from 'react';
-import { Gem, Gift, History, ShoppingBag, Sparkles, Star, Sword, X } from 'lucide-react';
+import { Gem, Gift, History, ShoppingBag, Sparkles, Star, X } from 'lucide-react';
 import { FantasyIcon } from '../components/FantasyIcon';
 import { HeroPortrait } from '../components/HeroPortrait';
 
@@ -17,9 +17,20 @@ import {
 } from '../data/characters';
 import { formatModifierLabel } from '../data/equipment';
 import { GACHA_WEAPONS_5STAR, PULL_COST_GEMS } from '../data/gacha';
-import { PATHS } from '../data/lore';
+import { PATHS, WEAPON_TYPES } from '../data/lore';
 import { UPCOMING_WEAPON_ICONS } from '../data/upcomingAssets';
 import { SIGNATURE_WEAPONS_5STAR } from '../data/weapons';
+import { WeaponArtwork } from '../components/WeaponArtwork';
+
+const CHARACTER_BANNER_IMAGES: Record<string, string> = {
+  astrea: '/assets/ui/banner_astrea.png',
+  cassandra: '/assets/ui/banner_cassandra.png',
+  seraphine: '/assets/ui/banner_seraphine.png',
+  raven: '/assets/ui/banner_raven.png',
+  iris: '/assets/ui/banner_iris.png',
+  lorelei: '/assets/ui/banner_lorelei.png',
+  aurora: '/assets/ui/banner_aurora.png',
+};
 import { getBannerPityConfig } from '../game/gachaEngine';
 import type { BannerType, SummonPullOutcome } from '../types/gacha';
 
@@ -33,6 +44,7 @@ export function SummonView() {
     exchangeStardustForGems,
     exchangeStardustForWeapon,
     openCodex,
+    startHeroTrial,
   } = useGame();
 
   const [mode, setMode] = useState<BannerType | 'shop'>('character');
@@ -56,6 +68,13 @@ export function SummonView() {
   const standardPulls = state.gacha.banners.standard.totalPulls;
   const available300Claims =
     Math.floor(standardPulls / 300) - state.gacha.standardSelectorClaimedCount;
+
+  const bannerBgSrc =
+    activeBanner === 'character'
+      ? CHARACTER_BANNER_IMAGES[featuredChar.id] ?? '/assets/ui/banner_standard.png'
+      : activeBanner === 'weapon'
+        ? '/assets/ui/banner_weapon.png'
+        : '/assets/ui/banner_standard.png';
 
   const handlePull = (count: 1 | 10) => {
     const outcomes = performSummon(activeBanner, count);
@@ -187,7 +206,26 @@ export function SummonView() {
         ) : (
           /* Banner Card + Rate-Up Picker + Pity Info */
           <>
-            <div className="arcane-glass relative overflow-hidden rounded-2xl border-amber-400/50 bg-gradient-to-br from-[#191d3b] via-[#10162d] to-[#090d16] p-3.5 shadow-2xl">
+            <div
+              className={`arcane-glass relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#191d3b] via-[#10162d] to-[#090d16] p-3.5 shadow-2xl ${
+                activeBanner === 'character' && featuredChar.isMythic
+                  ? 'border-2 border-amber-200 ring-2 ring-fuchsia-400/50 shadow-[0_0_32px_rgba(251,191,36,0.45)]'
+                  : 'border-amber-400/50'
+              }`}
+            >
+              {/* Banner Background Art with Readable Dark Gradient Overlay */}
+              <img
+                key={bannerBgSrc}
+                src={`.${bannerBgSrc}`}
+                alt=""
+                aria-hidden="true"
+                onError={(e) => {
+                  e.currentTarget.style.display = 'none';
+                }}
+                className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center opacity-55"
+              />
+              <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#090d16]/92 via-[#0e1429]/72 to-[#090d16]/45" />
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#090d16]/90 to-transparent" />
               <div className="pointer-events-none absolute -top-10 -right-10 h-36 w-36 rounded-full bg-amber-400/15 blur-2xl" />
               {activeBanner === 'character' && (
                 <>
@@ -203,26 +241,49 @@ export function SummonView() {
 
                   <div className="relative z-10 flex items-center justify-between gap-3">
                     <div className="min-w-0 flex-1">
-                      <span className="inline-block rounded-full border border-amber-300/50 bg-amber-500/20 px-2 py-0.5 text-[9px] font-black tracking-wide text-amber-200">
-                        ✦ FEATURED RATE-UP · 50/50
+                      <span
+                        className={`inline-block rounded-full border px-2 py-0.5 text-[9px] leading-relaxed font-black tracking-wide ${
+                          featuredChar.isMythic
+                            ? 'border-amber-200 bg-gradient-to-r from-amber-400/35 via-fuchsia-400/35 to-cyan-300/35 text-amber-100 shadow-[0_0_12px_rgba(251,191,36,0.5)]'
+                            : 'border-amber-300/50 bg-amber-500/20 text-amber-200'
+                        }`}
+                      >
+                        {featuredChar.isMythic
+                          ? '✦ MYTHIC LIMITED · ปฐมเทพีจุติ ✦'
+                          : '✦ FEATURED RATE-UP · 50/50'}
                       </span>
                       <div className="mt-1 flex items-center gap-0.5">
                         {Array.from({ length: 5 }, (_, i) => (
                           <Star key={i} className="h-3 w-3 fill-amber-300 text-amber-300 drop-shadow-[0_0_6px_rgba(251,191,36,0.8)]" />
                         ))}
                       </div>
-                      <h2 className="font-display mt-0.5 text-lg font-black text-white">
+                      <h2 className="font-display mt-0.5 text-lg leading-relaxed font-black text-white">
                         {featuredChar.name}
                       </h2>
-                      <p className="text-[10px] font-medium text-amber-100/90">{featuredChar.titleTh}</p>
+                      <p className="text-[10px] leading-relaxed font-medium text-amber-100/90">{featuredChar.titleTh}</p>
                       <div className="mt-1.5 flex flex-wrap gap-1 text-[9px]">
-                        <span className="rounded-md border border-amber-400/35 bg-slate-950/75 px-1.5 py-0.5 font-bold text-amber-200">
+                        <span className="rounded-md border border-amber-400/35 bg-slate-950/75 px-1.5 py-0.5 leading-relaxed font-bold text-amber-200">
                           {featuredChar.elementLabelTh}
                         </span>
-                        <span className="rounded-md border border-sky-400/35 bg-slate-950/75 px-1.5 py-0.5 font-bold text-sky-200">
+                        <span className="rounded-md border border-sky-400/35 bg-slate-950/75 px-1.5 py-0.5 leading-relaxed font-bold text-sky-200">
                           {featuredChar.pathLabelTh}
                         </span>
+                        <span
+                          className={`rounded-md border px-1.5 py-0.5 leading-relaxed font-bold ${WEAPON_TYPES[featuredChar.weaponType].badgeClass}`}
+                        >
+                          {WEAPON_TYPES[featuredChar.weaponType].shortTh}
+                        </span>
                       </div>
+                      {featuredChar.isMythic && (
+                        <button
+                          type="button"
+                          onClick={() => startHeroTrial(featuredChar.id)}
+                          className="mt-2 inline-flex cursor-pointer items-center gap-1 rounded-xl border border-amber-200/80 bg-gradient-to-r from-amber-400 via-yellow-300 to-fuchsia-300 px-2.5 py-1 text-[10px] leading-relaxed font-black text-slate-950 shadow-md active:scale-95"
+                        >
+                          <Sparkles className="h-3 w-3" />
+                          ทดลองเล่น + อัลติเมทวิดีโอ (+100 เพชร)
+                        </button>
+                      )}
                     </div>
 
                     <HeroPortrait
@@ -267,36 +328,42 @@ export function SummonView() {
                       ✦ ศาสตราประกายแสงปฐมธาตุ — คมดาบผู้พิทักษ์พันธสัญญา
                     </p>
                   </div>
-                  <div className="flex items-start justify-between gap-2">
+                  <div className="relative z-10 flex items-start justify-between gap-2">
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1">
-                        <span className="rounded bg-cyan-500/20 px-1.5 py-0.5 text-[9px] font-bold text-cyan-300">
+                        <span className="rounded bg-cyan-500/20 px-1.5 py-0.5 text-[9px] leading-relaxed font-bold text-cyan-300">
                           อาวุธประจำตัว 5★ · 75/25
                         </span>
-                        <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[9px] font-bold text-amber-200">
+                        <span
+                          className={`rounded border px-1.5 py-0.5 text-[9px] leading-relaxed font-bold ${WEAPON_TYPES[featuredWpn.weaponType].badgeClass}`}
+                        >
+                          {WEAPON_TYPES[featuredWpn.weaponType].shortTh}
+                        </span>
+                        <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[9px] leading-relaxed font-bold text-amber-200">
                           {PATHS[featuredWpn.path].nameTh}
                         </span>
                       </div>
-                      <h2 className="font-display mt-1 text-sm font-black text-amber-200">
+                      <h2 className="font-display mt-1 text-sm leading-relaxed font-black text-amber-200">
                         {featuredWpn.name}
                       </h2>
                       <p className="mt-0.5 font-mono text-[10px] text-emerald-300">
                         Base ATK +{featuredWpn.baseAtk} · Base HP +{featuredWpn.baseHp}
                         {featuredWpnOwner ? ` · ประจำตัว: ${featuredWpnOwner.name}` : ''}
                       </p>
-                      <p className="mt-1 text-[9px] text-slate-300">{featuredWpn.passiveDesc}</p>
+                      <p className="mt-1 text-[9px] leading-relaxed text-slate-300">{featuredWpn.passiveDesc}</p>
                       {featuredWpn.signatureBonusDesc && (
-                        <p className="mt-0.5 text-[9px] font-semibold text-amber-300">
+                        <p className="mt-0.5 text-[9px] leading-relaxed font-semibold text-amber-300">
                           ★ {featuredWpn.signatureBonusDesc}
                         </p>
                       )}
                     </div>
                     <div className="rpg-card-frame-5star shimmer-5star flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-slate-950/75 p-1.5 shadow-[0_0_20px_rgba(251,191,36,0.35)]">
-                      <FantasyIcon
-                        src={UPCOMING_WEAPON_ICONS[featuredWpn.id] ?? ''}
+                      <WeaponArtwork
+                        iconImage={featuredWpn.iconImage ?? UPCOMING_WEAPON_ICONS[featuredWpn.id]}
+                        weaponType={featuredWpn.weaponType}
+                        rarity={featuredWpn.rarity}
                         alt={featuredWpn.name}
-                        className="h-full w-full object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.75)]"
-                        fallback={<Sword className="h-8 w-8 text-amber-300" />}
+                        className="h-full w-full drop-shadow-[0_4px_10px_rgba(0,0,0,0.75)]"
                       />
                     </div>
                   </div>

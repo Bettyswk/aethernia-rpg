@@ -91,6 +91,7 @@ export type CombatMode =
   | 'tower'
   | 'raid'
   | 'trial'
+  | 'astrea_story'
   | 'exploration'
   | 'labyrinth'
   | 'artifact_dungeon'
@@ -141,6 +142,7 @@ export interface CombatCallbacks {
   onTowerCleared?: (payload: { towerId: 'main' | FactionId; floor: number; stars: number }) => void;
   onRaidFinished?: (payload: { bossIndex: number; difficultyLevel: number; totalDamage: number }) => void;
   onTrialCleared?: (heroId: string) => void;
+  onAstreaStoryCleared?: (stageId: 'astrea_q1' | 'astrea_q2' | 'astrea_q3' | 'astrea_q4') => void;
   onExplorationWon?: (payload: { chapter: ChapterId; isBoss: boolean }) => void;
   onWeaknessBreak?: () => void;
   onElementalReaction?: () => void;
@@ -184,30 +186,50 @@ function resolveElementalReaction(aura: ElementId, trigger: ElementId): Elementa
   if (aura === trigger) return null;
   const pair = new Set<ElementId>([aura, trigger]);
 
-  if (pair.has('fire') && pair.has('water')) {
-    return { nameTh: 'ระเหย (Vaporize x1.5)', damageMultiplier: 1.5 };
+  // 1. Light + Dark (Highest-tier exclusive pair)
+  if (pair.has('light') && pair.has('dark')) {
+    return { nameTh: 'สุริยคราส (Eclipse x1.35 + True DMG)', damageMultiplier: 1.35, trueDamageMultiplier: 0.65 };
   }
+
+  // 2. Fire specific pairs
   if (pair.has('fire') && pair.has('ice')) {
     return { nameTh: 'หลอมละลาย (Melt x1.6)', damageMultiplier: 1.6 };
   }
-  if (pair.has('water') && pair.has('ice')) {
-    return { nameTh: 'แช่แข็ง (Freeze x1.25)', damageMultiplier: 1.25, aoeBonusMultiplier: 0.4 };
-  }
-  if (pair.has('lightning') && pair.has('ice')) {
-    return { nameTh: 'นำยิ่งยวด (Superconduct AoE)', damageMultiplier: 1.15, aoeBonusMultiplier: 0.75 };
-  }
-  if (pair.has('earth') && pair.has('ice')) {
-    return { nameTh: 'ผลึกเหมันต์แตก (Shatter x1.4)', damageMultiplier: 1.4 };
+  if (pair.has('fire') && pair.has('water')) {
+    return { nameTh: 'ระเหย (Vaporize x1.5)', damageMultiplier: 1.5 };
   }
   if (pair.has('fire') && pair.has('lightning')) {
     return { nameTh: 'โอเวอร์โหลด (Overload AoE)', damageMultiplier: 1.0, aoeBonusMultiplier: 0.85 };
   }
+  if (pair.has('fire') && pair.has('earth')) {
+    return { nameTh: 'เผาผลาญพฤกษา (Burning Bloom)', damageMultiplier: 1.35, aoeBonusMultiplier: 0.5 };
+  }
+
+  // 3. Water specific pairs
+  if (pair.has('water') && pair.has('ice')) {
+    return { nameTh: 'แช่แข็ง (Freeze x1.25)', damageMultiplier: 1.25, aoeBonusMultiplier: 0.4, appliesFreeze: true };
+  }
   if (pair.has('water') && pair.has('lightning')) {
     return { nameTh: 'ช็อตไฟฟ้า (Electro-Charged)', damageMultiplier: 1.15, appliesShock: true };
   }
-  if (pair.has('light') && pair.has('dark')) {
-    return { nameTh: 'สุริยคราส (Eclipse True DMG)', damageMultiplier: 1.0, trueDamageMultiplier: 1.35 };
+  if (pair.has('water') && pair.has('earth')) {
+    return { nameTh: 'งอกงาม (Bloom AoE)', damageMultiplier: 1.1, aoeBonusMultiplier: 0.75 };
   }
+
+  // 4. Lightning specific pairs
+  if (pair.has('lightning') && pair.has('ice')) {
+    return { nameTh: 'นำยิ่งยวด (Superconduct AoE)', damageMultiplier: 1.15, aoeBonusMultiplier: 0.75 };
+  }
+  if (pair.has('lightning') && pair.has('earth')) {
+    return { nameTh: 'เร่งปฏิกิริยา (Quicken x1.35)', damageMultiplier: 1.35 };
+  }
+
+  // 5. Earth + Ice specific pair
+  if (pair.has('earth') && pair.has('ice')) {
+    return { nameTh: 'ผลึกเหมันต์แตก (Shatter x1.4)', damageMultiplier: 1.4 };
+  }
+
+  // 6. Wind + Any (Swirl)
   if (pair.has('wind')) {
     const other = aura === 'wind' ? trigger : aura;
     return {
@@ -217,20 +239,13 @@ function resolveElementalReaction(aura: ElementId, trigger: ElementId): Elementa
       swirlElement: other,
     };
   }
-  if (pair.has('fire') && pair.has('earth')) {
-    return { nameTh: 'เผาผลาญพฤกษา (Burning Bloom)', damageMultiplier: 1.35, aoeBonusMultiplier: 0.5 };
-  }
-  if (pair.has('water') && pair.has('earth')) {
-    return { nameTh: 'งอกงาม (Bloom AoE)', damageMultiplier: 1.1, aoeBonusMultiplier: 0.75 };
-  }
-  if (pair.has('lightning') && pair.has('earth')) {
-    return { nameTh: 'เร่งปฏิกิริยา (Quicken x1.35)', damageMultiplier: 1.35 };
-  }
+
+  // 7. Generic catch-alls (Dark + Other, Light + Other)
   if (pair.has('dark')) {
-    return { nameTh: 'สุริยคราสเงา (Void True DMG)', damageMultiplier: 1.0, trueDamageMultiplier: 0.9 };
+    return { nameTh: 'สุริยคราสเงา (Void True DMG)', damageMultiplier: 1.1, trueDamageMultiplier: 0.35 };
   }
   if (pair.has('light')) {
-    return { nameTh: 'แสงหักเหดารา (Radiant Prism)', damageMultiplier: 1.25, trueDamageMultiplier: 0.45 };
+    return { nameTh: 'แสงหักเหดารา (Radiant Prism)', damageMultiplier: 1.15, trueDamageMultiplier: 0.25 };
   }
   return null;
 }
@@ -246,7 +261,16 @@ function createRuntimeHero(
 ): HeroRuntimeState {
   const stats = computeHeroTotalStats(def, level, loadout, equipmentBag, eidolonLevel, equippedWeapon, bondLevel);
   const startStacks = def.id === 'mordred' && level >= 20 ? 2 : 0;
-  const startGauge = def.id === 'fenris' && level >= 20 ? 9500 : 0;
+  const startGauge =
+    def.id === 'fenris' && level >= 20
+      ? 9500
+      : def.id === 'seraphine' && level >= 20
+        ? 2500
+        : 0;
+  const startEnergy =
+    def.id === 'aurora' && level >= 20
+      ? Math.min(def.ultimate.maxEnergy, 60)
+      : 30;
   const deathSaveReady = def.id === 'caleb' && level >= 20;
 
   return {
@@ -261,13 +285,16 @@ function createRuntimeHero(
     critDmg: stats.critDmg,
     breakEffect: stats.breakEffect,
     energyRegen: stats.energyRegen,
-    energy: 30,
+    energy: startEnergy,
     maxEnergy: def.ultimate.maxEnergy,
     talentStacks: startStacks,
     maxTalentStacks: def.talent.maxStacks,
     atkBuffPct: 0,
     atkBuffTurns: 0,
     critBuffPct: 0,
+    critDmgBuffPct: 0,
+    critDmgBuffTurns: 0,
+    dmgBonusPct: 0,
     nextUltDmgBonusPct: 0,
     shieldHp: 0,
     deathSaveReady,
@@ -331,6 +358,7 @@ class CombatEngine {
   private isBossChallenge = false;
   private combatMode: CombatMode = 'campaign';
   private activeTrialHeroId: string | null = null;
+  private activeAstreaStoryStageId: 'astrea_q1' | 'astrea_q2' | 'astrea_q3' | 'astrea_q4' | null = null;
   private activeLabyrinthRoom = 1;
   private activeLabyrinthBlessings: LabyrinthBlessingId[] = [];
   private activeArtifactDungeonId: ArtifactDungeonId = 'solar_astral_sanctum';
@@ -349,6 +377,10 @@ class CombatEngine {
   private raidTotalDamage = 0;
   private energySuppressTurns = 0;
   private reactionAmpTurns = 0;
+  private abyssalZoneTurns = 0;
+  private primordialDomainTurns = 0;
+  private fieldReactionCount = 0;
+  private starfallMarkedEnemyIds = new Set<string>();
   private turn = 0;
   private sp = INITIAL_SP;
   private combatSpeed: 1 | 2 | 3 = 1;
@@ -603,6 +635,10 @@ class CombatEngine {
     soundEngine.setBossMode(true);
     this.energySuppressTurns = 0;
     this.reactionAmpTurns = 0;
+    this.abyssalZoneTurns = 0;
+    this.primordialDomainTurns = 0;
+    this.fieldReactionCount = 0;
+    this.starfallMarkedEnemyIds.clear();
     this.wave = 1;
     this.ultimateQueue = [];
     this.followUpQueue = [];
@@ -635,6 +671,10 @@ class CombatEngine {
     soundEngine.setBossMode(false);
 
     const trialHero = createRuntimeHero(def, 80, undefined, [], 0, trialWeapon);
+    if (heroId === 'astrea') {
+      trialHero.energy = trialHero.maxEnergy;
+      this.ultimateQueue.push(heroId);
+    }
     // Start with 100% Energy so the player can unleash the 2D Ultimate Cut-in immediately!
     trialHero.energy = trialHero.maxEnergy;
     this.heroes = [trialHero];
@@ -654,6 +694,64 @@ class CombatEngine {
       `เวทีประลองดารา: ทดลอง ${def.name} Lv.80 + ${sigWeaponDef?.name ?? 'อาวุธประจำตัว'} (R1)`,
     );
     this.pushLog('system', `🌟 เริ่มเวทีประลองดารา: ${def.name} Lv.80 พร้อมอาวุธประจำตัว R1!`);
+    this.emit();
+  }
+
+  /**
+   * Starts 1 of the 4 Astrea Story Quest stages ("บทตำนานปฐมเทพี: ลำนำแห่งวงโคจรที่ศูนย์").
+   * Automatically deploys a Lv.80 Trial Astrea (with wpn_astrea R1 & 100% Energy) in the party!
+   */
+  startAstreaStoryBattle(stageId: 'astrea_q1' | 'astrea_q2' | 'astrea_q3' | 'astrea_q4'): void {
+    const astreaDef = CHARACTER_MAP['astrea'];
+    if (!astreaDef) return;
+    const astreaWpn: OwnedWeaponItem = {
+      uid: 'trial_wpn_astrea_story',
+      weaponId: 'wpn_astrea',
+      level: 80,
+      refinement: 1,
+    };
+
+    this.combatMode = 'astrea_story';
+    this.activeAstreaStoryStageId = stageId;
+    this.isBossChallenge = stageId === 'astrea_q4';
+    this.energySuppressTurns = 0;
+    this.reactionAmpTurns = 0;
+    this.abyssalZoneTurns = 0;
+    this.primordialDomainTurns = 0;
+    this.fieldReactionCount = 0;
+    this.starfallMarkedEnemyIds.clear();
+    this.ultimateQueue = [];
+    this.followUpQueue = [];
+    this.cutinEnabled = performanceSettings.getSnapshot().cutinEnabled;
+    this.sp = MAX_SP;
+    soundEngine.setBossMode(stageId === 'astrea_q4');
+
+    // Build player's current heroes (up to 3) + auto-include Trial Astrea Lv.80 at 100% Energy!
+    this.rebuildActiveHeroes(true);
+    const trialAstrea = createRuntimeHero(astreaDef, 80, undefined, [], 0, astreaWpn);
+    trialAstrea.energy = trialAstrea.maxEnergy;
+    const withoutAstrea = this.heroes.filter((h) => h.id !== 'astrea').slice(0, 3);
+    this.heroes = [trialAstrea, ...withoutAstrea];
+    this.ultimateQueue.push('astrea');
+
+    const ch7Pool = CHAPTER_ENEMIES[7];
+    const stageIdx = Number(stageId.slice(-1)) || 1;
+    const scale = 1.6 + stageIdx * 0.45;
+    if (stageId === 'astrea_q4') {
+      const nox = CHAPTER_BOSSES[7];
+      const bossRuntime = createRuntimeEnemy(nox, 'astrea_q4_nox', scale * 0.85, `${nox.nameTh} (ร่างเงา)`, 3500);
+      bossRuntime.bossPhase = 1;
+      this.enemies = [bossRuntime];
+    } else {
+      this.enemies = ch7Pool.slice(0, 3).map((eDef, idx) =>
+        createRuntimeEnemy(eDef, `${stageId}_e_${idx}`, scale, eDef.nameTh, 2000 + idx * 1200),
+      );
+    }
+
+    this.battleStatsMap = {};
+    this.battleStartTurn = this.turn;
+    this.setActionBanner('ultimate', '✦ บทตำนานปฐมเทพี: แอสเทรียร่วมต่อสู้ในทีม!');
+    this.pushLog('system', `✦ [เควสต์ปฐมเทพี] แอสเทรีย (Trial Lv.80) เข้าร่วมทีมพร้อมพลังงานเต็ม 100%!`);
     this.emit();
   }
 
@@ -1075,6 +1173,10 @@ class CombatEngine {
     soundEngine.setBossMode(false);
     this.energySuppressTurns = 0;
     this.reactionAmpTurns = 0;
+    this.abyssalZoneTurns = 0;
+    this.primordialDomainTurns = 0;
+    this.fieldReactionCount = 0;
+    this.starfallMarkedEnemyIds.clear();
     this.wave = 1;
     this.turn = 0;
     this.sp = INITIAL_SP;
@@ -1252,13 +1354,21 @@ class CombatEngine {
     if (this.cutinEnabled === enabled) return;
     this.cutinEnabled = enabled;
     if (!this.cutinEnabled && this.pendingCutinHeroId) {
-      const hero = this.heroes.find((h) => h.id === this.pendingCutinHeroId);
-      this.pendingCutinHeroId = null;
-      this.activeUltimateCutin = null;
-      this.cutinTimerMs = 0;
-      if (hero && hero.alive && hero.energy >= hero.maxEnergy) {
-        this.performUltimate(hero);
-      }
+      this.skipUltimateCutin();
+      return;
+    }
+    this.emit();
+  }
+
+  /** Immediately finishes an active Ultimate Cut-in / Video Cutscene and triggers Ultimate impact. */
+  skipUltimateCutin(): void {
+    if (!this.pendingCutinHeroId) return;
+    const hero = this.heroes.find((h) => h.id === this.pendingCutinHeroId);
+    this.pendingCutinHeroId = null;
+    this.activeUltimateCutin = null;
+    this.cutinTimerMs = 0;
+    if (hero && hero.alive && hero.energy >= hero.maxEnergy) {
+      this.performUltimate(hero);
     }
     this.emit();
   }
@@ -1367,6 +1477,23 @@ class CombatEngine {
 
   private executeNextStep(): void {
     if (this.getAliveEnemies().length === 0) {
+      if (this.combatMode === 'astrea_story') {
+        const clearedStageId = this.activeAstreaStoryStageId;
+        this.combatMode = 'campaign';
+        this.activeAstreaStoryStageId = null;
+        this.isBossChallenge = false;
+        this.ultimateQueue = [];
+        this.followUpQueue = [];
+        this.rebuildActiveHeroes(true);
+        this.spawnWave(1, false);
+        if (clearedStageId) {
+          this.pushLog('system', `✦ พิชิตบทตำนานปฐมเทพี (${clearedStageId}) สำเร็จ!`);
+          this.callbacks.onAstreaStoryCleared?.(clearedStageId);
+        }
+        this.emit();
+        return;
+      }
+
       if (this.combatMode === 'trial') {
         const clearedHeroId = this.activeTrialHeroId;
         this.combatMode = 'campaign';
@@ -1521,6 +1648,16 @@ class CombatEngine {
     }
 
     if (this.getAliveHeroes().length === 0) {
+      if (this.combatMode === 'astrea_story') {
+        this.combatMode = 'campaign';
+        this.activeAstreaStoryStageId = null;
+        this.isBossChallenge = false;
+        this.rebuildActiveHeroes(true);
+        this.spawnWave(1, false);
+        this.pushLog('system', 'พ่ายแพ้ในเควสต์ปฐมเทพี! ลองจัดทีมแล้วท้าทายใหม่ได้ตลอดเวลา');
+        this.emit();
+        return;
+      }
       if (this.combatMode === 'trial') {
         this.exitTrialBattle();
         return;
@@ -1639,16 +1776,29 @@ class CombatEngine {
         this.activeActorIsHero = true;
         this.activeActorIsUltimate = true;
 
-        // Snappy ~0.7s diagonal Ultimate Cut-in Banner scaled by 1x / 2x / 3x speed
+        // Snappy ~0.7s diagonal Ultimate Cut-in Banner (or full Video Cutscene for MYTHIC Astrea)
         if (this.cutinEnabled) {
+          const isLowGfx = performanceSettings.getSnapshot().graphicsQuality === 'low';
           const durationMs =
-            this.combatSpeed === 3 ? 400 : this.combatSpeed === 2 ? 540 : 720;
+            hero.id === 'astrea'
+              ? isLowGfx
+                ? 950
+                : 7500
+              : this.combatSpeed === 3
+                ? 400
+                : this.combatSpeed === 2
+                  ? 540
+                  : 720;
           this.pendingCutinHeroId = hero.id;
           this.cutinTimerMs = durationMs;
           this.activeUltimateCutin = { heroId: hero.id, startedAt: Date.now(), durationMs };
-          audioEngine.playUltimate();
-          if (def.rarity === 5) soundEngine.playUltimate5Star();
-          else soundEngine.playMagicSkill(def.element);
+          if (hero.id === 'astrea') {
+            audioEngine.playAstreaUltimateSfx();
+          } else {
+            audioEngine.playUltimate();
+            if (def.rarity === 5) soundEngine.playUltimate5Star();
+            else soundEngine.playMagicSkill(def.element);
+          }
           this.emit();
           return;
         }
@@ -1779,7 +1929,20 @@ class CombatEngine {
       if (hero.atkBuffTurns === 0) {
         hero.atkBuffPct = 0;
         hero.critBuffPct = 0;
+        hero.dmgBonusPct = 0;
       }
+    }
+    if (hero.critDmgBuffTurns > 0) {
+      hero.critDmgBuffTurns -= 1;
+      if (hero.critDmgBuffTurns === 0) {
+        hero.critDmgBuffPct = 0;
+      }
+    }
+    if (def.id === 'lorelei' && this.abyssalZoneTurns > 0) {
+      this.abyssalZoneTurns -= 1;
+    }
+    if (def.id === 'astrea' && this.primordialDomainTurns > 0) {
+      this.primordialDomainTurns -= 1;
     }
   }
 
@@ -1811,6 +1974,16 @@ class CombatEngine {
     if (!target) return;
 
     const { damage, isCrit } = this.strikeEnemy(hero, def, target, mults.basic, 20);
+    // Astrea Basic ATK: Apply Starfall Mark + bonus True DMG scaling with field reactions
+    if (def.id === 'astrea' && target.alive) {
+      this.starfallMarkedEnemyIds.add(target.id);
+      const stacks = Math.min(5, this.fieldReactionCount);
+      if (stacks > 0) {
+        const perStack = hasPassive(hero, 'astrea_p1_starfall_true_dmg') ? 0.25 : 0.15;
+        const trueDmg = Math.max(15, Math.round(hero.atk * stacks * perStack));
+        this.applyDamageToEnemy(target, trueDmg, hero);
+      }
+    }
     this.pushLog(
       'basic',
       `${def.name} Basic ATK [${def.basicAtk.nameTh}] → ${target.nameTh} ${damage}${isCrit ? ' CRIT!' : ''} | +1 SP (${this.sp}/${MAX_SP})`,
@@ -1825,6 +1998,7 @@ class CombatEngine {
     this.sp = Math.max(0, this.sp - def.skill.spCost);
     soundEngine.playMagicSkill(def.element);
     this.setActionBanner('skill', `${def.name} ใช้สกิล: ${def.skill.nameTh}`);
+    audioEngine.playHeroSkillSfx(def.id, def.element, def.weaponType, false);
     const mults = this.getMultipliers(def);
 
     // Luciana: Team DEF Shield + Cleanse
@@ -1843,19 +2017,40 @@ class CombatEngine {
       return;
     }
 
-    // Aurora: 100% Action Advance to highest-ATK ally + Team Heal + ATK Buff
+    // Aurora: Hypercarry Single-Target 100% Action Advance + Single-Target CRIT DMG Buff
     if (def.id === 'aurora') {
       const alive = this.getAliveHeroes();
       const allies = alive.filter((a) => a.id !== hero.id);
       const bestDps = allies.sort((a, b) => b.atk - a.atk)[0] ?? hero;
       bestDps.actionGauge = ACTION_THRESHOLD;
-      const healAmt = Math.round(hero.maxHp * 0.22);
-      alive.forEach((a) => {
-        this.healHero(a, healAmt);
-        a.atkBuffPct = Math.max(a.atkBuffPct, 0.25);
-        a.atkBuffTurns = Math.max(a.atkBuffTurns, 2);
+      const critDmgBonus = hasPassive(hero, 'aurora_p2_team_crit') ? 0.53 : 0.35;
+      bestDps.critDmgBuffPct = Math.max(bestDps.critDmgBuffPct, critDmgBonus);
+      bestDps.critDmgBuffTurns = Math.max(bestDps.critDmgBuffTurns, 2);
+      const critPctLabel = Math.round(critDmgBonus * 100);
+      this.pushLog(
+        'skill',
+        `✨ ${def.name} [${def.skill.nameTh}] เร่ง Action Bar ${CHARACTER_MAP[bestDps.id].name} 100% + บัฟ CRIT DMG +${critPctLabel}% (2 เทิร์น)!`,
+      );
+      this.emitVisual({ kind: 'hero_heal', actorId: hero.id, targetIds: [bestDps.id], value: critPctLabel });
+      this.gainEnergy(hero, def.skill.energyGain);
+      this.onAnyAllyUsedSkill(hero.id);
+      return;
+    }
+
+    // Seraphine: Team-wide ATK +30% & DMG +15% Buff (all 4 allies) + Light Heal
+    if (def.id === 'seraphine') {
+      const alive = this.getAliveHeroes();
+      const healAmt = Math.round(hero.maxHp * mults.skill);
+      alive.forEach((ally) => {
+        this.healHero(ally, healAmt);
+        ally.atkBuffPct = Math.max(ally.atkBuffPct, 0.3);
+        ally.dmgBonusPct = Math.max(ally.dmgBonusPct, 0.15);
+        ally.atkBuffTurns = Math.max(ally.atkBuffTurns, 2);
       });
-      this.pushLog('skill', `✨ ${def.name} [${def.skill.nameTh}] เร่งเทิร์น ${CHARACTER_MAP[bestDps.id].name} 100% + ฮีลทีม +${healAmt}!`);
+      this.pushLog(
+        'skill',
+        `🎵 ${def.name} [${def.skill.nameTh}] บัฟทั้งทีม ATK +30% & ดาเมจ +15% (2 เทิร์น) + ฮีลเบาๆ +${healAmt} | -1 SP`,
+      );
       this.emitVisual({ kind: 'hero_heal', actorId: hero.id, targetIds: alive.map((a) => a.id), value: healAmt });
       this.gainEnergy(hero, def.skill.energyGain);
       this.onAnyAllyUsedSkill(hero.id);
@@ -1976,8 +2171,9 @@ class CombatEngine {
     let anyCrit = false;
     const targetIds: string[] = [];
 
+    const skillToughness = def.id === 'cassandra' ? 45 : 30;
     targets.forEach((enemy) => {
-      const { damage, isCrit } = this.strikeEnemy(hero, def, enemy, mults.skill, 30);
+      const { damage, isCrit } = this.strikeEnemy(hero, def, enemy, mults.skill, skillToughness);
       totalDmg += damage;
       if (isCrit) anyCrit = true;
       targetIds.push(enemy.id);
@@ -1987,7 +2183,30 @@ class CombatEngine {
         enemy.def = Math.max(5, Math.round(enemy.def * 0.7));
         if (Math.random() < 0.3) enemy.stunnedTurns = Math.max(enemy.stunnedTurns, 1);
       }
+      // Lorelei Skill: Stackable DEF shred (-20% / -28% Lv.20) + SPD slow (-15%) + Freeze/Ice aura
+      if (def.id === 'lorelei' && enemy.alive) {
+        const defMult = hasPassive(hero, 'lorelei_p1_def_shred') ? 0.72 : 0.8;
+        enemy.def = Math.max(5, Math.round(enemy.def * defMult));
+        enemy.speed = Math.max(40, Math.round(enemy.speed * 0.85));
+        const freezeChance = hasPassive(hero, 'lorelei_p2_freeze_bonus') ? 0.5 : 0.35;
+        if (Math.random() < freezeChance) {
+          enemy.stunnedTurns = Math.max(enemy.stunnedTurns, 1);
+        }
+        if (!enemy.elementalAura) enemy.elementalAura = 'ice';
+      }
+      // Astrea Skill: Starfall Mark + True DMG scaling with field reactions
+      if (def.id === 'astrea' && enemy.alive) {
+        this.starfallMarkedEnemyIds.add(enemy.id);
+        const stacks = Math.min(5, this.fieldReactionCount);
+        const perStack = hasPassive(hero, 'astrea_p1_starfall_true_dmg') ? 0.25 : 0.15;
+        const trueDmg = Math.max(20, Math.round(hero.atk * (0.35 + stacks * perStack)));
+        this.applyDamageToEnemy(enemy, trueDmg, hero);
+        totalDmg += trueDmg;
+      }
     });
+    if (def.id === 'cassandra' || def.id === 'lorelei') {
+      this.addTalentStack(hero, 1);
+    }
 
     this.pushLog(
       'skill',
@@ -2004,6 +2223,7 @@ class CombatEngine {
     const mults = this.getMultipliers(def);
     hero.energy = 0;
     this.setActionBanner('ultimate', `${def.name} ปลดปล่อยอัลติเมท: ${def.ultimate.nameTh}`);
+    audioEngine.playHeroSkillSfx(def.id, def.element, def.weaponType, true);
 
     // Glacial Bastion 4-piece Set Effect: Grant 18% Max HP team shield after casting Ultimate!
     if (this.hero4pcSets[hero.id]?.has('glacial_bastion')) {
@@ -2013,34 +2233,53 @@ class CombatEngine {
       this.pushLog('heal', `❄️ [เซ็ตเกราะเหมันต์ 4/4] กางโล่ 18% Max HP ให้ทั้งทีมหลังใช้อัลติเมท!`);
     }
 
-    // Aurora Ult: Team Heal + +30 Energy + 100% Action Advance to highest-ATK ally
+    // Aurora Ult: Emergency Time Rewind (restore 50% missing HP, min 30% Max HP, extra +20% to lowest HP ally) + Cleanse 1 debuff
     if (def.id === 'aurora') {
       const alive = this.getAliveHeroes();
-      const healAmt = Math.round(hero.maxHp * mults.ultimate);
-      const bestDps = alive.filter((a) => a.id !== hero.id).sort((a, b) => b.atk - a.atk)[0] ?? hero;
-      bestDps.actionGauge = ACTION_THRESHOLD;
+      const lowest = [...alive].sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
+      let totalRewindHeal = 0;
       alive.forEach((a) => {
+        const missingHeal = Math.round((a.maxHp - a.hp) * 0.5);
+        const minHeal = Math.round(a.maxHp * mults.ultimate);
+        const extraLowHeal = lowest && a.id === lowest.id ? Math.round(a.maxHp * 0.2) : 0;
+        const healAmt = Math.max(minHeal, missingHeal) + extraLowHeal;
         this.healHero(a, healAmt);
-        if (a.id !== hero.id) this.gainEnergy(a, 30);
-        a.atkBuffPct = Math.max(a.atkBuffPct, 0.3);
-        a.atkBuffTurns = Math.max(a.atkBuffTurns, 2);
+        a.stunnedTurns = 0;
+        totalRewindHeal += healAmt;
       });
-      this.pushLog('ultimate', `★ ${def.name} ULTIMATE [${def.ultimate.nameTh}] ฮีลทีม +${healAmt}, +30 EN & เร่งเทิร์น ${CHARACTER_MAP[bestDps.id].name} 100%!`);
-      this.emitVisual({ kind: 'hero_heal', actorId: hero.id, targetIds: alive.map((a) => a.id), value: healAmt });
+      if (hasPassive(hero, 'aurora_p3_sp_save')) {
+        this.sp = Math.min(MAX_SP, this.sp + 1);
+      }
+      const spText = hasPassive(hero, 'aurora_p3_sp_save') ? ' + คืน 1 SP' : '';
+      this.pushLog(
+        'ultimate',
+        `★ ${def.name} ULTIMATE [${def.ultimate.nameTh}] ย้อนเวลาฟื้นฟู HP รวม +${totalRewindHeal} & ล้างดีบัฟทั้งทีม${spText}!`,
+      );
+      this.emitVisual({ kind: 'hero_heal', actorId: hero.id, targetIds: alive.map((a) => a.id), value: Math.round(totalRewindHeal / Math.max(1, alive.length)) });
       return;
     }
 
-    // Seraphine Ult: Restore +28 Energy to allies + Team ATK/Crit Buff
+    // Seraphine Ult: Team Energy Battery (+30 EN) + Team ATK +35% / DMG +20% / Crit +15% + Light Shield (Lv.60) + +15% Team AV
     if (def.id === 'seraphine') {
       const alive = this.getAliveHeroes();
+      const grantShield = hasPassive(hero, 'seraphine_p3_ult_shield');
       alive.forEach((a) => {
-        if (a.id !== hero.id) this.gainEnergy(a, 28);
+        if (a.id !== hero.id) this.gainEnergy(a, 30);
         a.atkBuffPct = Math.max(a.atkBuffPct, 0.35);
+        a.dmgBonusPct = Math.max(a.dmgBonusPct, 0.2);
         a.critBuffPct = Math.max(a.critBuffPct, 0.15);
         a.atkBuffTurns = Math.max(a.atkBuffTurns, 2);
+        a.actionGauge = Math.min(ACTION_THRESHOLD - 1, a.actionGauge + 1500);
+        if (grantShield) {
+          a.shieldHp = Math.max(a.shieldHp, Math.round(a.maxHp * 0.12));
+        }
       });
-      this.pushLog('ultimate', `★ ${def.name} ULTIMATE [${def.ultimate.nameTh}] ฟื้นพลังงานเพื่อนร่วมทีม +28 EN & บัฟ ATK +35%!`);
-      this.emitVisual({ kind: 'hero_heal', actorId: hero.id, targetIds: alive.map((a) => a.id), value: 28 });
+      const shieldText = grantShield ? ' + โล่แสง 12% Max HP' : '';
+      this.pushLog(
+        'ultimate',
+        `★ ${def.name} ULTIMATE [${def.ultimate.nameTh}] ฟื้นพลังงานทั้งทีม +30 EN, บัฟ ATK +35%/ดาเมจ +20% & เร่งเกจ +15% AV${shieldText}!`,
+      );
+      this.emitVisual({ kind: 'hero_heal', actorId: hero.id, targetIds: alive.map((a) => a.id), value: 30 });
       return;
     }
 
@@ -2141,13 +2380,39 @@ class CombatEngine {
       this.reactionAmpTurns = 3;
     }
 
-    // Lorelei Ult: Deep Sea Domain freezes enemies (65% chance)
-    if (def.id === 'lorelei') {
+    // Astrea MYTHIC Ult: Genesis — 550% AoE Light+True DMG, 100% Toughness Break, -35% DEF, 3-turn Primordial Dimension
+    if (def.id === 'astrea') {
+      this.primordialDomainTurns = 3;
       targets.forEach((e) => {
-        if (e.alive && Math.random() < 0.65) {
-          e.stunnedTurns = Math.max(e.stunnedTurns, 1);
+        if (!e.alive) return;
+        e.def = Math.max(5, Math.round(e.def * 0.65)); // -35% DEF
+        this.starfallMarkedEnemyIds.add(e.id);
+        if (!e.isBroken) {
+          e.toughness = 0;
+          this.triggerWeaknessBreak(hero, def, e); // 100% Shield/Toughness Break!
         }
       });
+      this.pushLog(
+        'ultimate',
+        '✦ [ห้วงมิติปฐมกาล] แอสเทรียกางม่านดารา 3 เทิร์น — ลด DEF ศัตรู -35%, ทะลุเกราะขาว 100% และบัฟเพื่อนร่วมทีม +30% DMG!',
+      );
+    }
+
+    // Lorelei Ult: Open Abyssal Zone (2-3 turns: +20% elemental & reaction dmg taken) + Freeze chance
+    if (def.id === 'lorelei') {
+      audioEngine.playBgm('bgm_lorelei_aria');
+      const zoneTurns = hasPassive(hero, 'lorelei_p2_freeze_bonus') ? 3 : 2;
+      this.abyssalZoneTurns = Math.max(this.abyssalZoneTurns, zoneTurns);
+      const freezeChance = hasPassive(hero, 'lorelei_p2_freeze_bonus') ? 0.65 : 0.5;
+      targets.forEach((e) => {
+        if (e.alive) {
+          if (Math.random() < freezeChance) {
+            e.stunnedTurns = Math.max(e.stunnedTurns, 1);
+          }
+          if (!e.elementalAura) e.elementalAura = 'ice';
+        }
+      });
+      this.pushLog('reaction', `🌊 [อาณาเขตทะเลลึก] ลอเรไลกางอาณาเขต ${zoneTurns} เทิร์น — ศัตรูรับดาเมจธาตุและปฏิกิริยาธาตุแรงขึ้น +20%!`);
     }
 
     let totalDmg = 0;
@@ -2155,6 +2420,7 @@ class CombatEngine {
     let killsByUlt = 0;
     const targetIds: string[] = [];
 
+    const ultToughness = def.id === 'cassandra' ? 60 : 40;
     targets.forEach((enemy) => {
       const wasAlive = enemy.alive;
       let bonusMult = 1.0;
@@ -2168,9 +2434,13 @@ class CombatEngine {
       } else if (def.id === 'mordred') {
         defIgnore = 1.0; // True Damage!
         bonusMult += (1 - enemy.hp / enemy.maxHp) * 0.5;
+      } else if (def.id === 'astrea') {
+        defIgnore = 1.0; // True Damage + Light Genesis Blast!
+      } else if (def.id === 'cassandra' && hasPassive(hero, 'cassandra_p3_ult_burst')) {
+        bonusMult += 0.2;
       }
 
-      const { damage, isCrit } = this.strikeEnemy(hero, def, enemy, mults.ultimate * bonusMult, 40, 0, defIgnore);
+      const { damage, isCrit } = this.strikeEnemy(hero, def, enemy, mults.ultimate * bonusMult, ultToughness, 0, defIgnore);
       totalDmg += damage;
       if (isCrit) anyCrit = true;
       targetIds.push(enemy.id);
@@ -2182,6 +2452,10 @@ class CombatEngine {
       }
       if (wasAlive && !enemy.alive) killsByUlt += 1;
     });
+
+    if (def.id === 'cassandra' && hasPassive(hero, 'cassandra_p3_ult_burst')) {
+      this.gainEnergy(hero, 15);
+    }
 
     if (def.id === 'caleb') {
       this.healHero(hero, Math.round(hero.maxHp * 0.25));
@@ -2263,7 +2537,23 @@ class CombatEngine {
       enemy.elementalAura = def.element;
     }
 
-    let passiveDmgBonus = 1.0;
+    let passiveDmgBonus = 1.0 + hero.dmgBonusPct;
+    if (this.primordialDomainTurns > 0) {
+      passiveDmgBonus += 0.3; // Astrea's Primordial Dimension: +30% team DMG
+    }
+    if (this.abyssalZoneTurns > 0) {
+      passiveDmgBonus += 0.2; // Lorelei's Abyssal Zone: +20% elemental damage taken
+    }
+    if (
+      def.id === 'astrea' &&
+      hasPassive(hero, 'astrea_p3_celestial_crit') &&
+      this.starfallMarkedEnemyIds.has(enemy.id)
+    ) {
+      extraCritRate += 0.15;
+    }
+    if (hasPassive(hero, 'cassandra_p2_frozen_break_dmg') && (enemy.stunnedTurns > 0 || enemy.isBroken)) {
+      passiveDmgBonus += 0.3; // Cassandra Lv.40: +30% DMG vs Frozen or Broken enemies
+    }
     if (hasPassive(hero, 'luciana_p2_void_break_dmg') && (enemy.element === 'dark' || enemy.isBroken)) {
       passiveDmgBonus += 0.3;
     }
@@ -2303,6 +2593,7 @@ class CombatEngine {
         if (prev < 4) this.voidStalkerStacks[hero.id] = prev + 1;
       }
       let reactBonus = this.reactionAmpTurns > 0 ? 1.35 : 1.0;
+      if (this.abyssalZoneTurns > 0) reactBonus += 0.2; // Lorelei's Abyssal Zone: +20% elemental reaction damage
       if (this.combatMode === 'tower' && this.activeTowerAnomaly === 'reaction_boost') reactBonus += 0.45;
       if (hasPassive(hero, 'caleb_p2_crit_fire_reaction') && def.element === 'fire') reactBonus += 0.35;
       if (hasPassive(hero, 'electra_p2_overload_shock_40')) reactBonus += 0.4;
@@ -2315,21 +2606,38 @@ class CombatEngine {
           this.applyDamageToEnemy(e, aoeDmg, hero);
           if (reaction?.swirlElement && e.alive && !e.elementalAura) e.elementalAura = reaction.swirlElement;
         });
-        extraText = ` (+${aoeDmg} AoE)`;
+        extraText += ` (+${aoeDmg} AoE)`;
       }
       if (reaction.trueDamageMultiplier && enemy.alive) {
         const trueDmg = Math.max(12, Math.round(hero.atk * reaction.trueDamageMultiplier * (1 + hero.breakEffect) * reactBonus));
         this.applyDamageToEnemy(enemy, trueDmg, hero);
-        extraText = ` (+${trueDmg} True DMG)`;
+        extraText += ` (+${trueDmg} True DMG)`;
       }
       if (reaction.appliesShock && enemy.alive) {
         this.applyDot(enemy, hero, { type: 'shock', nameTh: 'ช็อตไฟฟ้า', multiplier: 0.45, durationTurns: 2 });
       }
+      if (reaction.appliesFreeze && enemy.alive) {
+        enemy.actionGauge = Math.max(0, enemy.actionGauge - 3000);
+        if (Math.random() < 0.5) {
+          enemy.stunnedTurns = Math.max(enemy.stunnedTurns, 1);
+          extraText += ' (-30% AV + แช่แข็ง 1 เทิร์น!)';
+        } else {
+          extraText += ' (-30% AV)';
+        }
+      }
 
-      // Trigger reaction-based hero talents/passives (Electra, Serena, Sylphia, Fenris)
+      // Trigger reaction-based hero talents/passives (Electra, Serena, Sylphia, Fenris, Astrea)
+      this.fieldReactionCount += 1;
       this.heroes.forEach((h) => {
         if (!h.alive) return;
         if (h.id === 'electra' || h.id === 'serena') this.addTalentStack(h, 1);
+        if (h.id === 'astrea') {
+          if (this.primordialDomainTurns > 0) {
+            if (!this.followUpQueue.includes('astrea')) this.followUpQueue.push('astrea');
+          } else {
+            this.addTalentStack(h, 1);
+          }
+        }
         if (hasPassive(h, 'sylphia_p2_reaction_def_shred') && enemy.alive) {
           enemy.def = Math.max(5, Math.round(enemy.def * 0.92));
         }
@@ -2345,9 +2653,13 @@ class CombatEngine {
     }
 
     if (enemy.alive && !enemy.isBroken && enemy.weaknesses.includes(def.element)) {
-      enemy.toughness = Math.max(0, enemy.toughness - toughnessDamage);
+      const effectiveToughnessDmg = hasPassive(hero, 'cassandra_p1_shield_breaker')
+        ? Math.round(toughnessDamage * 1.35)
+        : toughnessDamage;
+      enemy.toughness = Math.max(0, enemy.toughness - effectiveToughnessDmg);
       if (enemy.toughness === 0) {
         this.triggerWeaknessBreak(hero, def, enemy);
+        if (def.id === 'cassandra') this.addTalentStack(hero, 1);
       }
     }
 
@@ -2515,6 +2827,34 @@ class CombatEngine {
     boss.bossTurnCounter += 1;
     const aliveHeroes = this.getAliveHeroes();
     if (aliveHeroes.length === 0) return;
+
+    if (boss.bossMechanicId === 'nox_aeternum') {
+      const isPhase2 = (boss.bossPhase ?? 1) === 2;
+      if (boss.chargingUltimate) {
+        boss.chargingUltimate = false;
+        boss.chargeWarningTh = null;
+        const mult = isPhase2 ? 2.1 : 1.65;
+        aliveHeroes.forEach((h) => this.dealEnemyDamageToHero(boss, h, mult));
+        this.pushLog(
+          'enemy',
+          `🌑 [มหาสุริยคราสทลายฟ้า${isPhase2 ? ' · เฟส 2' : ''}] ${boss.nameTh} ปลดปล่อยคลื่นทำลายล้างทั้งทีม!`,
+        );
+        return;
+      }
+      if (boss.bossTurnCounter % 2 === 0) {
+        boss.chargingUltimate = true;
+        boss.chargeWarningTh = '⚠️ เตือน! น็อกซ์กำลังชาร์จมหาสุริยคราส (กดโล่หรือฮีลในเทิร์นนี้!)';
+        this.setActionBanner('break', '⚠️ น็อกซ์ เอเทอร์นัม ชาร์จท่าใหญ่! เตรียมรับมือใน 1 เทิร์น!');
+        this.pushLog('enemy', `⚠️ [Telegraph] ${boss.nameTh} ชาร์จพลังสุริยคราส! เตรียมกางโล่หรือฮีลก่อนเทิร์นหน้า!`);
+        return;
+      }
+      const target = this.pickHeroTarget();
+      if (target) {
+        const dmg = this.dealEnemyDamageToHero(boss, target, isPhase2 ? 1.35 : 1.15);
+        this.pushLog('enemy', `🌑 ${boss.nameTh} ฟาดคลื่นสุญญากาศใส่ ${CHARACTER_MAP[target.id].name} -${dmg} HP`);
+      }
+      return;
+    }
 
     if (boss.bossMechanicId === 'valerian') {
       if (boss.chargingUltimate) {
@@ -2709,7 +3049,13 @@ class CombatEngine {
     if (isCrit && hasVoid4pc) {
       this.voidStalkerStacks[hero.id] = Math.min(4, (this.voidStalkerStacks[hero.id] ?? 0) + 1);
     }
-    const critMult = isCrit ? 1 + hero.critDmg : 1;
+    const astreaMarkCritDmg =
+      hero.id === 'astrea' &&
+      hasPassive(hero, 'astrea_p3_celestial_crit') &&
+      this.starfallMarkedEnemyIds.has(enemy.id)
+        ? 0.3
+        : 0;
+    const critMult = isCrit ? 1 + hero.critDmg + hero.critDmgBuffPct + astreaMarkCritDmg : 1;
     const damage = Math.max(1, Math.round(effectiveAtk * multiplier * defMult * critMult * (0.96 + Math.random() * 0.08)));
     if (this.combatMode === 'labyrinth') {
       if (isCrit && this.activeLabyrinthBlessings.includes('crit_heal')) {
@@ -2738,6 +3084,19 @@ class CombatEngine {
       return; // Infinite HP boss in Weekly Raid & World Boss Dragon Raid!
     }
     let remaining = damage;
+    // Nox Aeternum Phase 2: Eclipse Shield (weak to Elemental Reactions & Ultimates -> 3x break!)
+    if (enemy.bossMechanicId === 'nox_aeternum' && (enemy.eclipseShieldHp ?? 0) > 0) {
+      const isStrongBreaker =
+        this.activeActorIsUltimate || this.latestActionBanner?.kind === 'reaction';
+      const shieldHit = Math.round(remaining * (isStrongBreaker ? 3.0 : 0.35));
+      enemy.eclipseShieldHp = Math.max(0, (enemy.eclipseShieldHp ?? 0) - shieldHit);
+      remaining = Math.round(remaining * (isStrongBreaker ? 0.85 : 0.45));
+      if (enemy.eclipseShieldHp <= 0) {
+        enemy.damageReductionPct = 0;
+        this.setActionBanner('break', '⚡ โล่วิถีสุริยคราสแตกสลาย!');
+        this.pushLog('break', `⚡ [โล่แตก!] โล่วิถีสุริยคราสของ ${enemy.nameTh} แตกสลายแล้ว!`);
+      }
+    }
     if (enemy.shieldHp > 0) {
       const absorbed = Math.min(enemy.shieldHp, remaining);
       enemy.shieldHp -= absorbed;
@@ -2745,6 +3104,31 @@ class CombatEngine {
     }
     enemy.hp = Math.max(0, enemy.hp - remaining);
     if (enemy.hp <= 0) {
+      // Nox Aeternum 2-Phase Boss Transition!
+      if (enemy.bossMechanicId === 'nox_aeternum' && (enemy.bossPhase ?? 1) === 1) {
+        enemy.bossPhase = 2;
+        enemy.hp = enemy.maxHp;
+        enemy.toughness = enemy.maxToughness;
+        enemy.isBroken = false;
+        enemy.eclipseShieldHp = Math.round(enemy.maxHp * 0.45);
+        enemy.damageReductionPct = 0.35;
+        enemy.chargingUltimate = false;
+        enemy.chargeWarningTh = null;
+        soundEngine.setBossMode(true);
+        audioEngine.playUltimate();
+        this.setActionBanner('ultimate', '🌑 เฟส 2! น็อกซ์ เอเทอร์นัม ฟื้นคืนชีพกางโล่วิถีสุริยคราส!');
+        this.pushLog(
+          'enemy',
+          `🌑 [เข้าสู่เฟส 2!] ${enemy.nameTh} ฟื้นพลังเต็ม 100% พร้อมกาง "โล่วิถีสุริยคราส" (ใช้ปฏิกิริยาธาตุหรืออัลติเมทเพื่อทำลายโล่ไวขึ้น 3 เท่า!)`,
+        );
+        this.emitVisual({
+          kind: 'weakness_break',
+          actorId: enemy.id,
+          targetIds: [enemy.id],
+          label: 'PHASE 2: ECLIPSE SHIELD!',
+        });
+        return;
+      }
       enemy.alive = false;
       const coinBonus = enemy.isBoss ? 35 : 8;
       this.callbacks.onGoldEarned?.(coinBonus);
@@ -2796,7 +3180,12 @@ class CombatEngine {
     const domainPenalty = this.energySuppressTurns > 0 ? 0.5 : 1.0;
     const towerEnergyBoost = this.combatMode === 'tower' && this.activeTowerAnomaly === 'ult_energy' ? 1.3 : 1.0;
     const sylphiaTeamBonus = this.heroes.some((h) => h.alive && hasPassive(h, 'sylphia_p3_team_energy_regen')) ? 1.15 : 1.0;
-    const scaled = Math.max(1, Math.round(baseAmount * hero.energyRegen * domainPenalty * sylphiaTeamBonus * towerEnergyBoost));
+    const seraphineTeamBonus = this.heroes.some((h) => h.alive && hasPassive(h, 'seraphine_p2_team_energy')) ? 1.12 : 1.0;
+    const loreleiSelfBonus = hero.id === 'lorelei' && hasPassive(hero, 'lorelei_p3_energy') ? 1.18 : 1.0;
+    const scaled = Math.max(
+      1,
+      Math.round(baseAmount * hero.energyRegen * domainPenalty * sylphiaTeamBonus * seraphineTeamBonus * loreleiSelfBonus * towerEnergyBoost),
+    );
     hero.energy = Math.min(hero.maxEnergy, hero.energy + scaled);
     if (hero.energy >= hero.maxEnergy && this.autoUltimate && !this.ultimateQueue.includes(hero.id)) {
       this.ultimateQueue.push(hero.id);
@@ -2828,6 +3217,12 @@ class CombatEngine {
     if (iris) {
       this.addTalentStack(iris, 1);
     }
+
+    // Seraphine & Aurora: Build Talent stack when allies use skills
+    const seraphine = this.heroes.find((h) => h.id === 'seraphine' && h.alive);
+    if (seraphine && casterId !== 'seraphine') this.addTalentStack(seraphine, 1);
+    const aurora = this.heroes.find((h) => h.id === 'aurora' && h.alive);
+    if (aurora && casterId !== 'aurora') this.addTalentStack(aurora, 1);
   }
 
   private getAliveHeroes(): HeroRuntimeState[] {

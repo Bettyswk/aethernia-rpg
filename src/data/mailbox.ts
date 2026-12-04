@@ -20,6 +20,20 @@ export interface MailItem {
 export function createDefaultSystemMails(nowMs = Date.now()): MailItem[] {
   return [
     {
+      id: 'mail_update_v12_genesis',
+      titleTh: 'ชดเชยอัปเดต Ver 1.2 — ยามดวงดาราหวนคืนสู่ปฐมกาล',
+      senderTh: 'ทีมผู้พัฒนา Aethernia',
+      bodyTh:
+        'ต้อนรับการจุติของปฐมเทพี MYTHIC "แอสเทรีย", เนื้อเรื่องบทที่ 7 วิหารวงโคจรที่ศูนย์ พร้อมบอส 2 เฟส น็อกซ์ เอเทอร์นัม, เควสต์ตำนานปฐมเทพี และชุดทีมสำเร็จรูป 3 ช่อง! โปรดรับของขวัญฉลองอัปเดต 1,600 เพชรดารา + 10 ตั๋วดาราจักรได้เลยครับ',
+      sentAt: nowMs + 1000,
+      read: false,
+      claimed: false,
+      rewards: {
+        astralGems: 1600,
+        summonTickets: 10,
+      },
+    },
+    {
       id: 'mail_welcome_v1',
       titleTh: 'จดหมายต้อนรับนักผจญภัยแห่งเอเธอร์เนีย',
       senderTh: 'สภาผู้จารึกดาราจักร',

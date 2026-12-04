@@ -42,7 +42,7 @@ import {
   isCosmeticUnlocked,
 } from '../data/profileCosmetics';
 import { CHAPTER_ENEMIES, type ChapterId } from '../data/enemies';
-import type { FactionId } from '../data/lore';
+import { WEAPON_TYPES, type FactionId } from '../data/lore';
 import {
   createDefaultSkillLevels,
   createEmptyLoadout,
@@ -81,7 +81,14 @@ import {
   type MailItem,
 } from '../data/mailbox';
 import { STORY_DIALOGUE_ORDER } from '../data/storyDialogues';
-import { SIGNATURE_WEAPONS_5STAR, WEAPON_MAP, type OwnedWeaponItem } from '../data/weapons';
+import {
+  F2P_WEAPONS_3STAR,
+  F2P_WEAPONS_4STAR,
+  SIGNATURE_WEAPONS_5STAR,
+  STARTER_FREE_WEAPON_IDS,
+  WEAPON_MAP,
+  type OwnedWeaponItem,
+} from '../data/weapons';
 import {
   CAMPAIGN_STAGES,
   NIGHTMARE_REWARD_MULT,
@@ -110,6 +117,7 @@ import {
   registerAccount,
   type AccountRecord,
 } from '../utils/authStorage';
+import { audioEngine } from '../utils/audioEngine';
 import { soundEngine } from '../utils/soundEngine';
 import { performanceSettings } from '../utils/performanceSettings';
 import { createInitialGachaState, executeGachaPulls } from '../game/gachaEngine';
@@ -211,7 +219,12 @@ export interface PersistedGameState {
   equipmentBag: EquipmentItem[];
   heroEquippedWeapons: Record<string, string | null>;
   weaponBag: OwnedWeaponItem[];
+  starterWeaponsGranted?: boolean;
   formation: (string | null)[];
+  teamPresets?: (string | null)[][];
+  activeTeamPresetIndex?: number;
+  seenPatch12?: boolean;
+  clearedAstreaQuestIds?: string[];
   inventory: InventoryItem[];
   dungeonEntries: Record<DungeonDefinition['id'], number>;
   gacha: GachaState;
@@ -370,6 +383,9 @@ interface GameContextValue {
   closeEventsHub: () => void;
   setEventsHubTab: (tab: EventsHubTab) => void;
   startHeroTrial: (heroId: string) => void;
+  startAstreaStoryQuest: (stageId: 'astrea_q1' | 'astrea_q2' | 'astrea_q3' | 'astrea_q4') => void;
+  markPatch12Seen: () => void;
+  switchTeamPreset: (index: 0 | 1 | 2) => void;
   redeemGiftCode: (codeInput: string) => { ok: boolean; message: string };
   // Shop & Salvage System
   shopOpen: boolean;
@@ -515,6 +531,43 @@ function rollRandomEquipmentBoxes(count: number): EquipmentItem[] {
   return items;
 }
 
+function createStarterWeaponBag(): OwnedWeaponItem[] {
+  const now = Date.now();
+  return STARTER_FREE_WEAPON_IDS.map((weaponId, idx) => ({
+    uid: `wpn_starter_${weaponId}_${now}_${idx}`,
+    weaponId,
+    level: 1,
+    refinement: 1,
+  }));
+}
+
+function grantWeaponToBag(
+  bag: OwnedWeaponItem[],
+  weaponId: string,
+): { nextBag: OwnedWeaponItem[]; refined: boolean } {
+  const existing = bag.find((w) => w.weaponId === weaponId);
+  if (existing && existing.refinement < 5) {
+    return {
+      nextBag: bag.map((w) =>
+        w.uid === existing.uid ? { ...w, refinement: w.refinement + 1 } : w,
+      ),
+      refined: true,
+    };
+  }
+  return {
+    nextBag: [
+      {
+        uid: `wpn_${weaponId}_${Date.now()}_${Math.floor(Math.random() * 100000)}`,
+        weaponId,
+        level: 1,
+        refinement: 1,
+      },
+      ...bag,
+    ],
+    refined: false,
+  };
+}
+
 function createDefaultState(): PersistedGameState {
   const now = Date.now();
   const today = getEffectiveDateString(0);
@@ -545,8 +598,17 @@ function createDefaultState(): PersistedGameState {
     heroEquipment: Object.fromEntries(PLAYABLE_CHARACTERS.map((c) => [c.id, createEmptyLoadout()])),
     equipmentBag: [],
     heroEquippedWeapons: Object.fromEntries(PLAYABLE_CHARACTERS.map((c) => [c.id, null])),
-    weaponBag: [],
+    weaponBag: createStarterWeaponBag(),
+    starterWeaponsGranted: true,
     formation: [null, null, null, null],
+    teamPresets: [
+      [null, null, null, null],
+      [null, null, null, null],
+      [null, null, null, null],
+    ],
+    activeTeamPresetIndex: 0,
+    seenPatch12: false,
+    clearedAstreaQuestIds: [],
     inventory: STARTER_INVENTORY.map((item) => ({ ...item })),
     dungeonEntries: { shard_mine: 5, tome_tower: 5, relic_ruins: 5 },
     gacha: createInitialGachaState(),
@@ -678,12 +740,49 @@ function loadSavedState(uid: string | null): { state: PersistedGameState; hasSav
         heroEquipment: { ...defaults.heroEquipment, ...(parsed.heroEquipment ?? {}) },
         equipmentBag: Array.isArray(parsed.equipmentBag) ? parsed.equipmentBag : defaults.equipmentBag,
         heroEquippedWeapons: { ...defaults.heroEquippedWeapons, ...(parsed.heroEquippedWeapons ?? {}) },
-        weaponBag: Array.isArray(parsed.weaponBag) ? parsed.weaponBag : [],
+        weaponBag: (() => {
+          const baseBag: OwnedWeaponItem[] = Array.isArray(parsed.weaponBag) ? [...parsed.weaponBag] : [];
+          if (!parsed.starterWeaponsGranted) {
+            const ownedIds = new Set(baseBag.map((w) => w.weaponId));
+            STARTER_FREE_WEAPON_IDS.forEach((wid, idx) => {
+              if (!ownedIds.has(wid)) {
+                baseBag.push({
+                  uid: `wpn_starter_${wid}_mig_${idx}`,
+                  weaponId: wid,
+                  level: 1,
+                  refinement: 1,
+                });
+              }
+            });
+          }
+          return baseBag;
+        })(),
+        starterWeaponsGranted: true,
         dungeonEntries: { ...defaults.dungeonEntries, ...(parsed.dungeonEntries ?? {}) },
         formation:
           Array.isArray(parsed.formation) && parsed.formation.length === 4
             ? parsed.formation
             : defaults.formation,
+        teamPresets:
+          Array.isArray(parsed.teamPresets) && parsed.teamPresets.length === 3
+            ? parsed.teamPresets
+            : [
+                Array.isArray(parsed.formation) && parsed.formation.length === 4
+                  ? [...parsed.formation]
+                  : [...defaults.formation],
+                [null, null, null, null],
+                [null, null, null, null],
+              ],
+        activeTeamPresetIndex:
+          typeof parsed.activeTeamPresetIndex === 'number' &&
+          parsed.activeTeamPresetIndex >= 0 &&
+          parsed.activeTeamPresetIndex <= 2
+            ? parsed.activeTeamPresetIndex
+            : 0,
+        seenPatch12: parsed.seenPatch12 ?? false,
+        clearedAstreaQuestIds: Array.isArray(parsed.clearedAstreaQuestIds)
+          ? parsed.clearedAstreaQuestIds
+          : [],
         inventory: Array.isArray(parsed.inventory) ? parsed.inventory : defaults.inventory,
         gacha: parsed.gacha
           ? {
@@ -1141,9 +1240,17 @@ export function GameProvider({ children }: { children: ReactNode }) {
             };
           }
           const rewardMult = firstClear ? 1 : 0.3;
+          let nextWeaponBag = prev.weaponBag;
+          if (info.isBoss && (firstClear || Math.random() < 0.3)) {
+            const pick4 = F2P_WEAPONS_4STAR[Math.floor(Math.random() * F2P_WEAPONS_4STAR.length)];
+            if (pick4) {
+              nextWeaponBag = grantWeaponToBag(prev.weaponBag, pick4.id).nextBag;
+            }
+          }
           return {
             ...prev,
             endgame: nextEg,
+            weaponBag: nextWeaponBag,
             resources: {
               ...prev.resources,
               gold: prev.resources.gold + Math.round(info.rewardGold * rewardMult),
@@ -1364,6 +1471,36 @@ export function GameProvider({ children }: { children: ReactNode }) {
             : `จบการทดลองเล่น ${heroName} เรียบร้อยแล้ว!`,
         );
       },
+      onAstreaStoryCleared: (stageId) => {
+        let firstClear = false;
+        let allFourDone = false;
+        const rewardGems = stageId === 'astrea_q4' ? 200 : 100;
+        setState((prev) => {
+          const prevCleared = prev.clearedAstreaQuestIds ?? [];
+          if (prevCleared.includes(stageId)) return prev;
+          firstClear = true;
+          const nextCleared = [...prevCleared, stageId];
+          allFourDone = ['astrea_q1', 'astrea_q2', 'astrea_q3', 'astrea_q4'].every((id) =>
+            nextCleared.includes(id),
+          );
+          return {
+            ...prev,
+            clearedAstreaQuestIds: nextCleared,
+            resources: {
+              ...prev.resources,
+              astralGems: prev.resources.astralGems + rewardGems,
+            },
+          };
+        });
+        audioEngine.playReward();
+        showToast(
+          allFourDone
+            ? `✦ เคลียร์บทตำนานปฐมเทพีครบ 4 ด่าน! รับ +${rewardGems} เพชร & ปลดล็อกกรอบ/ฉายา "พยานแห่งปฐมกาล"!`
+            : firstClear
+              ? `✦ ผ่านบทตำนานปฐมเทพีสำเร็จ! รับ +${rewardGems} เพชรดารา!`
+              : 'ผ่านบทตำนานปฐมเทพีสำเร็จ!',
+        );
+      },
       onGoldEarned: (amount) => {
         setState((prev) => ({
           ...prev,
@@ -1423,6 +1560,15 @@ export function GameProvider({ children }: { children: ReactNode }) {
             uid: `eq_boss_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
           };
           const expNext = applyChroniclerExp(prev.chroniclerLevel, prev.chroniclerExp, isNightmare ? 80 : 45);
+          const isChapterFinalBoss = (clearedIdx + 1) % 10 === 0;
+          let nextWeaponBag = prev.weaponBag;
+          if (isChapterFinalBoss && (isFirstClear || Math.random() < 0.35)) {
+            const pick4 = F2P_WEAPONS_4STAR[Math.floor(Math.random() * F2P_WEAPONS_4STAR.length)];
+            if (pick4) nextWeaponBag = grantWeaponToBag(prev.weaponBag, pick4.id).nextBag;
+          } else if (Math.random() < 0.35) {
+            const pick3 = F2P_WEAPONS_3STAR[Math.floor(Math.random() * F2P_WEAPONS_3STAR.length)];
+            if (pick3) nextWeaponBag = grantWeaponToBag(prev.weaponBag, pick3.id).nextBag;
+          }
 
           return {
             ...prev,
@@ -1443,6 +1589,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
               astralGems: prev.resources.astralGems + bonusGems,
             },
             equipmentBag: [droppedEquip, ...prev.equipmentBag],
+            weaponBag: nextWeaponBag,
             dailyQuests: incrementDailyQuest(prev.dailyQuests, 'win_battles', 1),
           };
         });
@@ -2431,8 +2578,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
       const owned = state.weaponBag.find((w) => w.uid === weaponUid);
       const wpnDef = owned ? WEAPON_MAP[owned.weaponId] : null;
       if (!heroDef || !owned || !wpnDef) return;
-      if (wpnDef.path !== heroDef.path) {
-        showToast(`ไม่สามารถสวมใส่ได้! อาวุธนี้เฉพาะวิถีที่ไม่ตรงกับ ${heroDef.name}`);
+      if (wpnDef.weaponType !== heroDef.weaponType) {
+        showToast(
+          `ไม่สามารถสวมใส่ได้! ${heroDef.name} ใช้อาวุธประเภท "${WEAPON_TYPES[heroDef.weaponType].nameTh}" เท่านั้น`,
+        );
         return;
       }
       setState((prev) => {
@@ -2838,9 +2987,57 @@ export function GameProvider({ children }: { children: ReactNode }) {
       if (!def) return;
       soundEngine.playClick();
       setEventsHubOpen(false);
+      setEventCenterOpen(false);
       setActiveTab('battle');
       combatEngine.startTrialBattle(heroId);
+      if (heroId === 'lorelei') {
+        audioEngine.playBgm('bgm_lorelei_aria');
+      }
       showToast(`เข้าสู่เวทีประลองดารา: ${def.name} Lv.80 + อาวุธประจำตัว R1!`);
+    },
+    [showToast],
+  );
+
+  const startAstreaStoryQuest = useCallback(
+    (stageId: 'astrea_q1' | 'astrea_q2' | 'astrea_q3' | 'astrea_q4') => {
+      audioEngine.playUiTap();
+      setEventCenterOpen(false);
+      setEventsHubOpen(false);
+      setActiveTab('battle');
+      setActiveCutsceneId(stageId);
+      combatEngine.startAstreaStoryBattle(stageId);
+      showToast('✦ บทตำนานปฐมเทพี: Trial แอสเทรีย Lv.80 เข้าร่วมทีมพร้อมพลังงานเต็ม 100%!');
+    },
+    [showToast],
+  );
+
+  const markPatch12Seen = useCallback(() => {
+    setState((prev) => (prev.seenPatch12 ? prev : { ...prev, seenPatch12: true }));
+  }, []);
+
+  const switchTeamPreset = useCallback(
+    (index: 0 | 1 | 2) => {
+      audioEngine.playUiTap();
+      setState((prev) => {
+        const currentIdx = prev.activeTeamPresetIndex ?? 0;
+        const basePresets: (string | null)[][] =
+          Array.isArray(prev.teamPresets) && prev.teamPresets.length === 3
+            ? prev.teamPresets.map((p) => [...p])
+            : [[...prev.formation], [null, null, null, null], [null, null, null, null]];
+        basePresets[currentIdx] = [...prev.formation];
+        const nextFormation =
+          basePresets[index] && basePresets[index].some(Boolean)
+            ? [...basePresets[index]]
+            : [...prev.formation];
+        basePresets[index] = [...nextFormation];
+        return {
+          ...prev,
+          formation: nextFormation,
+          teamPresets: basePresets,
+          activeTeamPresetIndex: index,
+        };
+      });
+      showToast(`สลับไปยังชุดทีมที่ ${index + 1} แล้ว`);
     },
     [showToast],
   );
@@ -2950,10 +3147,23 @@ export function GameProvider({ children }: { children: ReactNode }) {
         droppedArtifactName = `${droppedArtifact.nameTh} (${droppedArtifact.rarity === 'legendary' ? '5★' : '4★'})`;
       }
 
+      let droppedWeaponId: string | null = null;
+      let droppedWeaponName = '';
+      if (offer.reward.f2pWeapon4Box) {
+        const pick = F2P_WEAPONS_4STAR[Math.floor(Math.random() * F2P_WEAPONS_4STAR.length)];
+        if (pick) {
+          droppedWeaponId = pick.id;
+          droppedWeaponName = `${pick.name} (4★ · ${WEAPON_TYPES[pick.weaponType].shortTh})`;
+        }
+      }
+
       setState((prev) => {
         const prevDaily =
           prev.shop?.dailyResetStr === today ? { ...(prev.shop.dailyPurchases ?? {}) } : {};
         prevDaily[offer.id] = (prevDaily[offer.id] ?? 0) + 1;
+        const nextWeaponBag = droppedWeaponId
+          ? grantWeaponToBag(prev.weaponBag, droppedWeaponId).nextBag
+          : prev.weaponBag;
 
         return {
           ...prev,
@@ -2965,6 +3175,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
             astralGems: prev.resources.astralGems + (offer.reward.astralGems ?? 0),
           },
           equipmentBag: droppedArtifact ? [droppedArtifact, ...prev.equipmentBag] : prev.equipmentBag,
+          weaponBag: nextWeaponBag,
           shop: {
             dailyResetStr: today,
             monthResetStr: prev.shop?.monthResetStr ?? today.slice(0, 7),
@@ -2980,9 +3191,11 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
       soundEngine.playReward();
       showToast(
-        droppedArtifactName
-          ? `เปิดกล่องอาร์ติแฟกต์สำเร็จ! ได้รับ ${droppedArtifactName}`
-          : `รับ ${offer.nameTh} สำเร็จ!`,
+        droppedWeaponName
+          ? `เปิดหีบอาวุธ 4★ สำเร็จ! ได้รับ ${droppedWeaponName}`
+          : droppedArtifactName
+            ? `เปิดกล่องอาร์ติแฟกต์สำเร็จ! ได้รับ ${droppedArtifactName}`
+            : `รับ ${offer.nameTh} สำเร็จ!`,
       );
     },
     [effectiveDateStr, state.shop, state.resources.gold, showToast],
@@ -3502,6 +3715,14 @@ export function GameProvider({ children }: { children: ReactNode }) {
           }
         }
 
+        let nextWeaponBag = prev.weaponBag;
+        if (Math.random() < 0.5) {
+          const pick3 = F2P_WEAPONS_3STAR[Math.floor(Math.random() * F2P_WEAPONS_3STAR.length)];
+          if (pick3) {
+            nextWeaponBag = grantWeaponToBag(prev.weaponBag, pick3.id).nextBag;
+          }
+        }
+
         return {
           ...prev,
           resources: {
@@ -3510,6 +3731,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
             gold: prev.resources.gold + chest.rewards.gold,
           },
           equipmentBag: nextBag,
+          weaponBag: nextWeaponBag,
           exploration: {
             ...exp,
             claimedChests: [...exp.claimedChests, chest.id],
@@ -3518,7 +3740,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       });
 
       if (alreadyClaimed) return;
-      soundEngine.playReward();
+      audioEngine.playChestOpen();
       const artText = craftedArtifactName ? ` + อาร์ติแฟกต์ ${craftedArtifactName}` : '';
       showToast(
         `เปิด${chest.nameTh}! รับ +${chest.rewards.astralGems} เพชรดารา, +${chest.rewards.gold.toLocaleString()} Gold${artText}`,
@@ -3597,7 +3819,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       });
 
       if (!newlyActivated) return;
-      soundEngine.playReward();
+      audioEngine.playInteract();
       showToast('เปิดกลไกรูนสำเร็จ! (+30 เพชรดารา) ประตูพลังงานสู่เขตบอสประจำโซนเปิดออกแล้ว!');
     },
     [showToast],
@@ -3866,7 +4088,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
         const candidateWeapons = prev.weaponBag
           .filter((w) => !otherEquippedWeapons.has(w.uid))
-          .filter((w) => WEAPON_MAP[w.weaponId]?.path === def.path)
+          .filter((w) => WEAPON_MAP[w.weaponId]?.weaponType === def.weaponType)
           .sort((a, b) => {
             const da = WEAPON_MAP[a.weaponId];
             const db = WEAPON_MAP[b.weaponId];
@@ -3877,7 +4099,15 @@ export function GameProvider({ children }: { children: ReactNode }) {
             if (b.level !== a.level) return b.level - a.level;
             return b.refinement - a.refinement;
           });
-        const bestWeaponUid = candidateWeapons[0]?.uid ?? prev.heroEquippedWeapons[heroId] ?? null;
+        const currentEquippedUid = prev.heroEquippedWeapons[heroId] ?? null;
+        const currentOwned = currentEquippedUid
+          ? prev.weaponBag.find((w) => w.uid === currentEquippedUid)
+          : null;
+        const currentValid =
+          currentOwned && WEAPON_MAP[currentOwned.weaponId]?.weaponType === def.weaponType
+            ? currentEquippedUid
+            : null;
+        const bestWeaponUid = candidateWeapons[0]?.uid ?? currentValid ?? null;
 
         // 2. Find all artifacts currently equipped by OTHER heroes
         const otherEquippedArtifacts = new Set<string>();
@@ -4607,6 +4837,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
         clearedChapter6: (state.clearedStageCodes ?? []).includes('6-10'),
         codexPercent: codexCompletionPercent,
         reachedDragonSSS: evaluateDragonRank(state.highestDragonDamage ?? 0).rank === 'SSS',
+        clearedAstreaQuest: ['astrea_q1', 'astrea_q2', 'astrea_q3', 'astrea_q4'].every((id) =>
+          (state.clearedAstreaQuestIds ?? []).includes(id),
+        ),
       });
       if (!unlocked) {
         showToast('ยังไม่ผ่านเงื่อนไขปลดล็อกกรอบโปรไฟล์นี้');
@@ -4625,6 +4858,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
         clearedChapter6: (state.clearedStageCodes ?? []).includes('6-10'),
         codexPercent: codexCompletionPercent,
         reachedDragonSSS: evaluateDragonRank(state.highestDragonDamage ?? 0).rank === 'SSS',
+        clearedAstreaQuest: ['astrea_q1', 'astrea_q2', 'astrea_q3', 'astrea_q4'].every((id) =>
+          (state.clearedAstreaQuestIds ?? []).includes(id),
+        ),
       });
       if (!unlocked) {
         showToast('ยังไม่ผ่านเงื่อนไขปลดล็อกฉายานี้');
@@ -4906,6 +5142,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
         closeEventsHub,
         setEventsHubTab,
         startHeroTrial,
+        startAstreaStoryQuest,
+        markPatch12Seen,
+        switchTeamPreset,
         redeemGiftCode,
         shopOpen,
         shopTab,

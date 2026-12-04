@@ -17,6 +17,13 @@ export type PathId =
   | 'sovereign'
   | 'warden';
 
+export type WeaponType =
+  | 'greatsword'
+  | 'blade'
+  | 'polearm'
+  | 'ranged'
+  | 'catalyst';
+
 export interface HeroDefinition {
   id: string;
   name: string;
@@ -58,6 +65,42 @@ export const PATHS: Record<PathId, { nameTh: string }> = {
   reaver: { nameTh: 'เงาสังหาร' },
   sovereign: { nameTh: 'ราชันย์' },
   warden: { nameTh: 'ผู้เยียวยา' },
+};
+
+export const WEAPON_TYPES: Record<
+  WeaponType,
+  { nameTh: string; shortTh: string; colorClass: string; badgeClass: string }
+> = {
+  greatsword: {
+    nameTh: 'ดาบใหญ่ / อาวุธหนัก',
+    shortTh: 'ดาบใหญ่',
+    colorClass: 'text-amber-300',
+    badgeClass: 'border-amber-400/45 bg-amber-950/60 text-amber-200',
+  },
+  blade: {
+    nameTh: 'ดาบเล็ก / มีด',
+    shortTh: 'ดาบเล็ก',
+    colorClass: 'text-rose-300',
+    badgeClass: 'border-rose-400/45 bg-rose-950/60 text-rose-200',
+  },
+  polearm: {
+    nameTh: 'หอก / เคียว',
+    shortTh: 'หอก/เคียว',
+    colorClass: 'text-cyan-300',
+    badgeClass: 'border-cyan-400/45 bg-cyan-950/60 text-cyan-200',
+  },
+  ranged: {
+    nameTh: 'ธนู / ปืน',
+    shortTh: 'ธนู/ปืน',
+    colorClass: 'text-emerald-300',
+    badgeClass: 'border-emerald-400/45 bg-emerald-950/60 text-emerald-200',
+  },
+  catalyst: {
+    nameTh: 'สื่อเวท',
+    shortTh: 'สื่อเวท',
+    colorClass: 'text-violet-300',
+    badgeClass: 'border-violet-400/45 bg-violet-950/60 text-violet-200',
+  },
 };
 
 export const STARTER_HEROES: HeroDefinition[] = [

@@ -48,6 +48,13 @@ export const AVATAR_FRAMES: AvatarFrameDef[] = [
     ringClass: 'ring-2 ring-yellow-300 border-rose-300',
     glowStyle: '0 0 20px rgba(250,204,21,0.85)',
   },
+  {
+    id: 'frame_genesis_witness',
+    nameTh: 'กรอบพยานแห่งปฐมกาล [MYTHIC]',
+    unlockDescTh: 'เคลียร์บทตำนานปฐมเทพี "ลำนำแห่งวงโคจรที่ศูนย์" ครบ 4 ด่าน',
+    ringClass: 'ring-2 ring-amber-200 border-fuchsia-300',
+    glowStyle: '0 0 22px rgba(244,114,182,0.85)',
+  },
 ];
 
 export const PROFILE_TITLES: ProfileTitleDef[] = [
@@ -81,12 +88,19 @@ export const PROFILE_TITLES: ProfileTitleDef[] = [
     unlockDescTh: 'ทำระดับ Rank SSS ในบอสโลกมังกรดาราจักร',
     badgeClass: 'border-yellow-300 bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950',
   },
+  {
+    id: 'title_genesis_witness',
+    nameTh: 'พยานแห่งปฐมกาล',
+    unlockDescTh: 'เคลียร์บทตำนานปฐมเทพี "ลำนำแห่งวงโคจรที่ศูนย์" ครบ 4 ด่าน',
+    badgeClass: 'border-amber-200 bg-gradient-to-r from-amber-300 via-fuchsia-300 to-cyan-300 text-slate-950',
+  },
 ];
 
 export interface CosmeticUnlockContext {
   clearedChapter6: boolean;
   codexPercent: number;
   reachedDragonSSS: boolean;
+  clearedAstreaQuest?: boolean;
 }
 
 export function isCosmeticUnlocked(id: string, ctx: CosmeticUnlockContext): boolean {
@@ -95,6 +109,7 @@ export function isCosmeticUnlocked(id: string, ctx: CosmeticUnlockContext): bool
   if (id === 'frame_codex_50' || id === 'title_codex_scholar') return ctx.codexPercent >= 50;
   if (id === 'frame_codex_100' || id === 'title_codex_master') return ctx.codexPercent >= 100;
   if (id === 'frame_dragon_sss' || id === 'title_dragon_slayer') return ctx.reachedDragonSSS;
+  if (id === 'frame_genesis_witness' || id === 'title_genesis_witness') return Boolean(ctx.clearedAstreaQuest);
   return false;
 }
 

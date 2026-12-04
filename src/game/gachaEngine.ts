@@ -6,9 +6,9 @@ import {
   STANDARD_5STAR_CHARACTERS,
 } from '../data/characters';
 import {
+  ALL_WEAPONS_3STAR,
+  ALL_WEAPONS_4STAR,
   SIGNATURE_WEAPONS_5STAR,
-  WEAPONS_3STAR,
-  WEAPONS_4STAR,
   type OwnedWeaponItem,
   type WeaponDefinition,
 } from '../data/weapons';
@@ -262,8 +262,8 @@ export function executeGachaPulls(input: ExecutePullsInput): ExecutePullsResult 
       continue;
     }
 
-    // 4★ or 3★ Path Weapon
-    const pool = rarity === 4 ? WEAPONS_4STAR : WEAPONS_3STAR;
+    // 4★ or 3★ Path Weapon (includes all 20 F2P weapons)
+    const pool = rarity === 4 ? ALL_WEAPONS_4STAR : ALL_WEAPONS_3STAR;
     const wpnDef = pool[Math.floor(Math.random() * pool.length)];
     const res = applyOwnedWeaponPull(nextWeaponBag, wpnDef);
     const baseDust = rarity === 4 ? 2 : 0;

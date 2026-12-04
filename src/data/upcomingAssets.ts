@@ -17,6 +17,7 @@ export const UPCOMING_ENEMY_SPRITES = {
 } as const;
 
 export const UPCOMING_WEAPON_ICONS: Record<string, string> = {
+  wpn_astrea: '/assets/weapons/wpn_astrea.png',
   wpn_luciana_5: '/assets/weapons/wpn_luciana.png',
   wpn_caleb_5: '/assets/weapons/wpn_caleb.png',
   wpn_sylphia_5: '/assets/weapons/wpn_sylphia.png',
@@ -113,9 +114,9 @@ export function getArtifactIconPath(setId: string, slot: string): string {
   return UPCOMING_ARTIFACT_ICONS[`${setId}_${slot}`] ?? `/assets/artifacts/art_${setId}_${slot}.png`;
 }
 
-/** Maps chapter (1..6) to its mob sprite key for BattleScene & ExplorationScene automatic pickup. */
+/** Maps chapter (1..7) to its mob sprite key for BattleScene & ExplorationScene automatic pickup. */
 export function getMobSpriteKeyForChapter(
-  chapter: 1 | 2 | 3 | 4 | 5 | 6,
+  chapter: 1 | 2 | 3 | 4 | 5 | 6 | 7,
 ): keyof typeof UPCOMING_ENEMY_SPRITES {
   if (chapter === 1) return 'mob_void_slime';
   if (chapter === 2) return 'mob_thorn_wolf';

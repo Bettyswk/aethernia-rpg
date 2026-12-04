@@ -1,13 +1,14 @@
 import type { ElementId } from './lore';
 
-export type ChapterId = 1 | 2 | 3 | 4 | 5 | 6;
+export type ChapterId = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 export type BossMechanicId =
   | 'valerian'
   | 'sylvanus'
   | 'omega_prime'
   | 'malakor'
   | 'tower_warden'
-  | 'astral_dragon';
+  | 'astral_dragon'
+  | 'nox_aeternum';
 
 export interface EnemyDefinition {
   id: string;
@@ -312,6 +313,53 @@ export const CHAPTER_ENEMIES: Record<ChapterId, EnemyDefinition[]> = {
       toughness: 110,
     },
   ],
+  7: [
+    {
+      id: 'ch7_eclipse_wraith',
+      chapter: 7,
+      nameTh: 'ภูตสุริยคราสวงโคจรศูนย์',
+      element: 'dark',
+      weaknesses: ['light', 'ice', 'lightning'],
+      colorHex: 0x581c87,
+      eyeHex: 0xfde047,
+      size: 20,
+      hpMult: 1.4,
+      atkMult: 1.4,
+      defMult: 1.35,
+      speed: 102,
+      toughness: 115,
+    },
+    {
+      id: 'ch7_void_seraph',
+      chapter: 7,
+      nameTh: 'ทูตสวรรค์สุญญากาศ',
+      element: 'dark',
+      weaknesses: ['light', 'fire', 'wind'],
+      colorHex: 0x3b0764,
+      eyeHex: 0xfef08a,
+      size: 21,
+      hpMult: 1.5,
+      atkMult: 1.45,
+      defMult: 1.4,
+      speed: 98,
+      toughness: 125,
+    },
+    {
+      id: 'ch7_orbit_sentinel',
+      chapter: 7,
+      nameTh: 'ผู้คุมกฎวงโคจรแตกสลาย',
+      element: 'light',
+      weaknesses: ['dark', 'light', 'earth'],
+      colorHex: 0x6b21a8,
+      eyeHex: 0xfbbf24,
+      size: 21,
+      hpMult: 1.55,
+      atkMult: 1.38,
+      defMult: 1.45,
+      speed: 94,
+      toughness: 130,
+    },
+  ],
 };
 
 export const CHAPTER_BOSSES: Record<ChapterId, EnemyDefinition> = {
@@ -428,6 +476,25 @@ export const CHAPTER_BOSSES: Record<ChapterId, EnemyDefinition> = {
     isBoss: true,
     bossMechanicId: 'astral_dragon',
     bossSummaryTh: 'ปลดปล่อยลมหายใจดาราจักรทำลายล้างหมู่ + ดูดพลังงาน · บอสสูงสุดแห่งโหมดปกติ',
+  },
+  7: {
+    id: 'boss_nox_aeternum',
+    chapter: 7,
+    nameTh: 'อวตารสุริยคราส: น็อกซ์ เอเทอร์นัม',
+    element: 'dark',
+    weaknesses: ['light', 'ice', 'fire', 'lightning'],
+    colorHex: 0x3b0764,
+    eyeHex: 0xfde047,
+    size: 33,
+    pixelSprite: '/assets/enemies/boss_malakor.png',
+    hpMult: 4.2,
+    atkMult: 1.85,
+    defMult: 1.58,
+    speed: 106,
+    toughness: 320,
+    isBoss: true,
+    bossMechanicId: 'nox_aeternum',
+    bossSummaryTh: 'บอส 2 เฟส! เมื่อ HP เฟส 1 หมดจะฟื้นเลือดกาง "โล่วิถีสุริยคราส" (ต้องทำปฏิกิริยาธาตุ/อัลติเมทตีแตกไว) + ชาร์จเตือน 1 เทิร์นก่อนปล่อยท่าใหญ่',
   },
 };
 

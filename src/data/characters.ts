@@ -1,10 +1,145 @@
 import type { CharacterDefinition } from '../types/character';
+import type { WeaponType } from './lore';
 import { CHARACTER_BANNER_TITLES, CHARACTER_CHRONICLES } from './characterChronicles';
 import { EVENT_CHARACTERS_RAW } from './eventCharacters';
 import { EXPANSION_CHARACTERS_RAW } from './expansionCharacters';
 import { NEW_CHARACTERS_RAW } from './newCharacters';
 
-const RAW_CHARACTERS: Omit<CharacterDefinition, 'bannerTitle' | 'chronicle' | 'isLimited'>[] = [
+export const CHARACTER_WEAPON_TYPES: Record<string, WeaponType> = {
+  // Greatsword / Heavy Weapon (ดาบใหญ่ / อาวุธหนัก)
+  luciana: 'greatsword',
+  caleb: 'greatsword',
+  vulcan: 'greatsword',
+  gustav: 'greatsword',
+  kyle: 'greatsword',
+  // Blade / Dagger (ดาบเล็ก / มีด)
+  fenris: 'blade',
+  orion: 'blade',
+  raven: 'blade',
+  mia: 'blade',
+  // Polearm / Scythe (หอก / เคียว)
+  astrea: 'polearm',
+  roland: 'polearm',
+  lorelei: 'polearm',
+  // Ranged (ธนู / ปืน)
+  electra: 'ranged',
+  kai: 'ranged',
+  timmy: 'ranged',
+  // Catalyst (สื่อเวท)
+  sylphia: 'catalyst',
+  serena: 'catalyst',
+  mordred: 'catalyst',
+  aurelia: 'catalyst',
+  lilith: 'catalyst',
+  vesper: 'catalyst',
+  cassandra: 'catalyst',
+  seraphine: 'catalyst',
+  lyra: 'catalyst',
+  iris: 'catalyst',
+  aurora: 'catalyst',
+};
+
+const RAW_CHARACTERS: Omit<CharacterDefinition, 'bannerTitle' | 'chronicle' | 'isLimited' | 'weaponType'>[] = [
+  // =========================================================================
+  // 0. ปฐมเทพีระดับ MYTHIC LIMITED เพียงหนึ่งเดียว (Mythic Sovereign of Orbit)
+  // =========================================================================
+  {
+    id: 'astrea',
+    isMythic: true,
+    cutinImage: '/assets/characters/astrea_cutin.png',
+    pixelSprite: '/assets/characters/astrea_pixel.png',
+    name: 'แอสเทรีย',
+    titleTh: 'ปฐมเทพีแห่งวงโคจรนิรันดร์',
+    rarity: 5,
+    roleArchetype: 'destruction_dps',
+    faction: 'astral',
+    factionLabelTh: 'หอคอยดารา',
+    element: 'light',
+    elementLabelTh: 'แสง',
+    path: 'striker',
+    pathLabelTh: 'ผู้ทำลาย',
+    colorHex: 0xfef08a,
+    accentHex: 0xf472b6,
+    cssColor: '#fde047',
+    baseStats: {
+      hp: 760,
+      hpPerLevel: 33,
+      atk: 98,
+      atkPerLevel: 7.4,
+      def: 52,
+      defPerLevel: 2.8,
+      speed: 118,
+      critRate: 0.2,
+      critDmg: 0.85,
+    },
+    basicAtk: {
+      name: 'Horizon Starfall Thrust',
+      nameTh: 'หอกดาราจักรตัดขอบฟ้า',
+      multiplier: 1.15,
+      energyGain: 22,
+      spGain: 1,
+      target: 'single_enemy',
+      description: 'แทงหอกแสงเดี่ยว 115% ATK แปะตรา "รอยแยกดารา" และระเบิด True DMG ตามจำนวนปฏิกิริยาธาตุในสนาม (+22 EN, +1 SP)',
+    },
+    skill: {
+      name: 'Orbital Rift Lance',
+      nameTh: 'หอกแสงแหวกวงโคจร',
+      kind: 'damage',
+      multiplier: 2.45,
+      spCost: 1,
+      energyGain: 35,
+      target: 'single_enemy',
+      description: 'ฟาดหอกแสงเดี่ยว 245% ATK แปะตรา "รอยแยกดารา (Starfall Mark)" และระเบิด True DMG เพิ่มตามจำนวนปฏิกิริยาธาตุในสนาม (-1 SP, +35 EN)',
+    },
+    ultimate: {
+      name: 'Genesis: Shatter the Astral Veil',
+      nameTh: 'ปฐมกาล: ทลายม่านดารา',
+      kind: 'damage',
+      maxEnergy: 110,
+      multiplier: 5.5,
+      target: 'all_enemies',
+      bonusConditionDesc: 'ดาเมจแสง + True DMG 550% หมู่, ทะลุเกราะขาว 100%, ลด DEF -35% และกาง "ห้วงมิติปฐมกาล" 3 เทิร์น (+30% DMG ทีม + ยิงหอก Follow-up เมื่อเกิดปฏิกิริยาธาตุ)',
+      description: 'ปลดปล่อยคัตซีนปฐมกาล ทำดาเมจแสง + True DMG 550% หมู่ ทะลุเกราะขาว 100% ลด DEF ศัตรู 35% และกางห้วงมิติปฐมกาล 3 เทิร์น!',
+    },
+    ultimateQuote: 'จงเปิดม่านฟ้าแห่งปฐมกาล... วงโคจรนิรันดร์จงพิพากษาทุกสรรพสิ่ง!',
+    talent: {
+      name: 'Eternal Orbit Judgment',
+      nameTh: 'พิพากษาวงโคจรนิรันดร์',
+      maxStacks: 2,
+      triggerCondition: 'เมื่อเกิดปฏิกิริยาธาตุในสนาม (หรือทันทีระหว่างกางห้วงมิติปฐมกาล) ยิงหอกดาราจักรซ้ำอัตโนมัติ',
+      followUpName: 'Starfall Spear',
+      followUpKind: 'aoe_damage',
+      followUpMultiplier: 1.8,
+      followUpEnergyGain: 12,
+      description: 'ยิงหอกแสงหมู่ Follow-up 180% ATK พร้อมระเบิด True DMG เสริม (+12 EN)',
+    },
+    passives: [
+      {
+        slot: 1,
+        effectId: 'astrea_p1_starfall_true_dmg',
+        name: 'Starfall Fracture',
+        nameTh: 'รอยแยกดาราปฐมกาล',
+        unlockLevel: 20,
+        description: 'ทุกปฏิกิริยาธาตุในสนามเพิ่มโบนัส True DMG จากตรารอยแยกดารา +25% ATK (สะสมสูงสุด 5 ขั้น)',
+      },
+      {
+        slot: 2,
+        effectId: 'astrea_p2_primordial_domain',
+        name: 'Primordial Horizon',
+        nameTh: 'ห้วงมิติปฐมกาล',
+        unlockLevel: 40,
+        description: 'ระหว่างกางห้วงมิติปฐมกาล เพื่อนร่วมทีมทุกคนทำดาเมจแรงขึ้น +30% และยิงหอก Follow-up อัตโนมัติเมื่อเกิดปฏิกิริยาธาตุ',
+      },
+      {
+        slot: 3,
+        effectId: 'astrea_p3_celestial_crit',
+        name: 'Mythic Astral Crown',
+        nameTh: 'มงกุฎดารานิรันดร์',
+        unlockLevel: 60,
+        description: 'เพิ่ม Crit Rate +15% และ Crit DMG +30% เมื่อโจมตีศัตรูที่มีตรารอยแยกดารา',
+      },
+    ],
+  },
   // =========================================================================
   // 1. ฝ่ายจักรวรรดิสุริยันทองคำ (Aurelian Empire)
   // =========================================================================
@@ -825,21 +960,25 @@ export const PLAYABLE_CHARACTERS: CharacterDefinition[] = [
   ...RAW_CHARACTERS.map((char) => ({
     ...char,
     isLimited: true,
+    weaponType: CHARACTER_WEAPON_TYPES[char.id] ?? 'catalyst',
     bannerTitle: CHARACTER_BANNER_TITLES[char.id],
     chronicle: CHARACTER_CHRONICLES[char.id],
   })),
   ...NEW_CHARACTERS_RAW.map((char) => ({
     ...char,
+    weaponType: CHARACTER_WEAPON_TYPES[char.id] ?? 'catalyst',
     bannerTitle: CHARACTER_BANNER_TITLES[char.id],
     chronicle: CHARACTER_CHRONICLES[char.id],
   })),
   ...EXPANSION_CHARACTERS_RAW.map((char) => ({
     ...char,
+    weaponType: CHARACTER_WEAPON_TYPES[char.id] ?? 'catalyst',
     bannerTitle: CHARACTER_BANNER_TITLES[char.id],
     chronicle: CHARACTER_CHRONICLES[char.id],
   })),
   ...EVENT_CHARACTERS_RAW.map((char) => ({
     ...char,
+    weaponType: CHARACTER_WEAPON_TYPES[char.id] ?? 'catalyst',
     bannerTitle: CHARACTER_BANNER_TITLES[char.id],
     chronicle: CHARACTER_CHRONICLES[char.id],
   })),

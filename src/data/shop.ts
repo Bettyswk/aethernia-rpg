@@ -1,5 +1,6 @@
 import { FOUR_STAR_CHARACTERS } from './characters';
-import { SIGNATURE_WEAPONS_5STAR } from './weapons';
+import { WEAPON_TYPES } from './lore';
+import { F2P_WEAPONS_4STAR, SIGNATURE_WEAPONS_5STAR } from './weapons';
 
 export interface GoldSupplyOffer {
   id: string;
@@ -14,6 +15,7 @@ export interface GoldSupplyOffer {
     skillTomes?: number;
     astralGems?: number;
     artifactBoxRarity?: 'epic_or_legendary';
+    f2pWeapon4Box?: boolean;
   };
 }
 
@@ -74,6 +76,16 @@ export const GOLD_SUPPLY_OFFERS: GoldSupplyOffer[] = [
       artifactBoxRarity: 'epic_or_legendary',
     },
   },
+  {
+    id: 'supply_weapon4_box',
+    nameTh: 'หีบอาวุธ 4★ ครบ 5 สาย (F2P)',
+    descTh: 'สุ่มรับอาวุธ 4★ ฟรี 1 ชิ้น (ดาบใหญ่/ดาบเล็ก/หอก/ธนู/สื่อเวท) จำกัด 2 ครั้ง/วัน',
+    goldCost: 15000,
+    maxDaily: 2,
+    reward: {
+      f2pWeapon4Box: true,
+    },
+  },
 ];
 
 export const STARLIGHT_OFFERS: StarlightOffer[] = [
@@ -106,12 +118,22 @@ export const STARLIGHT_OFFERS: StarlightOffer[] = [
     maxMonthly: 2,
     heroId: hero.id,
   })),
-  // All 8 Signature 5★ Weapons (strictly 1 per character / month)
+  // 10 F2P 4★ Weapons (All 5 Weapon Types — Starlight Dust Shop)
+  ...F2P_WEAPONS_4STAR.map((wpn) => ({
+    id: `sl_wpn4_${wpn.id}`,
+    category: 'weapon5' as const,
+    nameTh: `${wpn.name} (4★)`,
+    descTh: `[${WEAPON_TYPES[wpn.weaponType].nameTh}] ${wpn.passiveDesc}`,
+    dustCost: 80,
+    maxMonthly: 5,
+    weaponId: wpn.id,
+  })),
+  // All Signature 5★ Weapons (strictly 1 per character / month)
   ...SIGNATURE_WEAPONS_5STAR.map((wpn) => ({
     id: `sl_wpn_${wpn.id}`,
     category: 'weapon5' as const,
     nameTh: wpn.name,
-    descTh: `อาวุธประจำตัว 5★ (${wpn.signatureBonusDesc ?? wpn.passiveDesc})`,
+    descTh: `[${WEAPON_TYPES[wpn.weaponType].shortTh}] อาวุธประจำตัว 5★ (${wpn.signatureBonusDesc ?? wpn.passiveDesc})`,
     dustCost: 450,
     maxMonthly: 1,
     weaponId: wpn.id,

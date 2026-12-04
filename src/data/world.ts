@@ -121,6 +121,16 @@ export const CAMPAIGN_CHAPTERS: ChapterMeta[] = [
     accentClass: 'text-yellow-300',
     backgroundImage: '/assets/ui/bg_chapter6.png',
   },
+  {
+    chapter: 7,
+    titleTh: 'บทที่ 7: วิหารวงโคจรที่ศูนย์ (The Primordial Orbit)',
+    factionTh: 'The Primordial Orbit',
+    bossNameTh: 'อวตารสุริยคราส: น็อกซ์ เอเทอร์นัม',
+    dropSetId: 'all',
+    dropSummaryTh: 'ดรอปเซ็ตตำนานระดับสูงสุด + บอส 2 เฟสแห่งวงโคจรที่ศูนย์',
+    accentClass: 'text-fuchsia-300',
+    backgroundImage: '/assets/ui/bg_chapter4.png',
+  },
 ];
 
 const STAGE_NAMES: Record<ChapterId, string[]> = {
@@ -196,6 +206,18 @@ const STAGE_NAMES: Record<ChapterId, string[]> = {
     'ใจกลางเนบิวลาทองคำ',
     'รังมังกรดาราจักรนิรันดร์ (บอสมังกรดาราจักร)',
   ],
+  7: [
+    'ประตูสู่วงโคจรที่ศูนย์',
+    'สะพานแสงปฐมกาล',
+    'โถงเงาสุริยคราส',
+    'หอนาฬิกาหยุดเวลา',
+    'ลานผู้พิทักษ์รอยแยก (มินิบอส)',
+    'วงแหวนดาราแตกสลาย',
+    'วิหารผู้สาบสูญ',
+    'ทางเดินมหาสุริยคราส',
+    'แท่นบูชาแห่งปฐมกาล',
+    'ใจกลางวิหารวงโคจรที่ศูนย์ (บอสน็อกซ์ เอเทอร์นัม)',
+  ],
 };
 
 const CHAPTER_BOSS_NAMES: Record<ChapterId, string> = {
@@ -205,6 +227,7 @@ const CHAPTER_BOSS_NAMES: Record<ChapterId, string> = {
   4: 'มาลากอร์',
   5: 'ผู้พิทักษ์หอคอยดาราจักร',
   6: 'มังกรดาราจักรนิรันดร์',
+  7: 'น็อกซ์ เอเทอร์นัม (2 เฟส)',
 };
 
 const CHAPTER_DROP_HIGHLIGHT: Record<ChapterId, string> = {
@@ -214,12 +237,13 @@ const CHAPTER_DROP_HIGHLIGHT: Record<ChapterId, string> = {
   4: 'เซ็ตนักล่าเงา · อุปกรณ์ Epic–Legendary',
   5: 'เซ็ตเกราะเหมันต์ · ผงผลึกและเพชรสูง',
   6: 'อาร์ติแฟกต์ตำนานทุกเซ็ต · โหมดฝันร้าย',
+  7: 'อาร์ติแฟกต์ตำนานสูงสุด · บอส 2 เฟส',
 };
 
 export const NIGHTMARE_ENEMY_SCALE_MULT = 2.6;
 export const NIGHTMARE_REWARD_MULT = 1.85;
 
-export const CAMPAIGN_STAGES: CampaignStage[] = ([1, 2, 3, 4, 5, 6] as const).flatMap((chapter) =>
+export const CAMPAIGN_STAGES: CampaignStage[] = ([1, 2, 3, 4, 5, 6, 7] as const).flatMap((chapter) =>
   ([1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const).map((stageInChapter) => {
     const index = (chapter - 1) * 10 + (stageInChapter - 1);
     const isMiniBoss = stageInChapter === 5;

@@ -4,11 +4,14 @@ import { Capacitor } from '@capacitor/core';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { Smartphone } from 'lucide-react';
 import { computeColorFilterCss, performanceSettings } from './utils/performanceSettings';
+import { audioEngine } from './utils/audioEngine';
+import { combatEngine } from './game/combatEngine';
 import { AstralLoader } from './components/AstralLoader';
 import { BottomNavBar } from './components/BottomNavBar';
 import { CharacterSelectorModal } from './components/CharacterSelectorModal';
 import { McProfileModal } from './components/McProfileModal';
 import { OfflineRewardsModal } from './components/OfflineRewardsModal';
+import { PatchNotesModal } from './components/PatchNotesModal';
 import { StoryDialogueModal } from './components/StoryDialogueModal';
 import { TitleScreen } from './components/TitleScreen';
 import { TopResourceHud } from './components/TopResourceHud';
@@ -116,6 +119,11 @@ function AetherniaShell() {
     closeDragonRaid,
     eventCenterOpen,
     closeEventCenter,
+    state,
+    markPatch12Seen,
+    openMailbox,
+    setFeaturedCharacter,
+    startAstreaStoryQuest,
     showToast,
   } = useGame();
   const isFullscreenTab = activeTab === 'battle' || activeTab === 'adventure';
@@ -144,6 +152,32 @@ function AetherniaShell() {
       window.clearTimeout(safetyTimeout);
     };
   }, []);
+
+  // Automatic Scene BGM Crossfade (Title / Explore / Battle / Boss / Match-3 / Main)
+  useEffect(() => {
+    if (!inGame) {
+      audioEngine.playBgm('bgm_title');
+      return;
+    }
+    if (eventCenterOpen) {
+      audioEngine.playBgm('bgm_match3');
+      return;
+    }
+    if (activeTab === 'adventure') {
+      audioEngine.playBgm('bgm_explore');
+      return;
+    }
+    if (activeTab === 'battle') {
+      const snap = combatEngine.getSnapshot();
+      if (snap.combatMode === 'trial' && snap.heroes.some((h) => h.id === 'lorelei')) {
+        audioEngine.playBgm('bgm_lorelei_aria');
+      } else {
+        audioEngine.playBgm(snap.isBossChallenge ? 'bgm_boss' : 'bgm_battle');
+      }
+      return;
+    }
+    audioEngine.playBgm('bgm_main');
+  }, [inGame, activeTab, eventCenterOpen]);
 
   // Configure native Immersive StatusBar on Android/iOS
   useEffect(() => {
@@ -313,6 +347,16 @@ function AetherniaShell() {
               )}
             </Suspense>
             <McProfileModal />
+            <PatchNotesModal
+              open={inGame && !(state.seenPatch12 ?? false)}
+              onClose={markPatch12Seen}
+              onOpenMailbox={openMailbox}
+              onOpenAstreaGacha={() => {
+                setFeaturedCharacter('astrea');
+                setActiveTab('summon');
+              }}
+              onOpenAstreaQuest={() => startAstreaStoryQuest('astrea_q1')}
+            />
             <CharacterSelectorModal
               open={starterSelectorOpen}
               onClose={() => setStarterSelectorOpen(false)}

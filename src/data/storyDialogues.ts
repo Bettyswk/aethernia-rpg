@@ -386,7 +386,160 @@ export const STORY_DIALOGUES: Record<CutsceneId, StoryDialogueScript> = {
       },
     ],
   },
+  astrea_q1: {
+    id: 'astrea_q1',
+    titleTh: 'บทตำนานปฐมเทพี ๑: เสียงเรียกจากวงโคจรที่ศูนย์',
+    subtitleTh: 'เควสต์แอสเทรีย · ด่านที่ 1/4',
+    background: '/assets/backgrounds/bg_chapter4.png',
+    lines: [
+      {
+        speakerRole: 'hero',
+        speakerName: 'เซราฟิน',
+        heroId: 'seraphine',
+        side: 'left',
+        text: 'ผู้จารึกคะ! แสงดาราบนยอดหอคอยกำลังสั่นสะเทือนอย่างรุนแรง... นี่คือสัญญาณการตื่นขึ้นของ "ปฐมเทพีแอสเทรีย" ค่ะ!',
+      },
+      {
+        speakerRole: 'hero',
+        speakerName: 'เรเวน',
+        heroId: 'raven',
+        side: 'right',
+        text: 'เงาจากรอยแยกสุริยคราสกำลังแห่กันเข้าไปในวิหารวงโคจรที่ศูนย์... ถ้าไม่รีบไป ผนึกเอกภพโบราณอาจแตกสลายได้นะ',
+      },
+      {
+        speakerRole: 'mc',
+        speakerName: 'ผู้จารึกแห่งเอเธอร์เนีย',
+        side: 'left',
+        text: 'พวกเราต้องไปพบเธอให้ได้! เซราฟิน เรเวน เตรียมตัวเข้าสู่ประตูวงโคจรที่ศูนย์!',
+      },
+    ],
+  },
+  astrea_q2: {
+    id: 'astrea_q2',
+    titleTh: 'บทตำนานปฐมเทพี ๒: ความทรงจำแห่งผนึกเอกภพ',
+    subtitleTh: 'เควสต์แอสเทรีย · ด่านที่ 2/4',
+    background: '/assets/backgrounds/bg_chapter4.png',
+    lines: [
+      {
+        speakerRole: 'hero',
+        speakerName: 'แอสเทรีย',
+        heroId: 'astrea',
+        side: 'right',
+        text: 'หมื่นปีก่อน ข้าใช้หอก "อัสตรัม เอเทอร์นัม" แยกแสงแรกออกจากความว่างเปล่า เพื่อสร้างวงโคจรให้โลกเอเธอร์เนียถือกำเนิด...',
+      },
+      {
+        speakerRole: 'hero',
+        speakerName: 'เซราฟิน',
+        heroId: 'seraphine',
+        side: 'left',
+        text: 'แต่การผนึกความมืดปฐมกาลไว้ในวิหารแห่งนี้ ทำให้ท่านต้องเฝ้ารักษาสมดุลอยู่เพียงลำพังมานับหมื่นปีเลยหรือคะ...',
+      },
+      {
+        speakerRole: 'hero',
+        speakerName: 'แอสเทรีย',
+        heroId: 'astrea',
+        side: 'right',
+        text: 'จงยืนเคียงข้างข้า ผู้จารึก... พิสูจน์ให้ข้าเห็นว่าสายสัมพันธ์ของพวกเจ้าแข็งแกร่งพอจะทลายเงาสุริยคราส!',
+      },
+    ],
+  },
+  astrea_q3: {
+    id: 'astrea_q3',
+    titleTh: 'บทตำนานปฐมเทพี ๓: คมหอกแหวกม่านสุญญากาศ',
+    subtitleTh: 'เควสต์แอสเทรีย · ด่านที่ 3/4',
+    background: '/assets/backgrounds/bg_chapter4.png',
+    lines: [
+      {
+        speakerRole: 'hero',
+        speakerName: 'เรเวน',
+        heroId: 'raven',
+        side: 'left',
+        text: 'ศัตรูพวกนี้ดูดกลืนแสงรอบตัวไปหมดแล้ว! ลำพังคมมีดธรรมดาฟันเกราะมันแทบไม่เข้าเลย!',
+      },
+      {
+        speakerRole: 'hero',
+        speakerName: 'แอสเทรีย',
+        heroId: 'astrea',
+        side: 'right',
+        text: 'ปล่อยให้เป็นหน้าที่ของข้าเอง... เมื่อปฏิกิริยาธาตุประสานกัน หอกปฐมกาลจะฉีกม่านดาราและทลายเกราะของพวกมันให้สิ้นซาก!',
+      },
+      {
+        speakerRole: 'mc',
+        speakerName: 'ผู้จารึกแห่งเอเธอร์เนีย',
+        side: 'left',
+        text: 'ทุกคนประสานธาตุเปิดทางให้แอสเทรีย! ลุยเลย!',
+      },
+    ],
+  },
+  astrea_q4: {
+    id: 'astrea_q4',
+    titleTh: 'บทตำนานปฐมเทพี ๔: ลำนำแห่งวงโคจรที่ศูนย์',
+    subtitleTh: 'เควสต์แอสเทรีย · ด่านสุดท้าย 4/4',
+    background: '/assets/backgrounds/bg_chapter4.png',
+    lines: [
+      {
+        speakerRole: 'hero',
+        speakerName: 'แอสเทรีย',
+        heroId: 'astrea',
+        side: 'right',
+        text: 'ในที่สุด... ร่างเงาสุริยคราสที่กักขังวงโคจรที่ศูนย์ก็ถูกชำระล้างแล้ว ขอบคุณเจ้ามาก ผู้จารึก',
+      },
+      {
+        speakerRole: 'hero',
+        speakerName: 'เซราฟิน',
+        heroId: 'seraphine',
+        side: 'left',
+        text: 'ดวงดาวบนท้องฟ้ากลับมาส่องประกายงดงามยิ่งกว่าเดิมอีกค่ะ! ท่านแอสเทรีย... จากนี้ไปท่านไม่ต้องอยู่คนเดียวอีกแล้วนะคะ',
+      },
+      {
+        speakerRole: 'hero',
+        speakerName: 'แอสเทรีย',
+        heroId: 'astrea',
+        side: 'right',
+        text: 'ขอมอบนาม "พยานแห่งปฐมกาล" ให้แก่เจ้า... ไม่ว่าวงโคจรจะหมุนไปอีกกี่พันปี ข้าจะร่วมเดินทางเคียงข้างเจ้าตลอดไป!',
+      },
+    ],
+  },
 };
+
+export interface AstreaStoryStageSpec {
+  id: 'astrea_q1' | 'astrea_q2' | 'astrea_q3' | 'astrea_q4';
+  stageNum: 1 | 2 | 3 | 4;
+  titleTh: string;
+  subtitleTh: string;
+  rewardGems: number;
+}
+
+export const ASTREA_STORY_STAGES: AstreaStoryStageSpec[] = [
+  {
+    id: 'astrea_q1',
+    stageNum: 1,
+    titleTh: 'ด่าน 1: เสียงเรียกจากวงโคจรที่ศูนย์',
+    subtitleTh: 'เข้าสู่ประตูวิหารร่วมกับเซราฟินและเรเวน + Trial แอสเทรียช่วยสู้',
+    rewardGems: 100,
+  },
+  {
+    id: 'astrea_q2',
+    stageNum: 2,
+    titleTh: 'ด่าน 2: ความทรงจำแห่งผนึกเอกภพ',
+    subtitleTh: 'ย้อนรอยอดีตหมื่นปีของปฐมเทพี + Trial แอสเทรียช่วยสู้',
+    rewardGems: 100,
+  },
+  {
+    id: 'astrea_q3',
+    stageNum: 3,
+    titleTh: 'ด่าน 3: คมหอกแหวกม่านสุญญากาศ',
+    subtitleTh: 'ประสานปฏิกิริยาธาตุปลดปล่อยห้วงมิติปฐมกาล + Trial แอสเทรียช่วยสู้',
+    rewardGems: 100,
+  },
+  {
+    id: 'astrea_q4',
+    stageNum: 4,
+    titleTh: 'ด่าน 4: ลำนำแห่งวงโคจรที่ศูนย์ (บทสรุป)',
+    subtitleTh: 'พิชิตเงาสุริยคราสรับ 200 เพชร + กรอบ & ฉายา "พยานแห่งปฐมกาล"!',
+    rewardGems: 200,
+  },
+];
 
 export const STORY_DIALOGUE_ORDER: CutsceneId[] = [
   'prologue',
@@ -398,4 +551,8 @@ export const STORY_DIALOGUE_ORDER: CutsceneId[] = [
   'boss_5',
   'boss_6_mid',
   'boss_6',
+  'astrea_q1',
+  'astrea_q2',
+  'astrea_q3',
+  'astrea_q4',
 ];

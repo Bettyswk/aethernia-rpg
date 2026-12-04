@@ -53,6 +53,7 @@ const BOSS_MECHANIC_TEXTURE_KEY: Record<BossMechanicId, string> = {
   malakor: 'enemy_boss_malakor',
   tower_warden: 'enemy_boss_tower_warden',
   astral_dragon: 'enemy_boss_astral_dragon',
+  nox_aeternum: 'enemy_boss_malakor',
 };
 
 export class BattleScene extends Phaser.Scene {
@@ -352,7 +353,19 @@ export class BattleScene extends Phaser.Scene {
           const bossSprite = this.add.image(0, -14, bossTexKey).setOrigin(0.5, 0.5);
           const frame = this.textures.getFrame(bossTexKey);
           const maxDim = Math.max(frame?.width || 96, frame?.height || 96);
-          bossSprite.setScale(BOSS_SPRITE_SIZE / maxDim);
+          const isNox = enemy.bossMechanicId === 'nox_aeternum';
+          bossSprite.setScale((isNox ? BOSS_SPRITE_SIZE * 1.2 : BOSS_SPRITE_SIZE) / maxDim);
+          if (isNox) {
+            // Custom Dark-Purple-Gold Tint + Space-Storm Orbit Ring (no extra image needed!)
+            bossSprite.setTint(0xd8b4fe, 0xfde047, 0x581c87, 0xfbbf24);
+            const stormRing = this.add
+              .ellipse(0, 12, 118, 36, 0x581c87, 0.22)
+              .setStrokeStyle(2.5, 0xfde047, 0.85);
+            const stormRingInner = this.add
+              .ellipse(0, -12, 92, 92, 0x3b0764, 0.08)
+              .setStrokeStyle(1.8, 0xe879f9, 0.65);
+            parts.push(stormRing, stormRingInner);
+          }
           parts.push(bossSprite);
         } else {
           const mobKey = `enemy_${getMobSpriteKeyForChapter(snapNow.chapter)}`;
@@ -605,8 +618,10 @@ export class BattleScene extends Phaser.Scene {
       }
       const perf = performanceSettings.getSnapshot();
       if (event.kind === 'hero_ultimate') {
-        if (event.label) this.spawnBanner(event.label, '#fde047', 66);
-        if (perf.cameraShake) {
+        if (event.label) this.spawnBanner(event.label, event.actorId === 'astrea' ? '#fef08a' : '#fde047', 66);
+        if (event.actorId === 'astrea') {
+          this.playAstreaGenesisVfx(perf);
+        } else if (perf.cameraShake) {
           this.cameras.main.shake(190, 0.0065);
         }
         if (perf.bloomGlow && heroNode) {
@@ -791,6 +806,116 @@ export class BattleScene extends Phaser.Scene {
         }
       }
     }
+  }
+
+  /**
+   * MYTHIC Astrea Ultimate Phaser 3 VFX:
+   * - Rotating Astral Galaxy Ring beneath enemies
+   * - Prismatic Gold-Rainbow Laser Pillar down the center
+   * - Object-Pooled Starfall Meteor Burst (hitSparkPool)
+   * - Trauma Camera Shake + 90ms real-time Hit-Stop
+   */
+  private playAstreaGenesisVfx(perf: {
+    cameraShake: boolean;
+    bloomGlow: boolean;
+    graphicsQuality: string;
+  }): void {
+    const cx = this.scale.width * 0.64;
+    const cy = this.scale.height * 0.56;
+
+    // 1. Rotating Golden-Prismatic Galaxy Ring beneath enemies
+    const ringOuter = this.add
+      .ellipse(cx, cy + 22, 160, 56, 0xfef08a, 0.16)
+      .setStrokeStyle(3, 0xfde047, 0.9)
+      .setDepth(820);
+    const ringInner = this.add
+      .ellipse(cx, cy + 22, 108, 36, 0xf472b6, 0.14)
+      .setStrokeStyle(2, 0x38bdf8, 0.85)
+      .setDepth(821);
+    if (perf.bloomGlow) {
+      ringOuter.setBlendMode(Phaser.BlendModes.ADD);
+      ringInner.setBlendMode(Phaser.BlendModes.ADD);
+    }
+    this.tweens.add({
+      targets: [ringOuter, ringInner],
+      scaleX: 1.45,
+      scaleY: 1.35,
+      angle: 180,
+      alpha: 0,
+      duration: 620,
+      ease: 'Cubic.easeOut',
+      onComplete: () => {
+        ringOuter.destroy();
+        ringInner.destroy();
+      },
+    });
+
+    // 2. Prismatic Gold-Rainbow Laser Pillar striking down the battlefield
+    const beamCore = this.add
+      .rectangle(cx, cy - 110, 44, this.scale.height, 0xfef9c3, 0.92)
+      .setDepth(860);
+    const beamAura = this.add
+      .rectangle(cx, cy - 110, 92, this.scale.height, 0xf472b6, 0.36)
+      .setDepth(859);
+    if (perf.bloomGlow) {
+      beamCore.setBlendMode(Phaser.BlendModes.ADD);
+      beamAura.setBlendMode(Phaser.BlendModes.ADD);
+    }
+    this.tweens.add({
+      targets: beamCore,
+      scaleX: 0.12,
+      alpha: 0,
+      duration: 460,
+      ease: 'Quad.easeOut',
+      onComplete: () => beamCore.destroy(),
+    });
+    this.tweens.add({
+      targets: beamAura,
+      scaleX: 1.5,
+      alpha: 0,
+      duration: 500,
+      ease: 'Cubic.easeOut',
+      onComplete: () => beamAura.destroy(),
+    });
+
+    // 3. Object-Pooled Starfall Meteor Sparks (zero allocation leak)
+    const sparkCount = perf.graphicsQuality === 'low' ? 6 : 14;
+    const prismaticColors = [0xfef08a, 0xfde047, 0xf472b6, 0x38bdf8, 0xffffff];
+    for (let i = 0; i < sparkCount; i++) {
+      const angle = (Math.PI * 2 * i) / sparkCount + Math.random() * 0.25;
+      const dist = 48 + Math.random() * 72;
+      const col = prismaticColors[i % prismaticColors.length];
+      const spark = this.acquireHitSpark(
+        cx,
+        cy - 10,
+        4 + Math.random() * 4,
+        col,
+        0.95,
+        870,
+        perf.bloomGlow,
+      );
+      this.tweens.add({
+        targets: spark,
+        x: cx + Math.cos(angle) * dist,
+        y: cy - 10 + Math.sin(angle) * (dist * 0.65),
+        scale: 0.2,
+        alpha: 0,
+        duration: 380 + Math.round(Math.random() * 140),
+        ease: 'Cubic.easeOut',
+        onComplete: () => this.releaseHitSpark(spark),
+      });
+    }
+
+    // 4. Camera Shake + 90ms Real-Time Hit-Stop (never hangs)
+    if (perf.cameraShake) {
+      this.cameras.main.shake(280, 0.011);
+    }
+    this.tweens.timeScale = 0.2;
+    window.setTimeout(() => {
+      if (this.scene && this.tweens) {
+        this.tweens.timeScale = 1.0;
+      }
+    }, 90);
   }
 
   update(_time: number, delta: number): void {

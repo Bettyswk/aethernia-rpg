@@ -76,11 +76,13 @@ const CHAPTER_SHORT_NAMES: Record<ChapterId, string> = {
   4: 'เงาจันทรา',
   5: 'หอคอยดารา',
   6: 'รังมังกรดารา',
+  7: 'วงโคจรที่ศูนย์',
 };
 
 const CHAPTER_MAP_TINT: Record<ChapterId, string> = {
   5: 'from-indigo-950/80 via-violet-950/45 to-amber-950/55',
   6: 'from-amber-950/75 via-purple-950/55 to-slate-950/90',
+  7: 'from-fuchsia-950/80 via-purple-950/60 to-amber-950/70',
   1: 'from-amber-950/55 via-amber-900/20 to-slate-950/85',
   2: 'from-emerald-950/60 via-teal-900/20 to-slate-950/85',
   3: 'from-sky-950/60 via-indigo-900/25 to-slate-950/85',
@@ -112,6 +114,10 @@ const CHAPTER_PIN_COORDS: Record<ChapterId, { x: number; y: number }[]> = {
     { x: 18, y: 78 }, { x: 34, y: 70 }, { x: 50, y: 74 }, { x: 68, y: 64 }, { x: 78, y: 52 },
     { x: 64, y: 44 }, { x: 46, y: 46 }, { x: 28, y: 36 }, { x: 52, y: 28 }, { x: 80, y: 22 },
   ],
+  7: [
+    { x: 16, y: 78 }, { x: 32, y: 72 }, { x: 50, y: 68 }, { x: 68, y: 60 }, { x: 80, y: 48 },
+    { x: 64, y: 40 }, { x: 46, y: 36 }, { x: 28, y: 30 }, { x: 50, y: 22 }, { x: 50, y: 12 },
+  ],
 };
 
 const CHAPTER_CHEST_COORDS: Record<ChapterId, { x: number; y: number }> = {
@@ -121,6 +127,7 @@ const CHAPTER_CHEST_COORDS: Record<ChapterId, { x: number; y: number }> = {
   4: { x: 76, y: 72 },
   5: { x: 18, y: 56 },
   6: { x: 78, y: 72 },
+  7: { x: 22, y: 48 },
 };
 
 const CHAPTER_ANCHOR_COORDS: Record<ChapterId, { x: number; y: number }> = {
@@ -130,6 +137,7 @@ const CHAPTER_ANCHOR_COORDS: Record<ChapterId, { x: number; y: number }> = {
   4: { x: 52, y: 24 },
   5: { x: 48, y: 22 },
   6: { x: 48, y: 22 },
+  7: { x: 50, y: 16 },
 };
 
 export function AdventureView() {

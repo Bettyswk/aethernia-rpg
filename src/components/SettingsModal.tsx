@@ -1,5 +1,6 @@
 import { useState, useSyncExternalStore } from 'react';
 import {
+  BookOpen,
   Copy,
   Cpu,
   Download,
@@ -11,8 +12,10 @@ import {
   Monitor,
   Music,
   Palette,
+  Play,
   Settings,
   Sparkles,
+  Square,
   Sun,
   Upload,
   User,
@@ -23,7 +26,11 @@ import {
 } from 'lucide-react';
 import { useGame } from '../context/GameContext';
 import { combatEngine } from '../game/combatEngine';
-import { audioEngine } from '../utils/audioEngine';
+import {
+  audioEngine,
+  BGM_TRACK_LIST,
+  LORELEI_SONG_LYRICS,
+} from '../utils/audioEngine';
 import {
   performanceSettings,
   type ColorGradingPreset,
@@ -59,8 +66,10 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
   const [importBoxOpen, setImportBoxOpen] = useState(false);
   const [importInput, setImportInput] = useState('');
   const [importMsg, setImportMsg] = useState<{ ok: boolean; message: string } | null>(null);
+  const [showLoreleiLyrics, setShowLoreleiLyrics] = useState(false);
 
   if (!open) return null;
+  const blurCls = perf.graphicsQuality === 'low' ? '' : 'backdrop-blur-md';
 
   const handleCopySave = async () => {
     const code = exportSaveCode();
@@ -85,7 +94,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
   };
 
   return (
-    <div className="absolute inset-0 z-50 flex items-center justify-center bg-[#060910]/88 p-3.5 backdrop-blur-md">
+    <div className={`absolute inset-0 z-50 flex items-center justify-center bg-[#060910]/88 p-3.5 ${blurCls}`}>
       <div className="arcane-glass rpg-bg-astral flex max-h-[90%] w-full max-w-[380px] flex-col overflow-hidden rounded-3xl border-amber-400/50 shadow-2xl">
         {/* Header */}
         <div className="flex shrink-0 items-center justify-between border-b border-amber-400/25 bg-[#090d16]/85 px-4 py-3">
@@ -94,8 +103,10 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
               <Settings className="h-4 w-4" />
             </div>
             <div>
-              <h3 className="font-display text-sm font-black text-amber-200">ตั้งค่าระบบ Aethernia</h3>
-              <p className="text-[10px] text-slate-400">กราฟิก · โทนสีภาพ · เสียง · สำรองเซฟ</p>
+              <h3 className="font-display text-sm leading-relaxed font-black text-amber-200">ตั้งค่าระบบ Aethernia</h3>
+              <p className="text-[9.5px] leading-relaxed text-amber-100/80">
+                Ver 1.2 — ยามดวงดาราหวนคืนสู่ปฐมกาล (When the Stars Return to Genesis)
+              </p>
             </div>
           </div>
           <button
@@ -478,22 +489,22 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 
               <div className="space-y-1.5 rounded-xl border border-slate-800 bg-slate-950/75 p-2.5 text-xs">
                 <div className="flex items-center justify-between">
-                  <span className="flex items-center gap-1 font-bold text-sky-200">
+                  <span className="flex items-center gap-1 leading-relaxed font-bold text-sky-200">
                     <Music className="h-3.5 w-3.5" />
                     เสียงเพลง (BGM) {audio.bossMode ? '· โหมดบอส' : ''}
                   </span>
                   <div className="flex items-center gap-2">
                     <span className="tabular-nums font-mono text-[10px] text-slate-300">
-                      {procAudio.bgmEnabled ? `${Math.round(audio.bgmVolume * 100)}%` : 'ปิด'}
+                      {procAudio.bgmEnabled ? `${Math.round(procAudio.bgmVolume * 100)}%` : 'ปิด'}
                     </span>
                     <button
                       type="button"
                       onClick={() => {
                         const next = !procAudio.bgmEnabled;
                         audioEngine.setBgmEnabled(next);
-                        soundEngine.setBgmVolume(next ? procAudio.bgmVolume || 0.45 : 0);
+                        soundEngine.setBgmVolume(next ? procAudio.bgmVolume || 0.5 : 0);
                       }}
-                      className={`cursor-pointer rounded-md px-2 py-0.5 text-[9.5px] font-black ${
+                      className={`cursor-pointer rounded-md px-2 py-0.5 text-[9.5px] leading-relaxed font-black ${
                         procAudio.bgmEnabled
                           ? 'bg-sky-400/25 text-sky-200'
                           : 'bg-slate-800 text-slate-400'
@@ -507,7 +518,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                   type="range"
                   min={0}
                   max={100}
-                  value={procAudio.bgmEnabled ? Math.round(audio.bgmVolume * 100) : 0}
+                  value={procAudio.bgmEnabled ? Math.round(procAudio.bgmVolume * 100) : 0}
                   onChange={(e) => {
                     const v = Number(e.target.value) / 100;
                     audioEngine.setBgmVolume(v);
@@ -520,13 +531,13 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 
               <div className="space-y-1.5 rounded-xl border border-slate-800 bg-slate-950/75 p-2.5 text-xs">
                 <div className="flex items-center justify-between">
-                  <span className="flex items-center gap-1 font-bold text-emerald-200">
+                  <span className="flex items-center gap-1 leading-relaxed font-bold text-emerald-200">
                     <Sparkles className="h-3.5 w-3.5" />
                     เสียงเอฟเฟกต์ (SFX)
                   </span>
                   <div className="flex items-center gap-2">
                     <span className="tabular-nums font-mono text-[10px] text-slate-300">
-                      {procAudio.sfxEnabled ? `${Math.round(audio.sfxVolume * 100)}%` : 'ปิด'}
+                      {procAudio.sfxEnabled ? `${Math.round(procAudio.sfxVolume * 100)}%` : 'ปิด'}
                     </span>
                     <button
                       type="button"
@@ -536,7 +547,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                         soundEngine.setSfxVolume(next ? procAudio.sfxVolume || 0.8 : 0);
                         if (next) audioEngine.playUiTap();
                       }}
-                      className={`cursor-pointer rounded-md px-2 py-0.5 text-[9.5px] font-black ${
+                      className={`cursor-pointer rounded-md px-2 py-0.5 text-[9.5px] leading-relaxed font-black ${
                         procAudio.sfxEnabled
                           ? 'bg-emerald-400/25 text-emerald-200'
                           : 'bg-slate-800 text-slate-400'
@@ -550,7 +561,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                   type="range"
                   min={0}
                   max={100}
-                  value={procAudio.sfxEnabled ? Math.round(audio.sfxVolume * 100) : 0}
+                  value={procAudio.sfxEnabled ? Math.round(procAudio.sfxVolume * 100) : 0}
                   onChange={(e) => {
                     const v = Number(e.target.value) / 100;
                     audioEngine.setSfxVolume(v);
@@ -561,48 +572,162 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                 />
               </div>
 
+              {/* BGM Jukebox (ตู้เพลงดาราจักร) */}
+              <div className="space-y-2 rounded-2xl border border-amber-400/35 bg-slate-950/80 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="flex items-center gap-1.5 text-[10.5px] leading-relaxed font-black text-amber-200">
+                    <Music className="h-3.5 w-3.5 text-amber-300" />
+                    ตู้เพลงดาราจักร (BGM Jukebox)
+                  </p>
+                  {procAudio.jukeboxPlaying && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audioEngine.playUiTap();
+                        audioEngine.stopJukebox();
+                      }}
+                      className="flex cursor-pointer items-center gap-1 rounded-lg border border-rose-400/40 bg-rose-950/50 px-2 py-0.5 text-[9px] leading-relaxed font-bold text-rose-200"
+                    >
+                      <Square className="h-2.5 w-2.5" />
+                      คืนเพลงอัตโนมัติ
+                    </button>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  {BGM_TRACK_LIST.map((track) => {
+                    const isPlaying = procAudio.currentBgm === track.id;
+                    return (
+                      <div
+                        key={track.id}
+                        className={`rounded-xl border p-2 transition-all ${
+                          isPlaying
+                            ? 'border-amber-400/75 bg-amber-950/35'
+                            : 'border-slate-800 bg-slate-900/70'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1">
+                              <p className="truncate text-[10.5px] leading-relaxed font-black text-white">
+                                {track.titleTh}
+                              </p>
+                              <span
+                                className={`rounded-full px-1.5 py-0.2 text-[8px] leading-relaxed font-bold ${
+                                  track.hasRealFile
+                                    ? 'bg-emerald-500/20 text-emerald-300'
+                                    : 'bg-slate-800 text-slate-400'
+                                }`}
+                              >
+                                {track.hasRealFile ? 'ไฟล์จริง MP3' : 'โหมดสังเคราะห์'}
+                              </span>
+                            </div>
+                            <p className="truncate text-[9px] leading-relaxed text-slate-400">
+                              {track.titleEn} · {track.sceneTh}
+                            </p>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              audioEngine.playUiTap();
+                              audioEngine.unlock();
+                              audioEngine.playBgm(track.id, { force: true, isJukebox: true });
+                            }}
+                            className={`flex shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[9.5px] leading-relaxed font-black ${
+                              isPlaying
+                                ? 'bg-amber-400 text-slate-950'
+                                : 'bg-slate-800 text-amber-200 hover:bg-slate-700'
+                            }`}
+                          >
+                            <Play className="h-2.5 w-2.5 fill-current" />
+                            {isPlaying ? 'กำลังเล่น' : 'เล่น'}
+                          </button>
+                        </div>
+
+                        {track.hasLyrics && (
+                          <div className="mt-1.5 border-t border-cyan-400/20 pt-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                audioEngine.playUiTap();
+                                setShowLoreleiLyrics((v) => !v);
+                              }}
+                              className="flex w-full cursor-pointer items-center justify-between rounded-lg border border-cyan-400/35 bg-cyan-950/40 px-2 py-1 text-[9.5px] leading-relaxed font-bold text-cyan-200 hover:bg-cyan-950/65"
+                            >
+                              <span className="flex items-center gap-1">
+                                <BookOpen className="h-3 w-3" />
+                                เนื้อเพลง & เรื่องราวนางเงือก ({LORELEI_SONG_LYRICS.titleEn})
+                              </span>
+                              <span>{showLoreleiLyrics ? 'ซ่อน ▲' : 'เปิดอ่าน ▼'}</span>
+                            </button>
+
+                            {showLoreleiLyrics && (
+                              <div className="mt-2 space-y-2 rounded-xl border border-cyan-400/30 bg-slate-950/90 p-2.5 text-[9.5px]">
+                                <p className="leading-relaxed font-black text-cyan-200">
+                                  {LORELEI_SONG_LYRICS.titleTh}
+                                </p>
+                                <p className="leading-relaxed text-slate-300">
+                                  {LORELEI_SONG_LYRICS.storyTh}
+                                </p>
+                                {LORELEI_SONG_LYRICS.verses.map((v, i) => (
+                                  <div
+                                    key={i}
+                                    className="space-y-1 rounded-lg border border-slate-800 bg-slate-900/75 p-2"
+                                  >
+                                    <p className="whitespace-pre-line font-serif italic leading-relaxed text-amber-100/95">
+                                      {v.en}
+                                    </p>
+                                    <p className="whitespace-pre-line border-t border-slate-800 pt-1 leading-relaxed text-cyan-100/90">
+                                      {v.th}
+                                    </p>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div className="rounded-xl border border-slate-800 bg-slate-950/75 p-2.5">
-                <p className="mb-1.5 text-[10px] font-bold text-slate-400">ทดสอบเสียงเอฟเฟกต์ (SFX Test):</p>
+                <p className="mb-1.5 text-[10px] leading-relaxed font-bold text-slate-400">ทดสอบเสียงเอฟเฟกต์ (SFX Test):</p>
                 <div className="flex flex-wrap gap-1.5">
                   <button
                     type="button"
-                    onClick={() => soundEngine.playClick()}
-                    className="cursor-pointer rounded-lg bg-slate-800 px-2 py-1 text-[10px] font-bold text-slate-200 hover:bg-slate-700"
+                    onClick={() => audioEngine.playUiTap()}
+                    className="cursor-pointer rounded-lg bg-slate-800 px-2 py-1 text-[10px] leading-relaxed font-bold text-slate-200 hover:bg-slate-700"
                   >
                     Click
                   </button>
                   <button
                     type="button"
-                    onClick={() => soundEngine.playReward()}
-                    className="cursor-pointer rounded-lg bg-emerald-500/20 px-2 py-1 text-[10px] font-bold text-emerald-300"
+                    onClick={() => audioEngine.playMatch3Combo(3)}
+                    className="cursor-pointer rounded-lg bg-sky-500/20 px-2 py-1 text-[10px] leading-relaxed font-bold text-sky-300"
                   >
-                    Reward
+                    Match-3 Combo
                   </button>
                   <button
                     type="button"
-                    onClick={() => soundEngine.playBreak()}
-                    className="cursor-pointer rounded-lg bg-cyan-500/20 px-2 py-1 text-[10px] font-bold text-cyan-300"
+                    onClick={() => audioEngine.playHeroSkillSfx('lorelei', 'ice', 'polearm', false)}
+                    className="cursor-pointer rounded-lg bg-cyan-500/20 px-2 py-1 text-[10px] leading-relaxed font-bold text-cyan-300"
                   >
-                    Break
+                    Ice Shatter
                   </button>
                   <button
                     type="button"
-                    onClick={() => soundEngine.playMagicSkill('fire')}
-                    className="cursor-pointer rounded-lg bg-violet-500/20 px-2 py-1 text-[10px] font-bold text-violet-300"
+                    onClick={() => audioEngine.playHeroSkillSfx('seraphine', 'light', 'catalyst', false)}
+                    className="cursor-pointer rounded-lg bg-amber-500/20 px-2 py-1 text-[10px] leading-relaxed font-bold text-amber-300"
                   >
-                    Magic Skill
+                    Harp Buff
                   </button>
                   <button
                     type="button"
-                    onClick={() => soundEngine.playUltimate5Star()}
-                    className="cursor-pointer rounded-lg bg-amber-500/20 px-2 py-1 text-[10px] font-bold text-amber-300"
-                  >
-                    5★ Ult
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => soundEngine.playGachaPull(5)}
-                    className="cursor-pointer rounded-lg bg-fuchsia-500/20 px-2 py-1 text-[10px] font-bold text-fuchsia-300"
+                    onClick={() => audioEngine.playGachaReveal(5)}
+                    className="cursor-pointer rounded-lg bg-fuchsia-500/20 px-2 py-1 text-[10px] leading-relaxed font-bold text-fuchsia-300"
                   >
                     5★ Gacha
                   </button>

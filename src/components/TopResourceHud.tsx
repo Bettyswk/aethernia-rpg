@@ -13,6 +13,7 @@ import {
 import { useGame } from '../context/GameContext';
 import { UPCOMING_HUD_ICONS } from '../data/upcomingAssets';
 import { getChroniclerExpNeeded } from '../game/progressionCalculator';
+import { performanceSettings, type GraphicsQuality } from '../utils/performanceSettings';
 import { soundEngine } from '../utils/soundEngine';
 import { FantasyIcon } from './FantasyIcon';
 import { SettingsModal } from './SettingsModal';
@@ -20,6 +21,24 @@ import { SettingsModal } from './SettingsModal';
 export function TopResourceHud() {
   const { state, activeAccount } = useGame();
   const audio = useSyncExternalStore(soundEngine.subscribe, soundEngine.getSnapshot);
+  const perf = useSyncExternalStore(
+    performanceSettings.subscribe,
+    performanceSettings.getSnapshot,
+  );
+
+  const cycleQuickQuality = () => {
+    const order: GraphicsQuality[] = ['low', 'medium', 'high'];
+    const cur = order.indexOf(perf.graphicsQuality as GraphicsQuality);
+    const next = order[(cur + 1) % order.length] ?? 'medium';
+    performanceSettings.setGraphicsQuality(next);
+    soundEngine.playClick();
+  };
+  const qualityBadgeLabel =
+    perf.graphicsQuality === 'low'
+      ? 'ต่ำ'
+      : perf.graphicsQuality === 'high'
+        ? 'สูง'
+        : 'กลาง';
   const [showSettings, setShowSettings] = useState(false);
 
   const { gold, soulShards, skillTomes, astralGems, summonTickets } = state.resources;
@@ -83,6 +102,15 @@ export function TopResourceHud() {
                 {astralGems.toLocaleString()}
               </span>
             </div>
+
+            <button
+              type="button"
+              onClick={cycleQuickQuality}
+              className="arcane-capsule flex h-8 cursor-pointer items-center justify-center rounded-full border-cyan-400/40 px-2 text-[9.5px] leading-relaxed font-black text-cyan-200 transition-colors hover:border-cyan-300 active:scale-95"
+              title="ตั้งค่าคุณภาพกราฟิกด่วน (ต่ำ / กลาง / สูง)"
+            >
+              {qualityBadgeLabel}
+            </button>
 
             <button
               type="button"

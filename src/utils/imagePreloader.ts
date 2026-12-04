@@ -1,10 +1,17 @@
 const PRELOAD_IMAGE_URLS: string[] = [
-  // Backgrounds
+  // Patch 1.2 Cover & Backgrounds
+  '/assets/ui/patch_1_2_cover.png',
   '/assets/backgrounds/title_bg.png',
   '/assets/backgrounds/bg_chapter1.png',
   '/assets/backgrounds/bg_chapter2.png',
   '/assets/backgrounds/bg_chapter3.png',
   '/assets/backgrounds/bg_chapter4.png',
+
+  // MYTHIC Limited Hero (Astrea)
+  '/assets/characters/astrea_cutin.png',
+  '/assets/characters/astrea_pixel.png',
+  '/assets/weapons/wpn_astrea.png',
+  '/assets/ui/banner_astrea.png',
 
   // 8 Limited 5★ Main Characters (Cut-in 2D Art + Sprites)
   '/assets/characters/luciana_cutin.png',
@@ -122,6 +129,39 @@ const PRELOAD_IMAGE_URLS: string[] = [
   '/assets/icons/gem_bomb.png',
   '/assets/icons/gem_rainbow.png',
   '/assets/icons/icon_event_token.png',
+
+  // 20 F2P Weapons (10 × 3★ + 10 × 4★ across 5 Weapon Types)
+  '/assets/weapons/wpn_3_gs_iron.png',
+  '/assets/weapons/wpn_3_gs_hammer.png',
+  '/assets/weapons/wpn_3_blade_steel.png',
+  '/assets/weapons/wpn_3_blade_dagger.png',
+  '/assets/weapons/wpn_3_pole_iron.png',
+  '/assets/weapons/wpn_3_pole_halberd.png',
+  '/assets/weapons/wpn_3_ranged_bow.png',
+  '/assets/weapons/wpn_3_ranged_pistol.png',
+  '/assets/weapons/wpn_3_cat_wand.png',
+  '/assets/weapons/wpn_3_cat_book.png',
+  '/assets/weapons/wpn_4_gs_knight.png',
+  '/assets/weapons/wpn_4_gs_axe.png',
+  '/assets/weapons/wpn_4_blade_rapier.png',
+  '/assets/weapons/wpn_4_blade_obsidian.png',
+  '/assets/weapons/wpn_4_pole_lance.png',
+  '/assets/weapons/wpn_4_pole_glaive.png',
+  '/assets/weapons/wpn_4_ranged_longbow.png',
+  '/assets/weapons/wpn_4_ranged_rifle.png',
+  '/assets/weapons/wpn_4_cat_lantern.png',
+  '/assets/weapons/wpn_4_cat_grimoire.png',
+
+  // 9 Gacha & Event Banner Backgrounds
+  '/assets/ui/banner_cassandra.png',
+  '/assets/ui/banner_seraphine.png',
+  '/assets/ui/banner_raven.png',
+  '/assets/ui/banner_iris.png',
+  '/assets/ui/banner_lorelei.png',
+  '/assets/ui/banner_aurora.png',
+  '/assets/ui/banner_weapon.png',
+  '/assets/ui/banner_standard.png',
+  '/assets/ui/banner_event_match3.png',
 ];
 
 let preloadStarted = false;

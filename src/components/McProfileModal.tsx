@@ -47,6 +47,9 @@ export function McProfileModal() {
     clearedChapter6: (state.clearedStageCodes ?? []).includes('6-10'),
     codexPercent: codexCompletionPercent,
     reachedDragonSSS: dragonRank.rank === 'SSS',
+    clearedAstreaQuest: ['astrea_q1', 'astrea_q2', 'astrea_q3', 'astrea_q4'].every((id) =>
+      (state.clearedAstreaQuestIds ?? []).includes(id),
+    ),
   };
   const equippedTitle = getProfileTitleById(state.equippedTitleId);
 

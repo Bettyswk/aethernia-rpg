@@ -19,7 +19,7 @@ import { useGame } from '../context/GameContext';
 import { CHARACTER_MAP, PLAYABLE_CHARACTERS } from '../data/characters';
 import { ELEMENT_TH_NAME } from '../data/codex';
 import { CHAPTER_BOSSES, CHAPTER_ENEMIES, type EnemyDefinition } from '../data/enemies';
-import { FACTIONS, PATHS, type ElementId } from '../data/lore';
+import { FACTIONS, PATHS, WEAPON_TYPES, type ElementId } from '../data/lore';
 import { STORY_DIALOGUE_ORDER, STORY_DIALOGUES } from '../data/storyDialogues';
 import { UPCOMING_ENEMY_SPRITES, UPCOMING_WEAPON_ICONS } from '../data/upcomingAssets';
 import { ALL_WEAPONS, SIGNATURE_WEAPONS_5STAR } from '../data/weapons';
@@ -27,6 +27,7 @@ import { audioEngine } from '../utils/audioEngine';
 import { performanceSettings } from '../utils/performanceSettings';
 import { FantasyIcon } from './FantasyIcon';
 import { HeroPortrait } from './HeroPortrait';
+import { WeaponArtwork } from './WeaponArtwork';
 
 type ArchiveTab = 'heroes' | 'weapons' | 'enemies' | 'stories';
 type OwnedFilter = 'all' | 'owned' | 'unowned';
@@ -416,11 +417,16 @@ export function CodexModal() {
                         }`}
                       />
                       <div className="min-w-0 flex-1 pr-4">
-                        <p className="truncate text-[11px] leading-relaxed font-black text-white">
-                          {hero.name}
+                        <p className="flex items-center gap-1 truncate text-[11px] leading-relaxed font-black text-white">
+                          <span className="truncate">{hero.name}</span>
+                          {hero.isMythic && (
+                            <span className="shrink-0 rounded bg-gradient-to-r from-amber-300 via-fuchsia-300 to-cyan-300 px-1 text-[7.5px] leading-relaxed font-black text-slate-950">
+                              MYTHIC
+                            </span>
+                          )}
                         </p>
                         <p className="truncate text-[9px] leading-relaxed text-amber-200/90">
-                          {hero.rarity}★ · {hero.elementLabelTh}
+                          {hero.rarity}★ · {hero.elementLabelTh} · {WEAPON_TYPES[hero.weaponType].shortTh}
                         </p>
                         <p className="truncate text-[8.5px] leading-relaxed text-slate-400">
                           {PATHS[hero.path].nameTh}
@@ -492,9 +498,9 @@ export function CodexModal() {
                 const handleOpenWeaponInspect = () =>
                   openInspect({
                     title: wpn.name,
-                    subtitle: `อาวุธ ${wpn.rarity}★ · วิถี${PATHS[wpn.path].nameTh}${sigHero ? ` · ประจำตัว ${sigHero.name}` : ''}`,
+                    subtitle: `อาวุธ ${wpn.rarity}★ · ${WEAPON_TYPES[wpn.weaponType].nameTh}${sigHero ? ` · ประจำตัว ${sigHero.name}` : ''}`,
                     imageSrc: iconPath ? `.${iconPath}` : '',
-                    badge: `${wpn.rarity}★ · ATK +${wpn.baseAtk} · HP +${wpn.baseHp}`,
+                    badge: `${wpn.rarity}★ · ${WEAPON_TYPES[wpn.weaponType].shortTh} · ATK +${wpn.baseAtk}`,
                     ownedLabel: unlocked ? `ครอบครองแล้ว (สูงสุด R${maxRef})` : 'ยังไม่ครอบครอง',
                     isOwned: unlocked,
                     sourceLabel: unlocked ? undefined : sourceLabel,
@@ -502,7 +508,8 @@ export function CodexModal() {
                     baseStats: [
                       { label: 'Base ATK (Lv.1)', value: `+${wpn.baseAtk}` },
                       { label: 'Base HP (Lv.1)', value: `+${wpn.baseHp}` },
-                      { label: 'วิถีที่รองรับ', value: PATHS[wpn.path].nameTh },
+                      { label: 'ประเภทอาวุธ', value: WEAPON_TYPES[wpn.weaponType].shortTh },
+                      { label: 'วิถีแนะนำ', value: PATHS[wpn.path].nameTh },
                       { label: 'ระดับดาว', value: `${wpn.rarity}★` },
                     ],
                     skills: [
@@ -548,23 +555,23 @@ export function CodexModal() {
 
                     <div className={`flex items-center gap-2 ${unlocked ? '' : 'grayscale opacity-60'}`}>
                       <div className="relative flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-amber-400/35 bg-slate-900">
-                        {iconPath ? (
-                          <img
-                            src={`.${iconPath}`}
-                            alt={wpn.name}
-                            onError={(e) => {
-                              e.currentTarget.style.display = 'none';
-                            }}
-                            className="h-9 w-9 object-contain"
-                          />
-                        ) : (
-                          <Sword className="h-5 w-5 text-amber-300" />
-                        )}
+                        <WeaponArtwork
+                          iconImage={iconPath ? `.${iconPath}` : undefined}
+                          weaponType={wpn.weaponType}
+                          rarity={wpn.rarity}
+                          alt={wpn.name}
+                          className="h-10 w-10"
+                        />
                       </div>
                       <div className="min-w-0 flex-1 pr-4">
                         <p className="truncate text-[10.5px] leading-relaxed font-black text-white">
                           {wpn.name}
                         </p>
+                        <span
+                          className={`mt-0.5 inline-block rounded-full border px-1.5 py-0.2 text-[8px] leading-relaxed font-bold ${WEAPON_TYPES[wpn.weaponType].badgeClass}`}
+                        >
+                          {WEAPON_TYPES[wpn.weaponType].shortTh}
+                        </span>
                         <p className="truncate text-[9px] leading-relaxed text-amber-200/90">
                           {wpn.rarity}★ · {PATHS[wpn.path].nameTh}
                         </p>

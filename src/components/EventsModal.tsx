@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useGame } from '../context/GameContext';
 import { LIMITED_5STAR_CHARACTERS } from '../data/characters';
+import { ASTREA_STORY_STAGES } from '../data/storyDialogues';
 import {
   ASTRAL_PASS_EXP_PER_LEVEL,
   ASTRAL_PASS_TIERS,
@@ -173,6 +174,7 @@ export function EventsModal() {
     buyFestivalOffer,
     claimAstralPassLevel,
     startHeroTrial,
+    startAstreaStoryQuest,
   } = useGame();
 
   const perf = useSyncExternalStore(performanceSettings.subscribe, performanceSettings.getSnapshot);
@@ -257,11 +259,10 @@ export function EventsModal() {
       setFlashKeys(new Set(toClear));
       setComboText(combo >= 2 ? `COMBO ×${combo}! +${gained}` : `+${gained}`);
 
+      audioEngine.playMatch3Combo(combo);
       if (combo >= 2) {
-        audioEngine.playReward();
         haptics.mediumImpact();
       } else {
-        audioEngine.playUiTap();
         haptics.lightTap();
       }
 
@@ -471,6 +472,28 @@ export function EventsModal() {
           {/* TAB 1: MATCH-3 MINIGAME */}
           {tab === 'match3' && (
             <div className="space-y-2.5">
+              {/* Match-3 Event Welcome Banner */}
+              <div className="relative overflow-hidden rounded-2xl border border-amber-400/45 bg-gradient-to-r from-[#1a153a] via-[#132245] to-[#1e1b4b] px-3.5 py-2.5 shadow-lg">
+                <img
+                  src="./assets/ui/banner_event_match3.png"
+                  alt=""
+                  aria-hidden="true"
+                  onError={(e) => {
+                    e.currentTarget.style.display = 'none';
+                  }}
+                  className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center opacity-55"
+                />
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#090d16]/90 via-[#0e162e]/65 to-[#090d16]/35" />
+                <div className="relative z-10">
+                  <span className="inline-block rounded-full border border-amber-300/50 bg-amber-500/20 px-2 py-0.5 text-[8.5px] leading-relaxed font-black text-amber-200">
+                    ✦ เทศกาลอัญมณีดาราจักร (MATCH-3 EVENT)
+                  </span>
+                  <p className="mt-0.5 text-xs leading-relaxed font-black text-white drop-shadow">
+                    เรียงอัญมณีธาตุรับเหรียญเทศกาล & แต้ม Astral Pass!
+                  </p>
+                </div>
+              </div>
+
               <div className="flex items-center justify-between rounded-2xl border border-amber-400/35 bg-slate-950/85 px-3 py-2 text-[10.5px]">
                 <div>
                   <p className="leading-relaxed font-black text-amber-200">
@@ -724,11 +747,63 @@ export function EventsModal() {
             </div>
           )}
 
-          {/* TAB 4: CHARACTER TRIALS (5★ HERO TRIAL -> +50 ASTRAL GEMS) */}
+          {/* TAB 4: ASTREA STORY QUEST + 5★ CHARACTER TRIALS */}
           {tab === 'trials' && (
-            <div className="space-y-2">
+            <div className="space-y-2.5">
+              {/* Astrea Story Quest Block (4 Stages -> 500 Gems + Genesis Witness Frame/Title) */}
+              <div className="space-y-2 rounded-2xl border-2 border-amber-300/65 bg-gradient-to-br from-[#1f1238] via-[#1b152a] to-[#0a1020] p-3 shadow-[0_0_20px_rgba(251,191,36,0.22)]">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <span className="inline-block rounded-full border border-amber-200/80 bg-gradient-to-r from-amber-400/35 via-fuchsia-400/35 to-cyan-300/35 px-2 py-0.5 text-[8.5px] leading-relaxed font-black text-amber-100">
+                      ✦ บทตำนานปฐมเทพี (MYTHIC STORY QUEST)
+                    </span>
+                    <h3 className="mt-0.5 text-xs leading-relaxed font-black text-amber-200">
+                      ลำนำแห่งวงโคจรที่ศูนย์ (4 ด่าน · มี Trial แอสเทรียช่วยสู้)
+                    </h3>
+                    <p className="text-[9.5px] leading-relaxed text-slate-300">
+                      เคลียร์ครบ 4 ด่านรับ 500 เพชรดารา + กรอบ & ฉายา "พยานแห่งปฐมกาล"!
+                    </p>
+                  </div>
+                  <span className="shrink-0 rounded-lg border border-amber-300/50 bg-slate-950/80 px-2 py-1 font-mono text-[10px] font-black text-amber-200">
+                    {(state.clearedAstreaQuestIds ?? []).length}/4
+                  </span>
+                </div>
+
+                <div className="space-y-1.5">
+                  {ASTREA_STORY_STAGES.map((st) => {
+                    const done = (state.clearedAstreaQuestIds ?? []).includes(st.id);
+                    return (
+                      <div
+                        key={st.id}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-amber-400/25 bg-slate-950/80 px-2.5 py-2"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-[10.5px] leading-relaxed font-black text-white">
+                            {st.titleTh}
+                          </p>
+                          <p className="truncate text-[9px] leading-relaxed text-slate-400">
+                            {st.subtitleTh}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => startAstreaStoryQuest(st.id)}
+                          className={`shrink-0 cursor-pointer rounded-lg px-2.5 py-1 text-[9.5px] leading-relaxed font-black active:scale-95 ${
+                            done
+                              ? 'border border-emerald-400/45 bg-emerald-950/50 text-emerald-300'
+                              : 'rpg-btn-gold'
+                          }`}
+                        >
+                          {done ? 'เล่นซ้ำ ✓' : `ลุย (+${st.rewardGems} เพชร)`}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
               <p className="rounded-xl border border-amber-400/30 bg-slate-950/80 px-3 py-2 text-[10.5px] leading-relaxed text-amber-100">
-                ทดลองใช้ตัวละคร 5★ ลิมิเต็ด (รวม ไอริส, ลอเรไล, ออโรรา) สู้ 1 เวฟ รับรางวัล +50 เพชรดาราต่อตัวละคร!
+                ทดลองใช้ตัวละคร 5★ ลิมิเต็ด (รวม แอสเทรีย MYTHIC, ไอริส, ลอเรไล, ออโรรา) สู้ 1 เวฟ รับรางวัล +100 เพชรดาราต่อตัวละคร!
               </p>
               {LIMITED_5STAR_CHARACTERS.map((hero) => {
                 const claimed =
@@ -737,7 +812,11 @@ export function EventsModal() {
                 return (
                   <div
                     key={hero.id}
-                    className="flex items-center justify-between gap-2.5 rounded-2xl border border-slate-800 bg-slate-950/85 p-2.5"
+                    className={`flex items-center justify-between gap-2.5 rounded-2xl border p-2.5 ${
+                      hero.isMythic
+                        ? 'border-amber-200/90 bg-gradient-to-r from-amber-950/45 via-fuchsia-950/35 to-slate-950/90 shadow-[0_0_16px_rgba(251,191,36,0.28)]'
+                        : 'border-slate-800 bg-slate-950/85'
+                    }`}
                   >
                     <div className="flex items-center gap-2.5">
                       <HeroPortrait

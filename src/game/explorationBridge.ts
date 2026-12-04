@@ -94,6 +94,7 @@ function buildZoneEnemies(chapter: ChapterId): ZoneEnemySpec[] {
     4: { key: 'boss_malakor', name: 'จ้าวเงามาลากอร์ (บอสโซน)' },
     5: { key: 'boss_tower_warden', name: 'ผู้พิทักษ์หอคอยดาราจักร (บอสโซน)' },
     6: { key: 'boss_astral_dragon', name: 'มังกรดาราจักรนิรันดร์ (บอสโซน)' },
+    7: { key: 'boss_malakor', name: 'น็อกซ์ เอเทอร์นัม (บอส 2 เฟส)' },
   };
   const mobNames: Record<ChapterId, string[]> = {
     1: ['สไลม์สุญญากาศ I', 'สไลม์สุญญากาศ II', 'กองลาดตระเวนวิหาร', 'ผู้พิทักษ์ประตูทอง'],
@@ -102,6 +103,7 @@ function buildZoneEnemies(chapter: ChapterId): ZoneEnemySpec[] {
     4: ['ภูตเงาจันทรา I', 'ภูตเงาจันทรา II', 'นักบวชรัตติกาล', 'องครักษ์สุริยคราส'],
     5: ['องครักษ์หอคอย I', 'จักรกลผลึกดาวตก', 'ผู้พิพากษาปริซึม', 'อัศวินวงโคจร'],
     6: ['ลูกมังกรดาราจักร I', 'ไวเวิร์นเนบิวลา', 'ผู้พิทักษ์เกล็ดมังกร', 'ผู้เฝ้ารังดารา'],
+    7: ['ภูตสุริยคราส I', 'ทูตสวรรค์สุญญากาศ', 'ผู้คุมกฎวงโคจร', 'องครักษ์วิหารศูนย์'],
   };
 
   const names = mobNames[chapter];
@@ -234,6 +236,7 @@ function buildZoneAnchor(chapter: ChapterId): ZoneAnchorSpec {
     4: 'เสาวาร์ปดาราจักร: แท่นบูชาจันทรา',
     5: 'เสาวาร์ปดาราจักร: หอสังเกตการณ์ดารา',
     6: 'เสาวาร์ปดาราจักร: ปากทางรังมังกร',
+    7: 'เสาวาร์ปดาราจักร: วิหารวงโคจรที่ศูนย์',
   };
   return {
     id: `z${chapter}_anchor_1`,
@@ -367,6 +370,22 @@ export const ZONE_CONFIGS: Record<ChapterId, ZoneThemeConfig> = {
     chests: buildZoneChests(6),
     anchor: buildZoneAnchor(6),
     ...buildZoneSwitchAndGate(6),
+  },
+  7: {
+    chapter: 7,
+    nameTh: 'โซน 7: วิหารวงโคจรที่ศูนย์ (The Primordial Orbit)',
+    groundColor: 0x0e081a,
+    gridColor: 0x3b1764,
+    pathColor: 0x4c1d95,
+    accentColor: 0xfde047,
+    particleColor: 0xe879f9,
+    spawnX: 600,
+    spawnY: 1210,
+    obstacles: buildZoneObstacles(7),
+    enemies: buildZoneEnemies(7),
+    chests: buildZoneChests(7),
+    anchor: buildZoneAnchor(7),
+    ...buildZoneSwitchAndGate(7),
   },
 };
 

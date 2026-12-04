@@ -1,5 +1,5 @@
 import type { BossMechanicId } from '../data/enemies';
-import type { ElementId, FactionId, PathId } from '../data/lore';
+import type { ElementId, FactionId, PathId, WeaponType } from '../data/lore';
 
 export type TargetType = 'single_enemy' | 'all_enemies' | 'single_ally' | 'all_allies' | 'self';
 
@@ -33,6 +33,12 @@ export type PassiveEffectId =
   | 'standard_p1'
   | 'standard_p2'
   | 'standard_p3'
+  | 'cassandra_p1_shield_breaker'
+  | 'cassandra_p2_frozen_break_dmg'
+  | 'cassandra_p3_ult_burst'
+  | 'seraphine_p1_opening_tempo'
+  | 'seraphine_p2_team_energy'
+  | 'seraphine_p3_ult_shield'
   | 'iris_p1_frame_dmg'
   | 'iris_p2_spd_boost'
   | 'iris_p3_ult_refund'
@@ -44,7 +50,10 @@ export type PassiveEffectId =
   | 'aurora_p3_sp_save'
   | 'kai_p1_fua_crit'
   | 'kai_p2_lightning_amp'
-  | 'kai_p3_break_boost';
+  | 'kai_p3_break_boost'
+  | 'astrea_p1_starfall_true_dmg'
+  | 'astrea_p2_primordial_domain'
+  | 'astrea_p3_celestial_crit';
 
 export interface BasicAtkSkill {
   name: string;
@@ -160,6 +169,7 @@ export interface CharacterDefinition {
   bannerTitle: string;
   rarity: 4 | 5;
   isLimited: boolean;
+  isMythic?: boolean;
   roleArchetype: 'destruction_dps' | 'erudition_aoe' | 'abundance_support' | 'shield_tank' | 'harmony_buffer';
   faction: FactionId;
   factionLabelTh: string;
@@ -167,6 +177,7 @@ export interface CharacterDefinition {
   elementLabelTh: string;
   path: PathId;
   pathLabelTh: string;
+  weaponType: WeaponType;
   colorHex: number;
   accentHex: number;
   cssColor: string;
@@ -209,6 +220,9 @@ export interface HeroRuntimeState {
   atkBuffPct: number;
   atkBuffTurns: number;
   critBuffPct: number;
+  critDmgBuffPct: number;
+  critDmgBuffTurns: number;
+  dmgBonusPct: number;
   nextUltDmgBonusPct: number;
   shieldHp: number;
   deathSaveReady: boolean;
@@ -229,6 +243,8 @@ export interface EnemyRuntimeState {
   pixelSprite?: string;
   isBoss: boolean;
   bossMechanicId?: BossMechanicId;
+  bossPhase?: 1 | 2;
+  eclipseShieldHp?: number;
   hp: number;
   maxHp: number;
   shieldHp: number;

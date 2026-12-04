@@ -1,6 +1,6 @@
 import type { CharacterDefinition } from '../types/character';
 
-export const NEW_CHARACTERS_RAW: Omit<CharacterDefinition, 'bannerTitle' | 'chronicle'>[] = [
+export const NEW_CHARACTERS_RAW: Omit<CharacterDefinition, 'bannerTitle' | 'chronicle' | 'weaponType'>[] = [
   // =========================================================================
   // 4 Standard 5★ Heroes (isLimited: false, ~85-90% of Limited 5★ scale)
   // =========================================================================

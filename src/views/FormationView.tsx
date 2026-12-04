@@ -5,7 +5,8 @@ import { CHARACTER_MAP, PLAYABLE_CHARACTERS } from '../data/characters';
 import { computeHeroTotalStats, computeTeamResonance } from '../game/statCalculator';
 
 export function FormationView() {
-  const { state, setFormationSlot, toggleHeroInFormation } = useGame();
+  const { state, setFormationSlot, toggleHeroInFormation, switchTeamPreset } = useGame();
+  const activePreset = state.activeTeamPresetIndex ?? 0;
   const resonance = computeTeamResonance(state.formation);
 
   const teamPower = state.formation.reduce((sum, id) => {
@@ -39,6 +40,27 @@ export function FormationView() {
       </div>
 
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
+        {/* 3 Team Presets Switcher */}
+        <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-amber-400/25 bg-slate-900/80 p-1.5">
+          {([0, 1, 2] as const).map((idx) => {
+            const isActive = activePreset === idx;
+            return (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => switchTeamPreset(idx)}
+                className={`cursor-pointer rounded-xl py-1.5 text-[11px] leading-relaxed font-black transition-all active:scale-95 ${
+                  isActive
+                    ? 'bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 shadow'
+                    : 'bg-slate-950/70 text-slate-300 hover:text-amber-200'
+                }`}
+              >
+                ชุดทีม {idx + 1}
+              </button>
+            );
+          })}
+        </div>
+
         {/* 4 Active Team Slots */}
         <div className="grid grid-cols-2 gap-2">
           {state.formation.map((heroId, slotIdx) => {

@@ -1,4 +1,5 @@
 import type { ElementId } from '../data/lore';
+import { audioEngine } from './audioEngine';
 import { haptics } from './haptics';
 import { nativeStorage } from './nativeStorage';
 
@@ -76,8 +77,6 @@ class SoundEngine {
   // Real MP3 Audio Players with automatic Web Audio API Fallback
   private bgmMainAudio: HTMLAudioElement | null = null;
   private bgmBossAudio: HTMLAudioElement | null = null;
-  private bgmMainFailed = false;
-  private bgmBossFailed = false;
   private sfxMagicTemplate: HTMLAudioElement | null = null;
   private sfxUltGachaTemplate: HTMLAudioElement | null = null;
   private sfxMagicFailed = false;
@@ -106,26 +105,6 @@ class SoundEngine {
       return;
     }
     this.audioElementsInitialized = true;
-
-    this.bgmMainAudio = new Audio(AUDIO_PATHS.bgmMain);
-    this.bgmMainAudio.loop = true;
-    this.bgmMainAudio.preload = 'auto';
-    this.bgmMainAudio.addEventListener('error', () => {
-      this.bgmMainFailed = true;
-      if (this.settings.unlocked && !this.settings.bossMode) {
-        this.startSynthBgmLoop();
-      }
-    });
-
-    this.bgmBossAudio = new Audio(AUDIO_PATHS.bgmBoss);
-    this.bgmBossAudio.loop = true;
-    this.bgmBossAudio.preload = 'auto';
-    this.bgmBossAudio.addEventListener('error', () => {
-      this.bgmBossFailed = true;
-      if (this.settings.unlocked && this.settings.bossMode) {
-        this.startSynthBgmLoop();
-      }
-    });
 
     this.sfxMagicTemplate = new Audio(AUDIO_PATHS.sfxMagicAttack);
     this.sfxMagicTemplate.preload = 'auto';
@@ -268,7 +247,7 @@ class SoundEngine {
   }
 
   unlockAudio(): void {
-    this.initHtmlAudio();
+    audioEngine.unlock();
     const ctx = this.ensureContext();
     if (ctx && ctx.state === 'suspended') {
       void ctx.resume();
@@ -277,12 +256,13 @@ class SoundEngine {
       this.settings.unlocked = true;
       this.emit();
     }
-    this.startBgmLoop();
   }
 
   toggleMute(): void {
     this.unlockAudio();
     this.settings.muted = !this.settings.muted;
+    audioEngine.setBgmEnabled(!this.settings.muted);
+    audioEngine.setSfxEnabled(!this.settings.muted);
     this.applyGains();
     this.emit();
   }
@@ -298,6 +278,7 @@ class SoundEngine {
   setBgmVolume(val: number): void {
     this.unlockAudio();
     this.settings.bgmVolume = Math.max(0, Math.min(1, val));
+    audioEngine.setBgmVolume(this.settings.bgmVolume);
     this.applyGains();
     this.emit();
   }
@@ -305,6 +286,7 @@ class SoundEngine {
   setSfxVolume(val: number): void {
     this.unlockAudio();
     this.settings.sfxVolume = Math.max(0, Math.min(1, val));
+    audioEngine.setSfxVolume(this.settings.sfxVolume);
     this.applyGains();
     this.emit();
   }
@@ -313,51 +295,18 @@ class SoundEngine {
     if (this.settings.bossMode === isBoss) return;
     this.settings.bossMode = isBoss;
     this.emit();
-    if (this.settings.unlocked) {
-      this.stopBgmLoop();
-      this.startBgmLoop();
-    }
+    audioEngine.playBgm(isBoss ? 'bgm_boss' : 'bgm_battle');
   }
 
   // =========================================================================
-  // BGM Audio Player (Real MP3 Loop + Web Audio API Fallback)
+  // BGM Audio Player (Delegated to Hybrid audioEngine to prevent double-BGM)
   // =========================================================================
 
   startBgmLoop(): void {
-    this.initHtmlAudio();
-    const wantBoss = this.settings.bossMode;
-    const activeAudio = wantBoss ? this.bgmBossAudio : this.bgmMainAudio;
-    const inactiveAudio = wantBoss ? this.bgmMainAudio : this.bgmBossAudio;
-    const activeFailed = wantBoss ? this.bgmBossFailed : this.bgmMainFailed;
-
-    if (inactiveAudio && !inactiveAudio.paused) {
-      inactiveAudio.pause();
-      inactiveAudio.currentTime = 0;
-    }
-
-    if (activeAudio && !activeFailed) {
-      this.stopSynthBgmLoop();
-      activeAudio.volume = this.getEffectiveBgmVolume();
-      activeAudio.muted = this.settings.muted;
-      if (activeAudio.paused) {
-        const p = activeAudio.play();
-        if (p) {
-          p.catch(() => {
-            // Browser blocked autoplay or asset error -> silently fall back to Web Audio synth
-            if (this.ctx?.state === 'running') {
-              this.startSynthBgmLoop();
-            }
-          });
-        }
-      }
-      return;
-    }
-
-    // Fallback to procedural D Dorian Web Audio API BGM
-    this.startSynthBgmLoop();
+    audioEngine.playBgm(this.settings.bossMode ? 'bgm_boss' : 'bgm_battle');
   }
 
-  private startSynthBgmLoop(): void {
+  startSynthBgmLoop(): void {
     if (this.bgmTimer !== null) return;
     const stepMs = this.settings.bossMode ? 225 : 290;
     this.bgmTimer = window.setInterval(() => {
@@ -446,27 +395,9 @@ class SoundEngine {
   // Procedural SFX Functions (100% Web Audio API)
   // =========================================================================
 
-  /** Short soft UI click: Triangle wave 600Hz -> 900Hz, 0.05s */
+  /** Short soft UI click -> delegated to Hybrid audioEngine (sfx_ui_click.mp3) */
   playClick(): void {
-    haptics.lightTap();
-    const ctx = this.ensureContext();
-    if (!ctx || !this.sfxGain || this.settings.muted) return;
-    if (ctx.state === 'suspended') void ctx.resume();
-
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(600, now);
-    osc.frequency.exponentialRampToValueAtTime(900, now + 0.05);
-
-    gain.gain.setValueAtTime(0.18, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
-
-    osc.connect(gain);
-    gain.connect(this.sfxGain);
-    osc.start(now);
-    osc.stop(now + 0.06);
+    audioEngine.playUiTap();
   }
 
   /** Classic RPG Twin Chime: B5 (987.77Hz) -> E6 (1318.51Hz) */
@@ -696,56 +627,9 @@ class SoundEngine {
     boom.stop(hitTime + 0.46);
   }
 
-  /** Gacha Pull SFX: Real MP3 for 5★ pulls (with Web Audio fallback), Arpeggio for 3★/4★ */
+  /** Gacha Pull SFX -> delegated to Hybrid audioEngine (sfx_gacha_5star.mp3) */
   playGachaPull(highestRarity: 3 | 4 | 5): void {
-    if (highestRarity === 5 && this.playOverlappingMp3Sfx(this.sfxUltGachaTemplate, this.sfxUltGachaFailed)) {
-      return;
-    }
-
-    const ctx = this.ensureContext();
-    if (!ctx || !this.sfxGain || this.settings.muted) return;
-    if (ctx.state === 'suspended') void ctx.resume();
-
-    const now = ctx.currentTime;
-    const arp = [293.66, 349.23, 440.0, 523.25, 587.33]; // D4 F4 A4 C5 D5
-    arp.forEach((f, idx) => {
-      const osc = ctx.createOscillator();
-      const g = ctx.createGain();
-      const t = now + idx * 0.065;
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(f, t);
-      g.gain.setValueAtTime(0.14, t);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
-      osc.connect(g);
-      g.connect(this.sfxGain!);
-      osc.start(t);
-      osc.stop(t + 0.24);
-    });
-
-    const finaleTime = now + arp.length * 0.065 + 0.04;
-    const chord =
-      highestRarity === 5
-        ? [587.33, 739.99, 880.0, 1174.66, 1760.0] // Grand D Major 5★ Fanfare!
-        : highestRarity === 4
-          ? [587.33, 880.0, 1046.5] // 4★ Chord
-          : [440.0]; // 3★ Single note
-
-    const sustain = highestRarity === 5 ? 1.25 : highestRarity === 4 ? 0.65 : 0.35;
-
-    chord.forEach((f, idx) => {
-      const osc = ctx.createOscillator();
-      const g = ctx.createGain();
-      const t = finaleTime + (highestRarity === 5 ? idx * 0.035 : 0);
-      osc.type = highestRarity === 5 ? 'triangle' : 'sine';
-      osc.frequency.setValueAtTime(f, t);
-      g.gain.setValueAtTime(0.001, t);
-      g.gain.linearRampToValueAtTime(highestRarity === 5 ? 0.18 : 0.16, t + 0.025);
-      g.gain.exponentialRampToValueAtTime(0.001, t + sustain);
-      osc.connect(g);
-      g.connect(this.sfxGain!);
-      osc.start(t);
-      osc.stop(t + sustain + 0.05);
-    });
+    audioEngine.playGachaReveal(highestRarity);
   }
 }
 

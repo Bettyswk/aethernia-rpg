@@ -7,7 +7,11 @@ export type CutsceneId =
   | 'boss_5_mid'
   | 'boss_5'
   | 'boss_6_mid'
-  | 'boss_6';
+  | 'boss_6'
+  | 'astrea_q1'
+  | 'astrea_q2'
+  | 'astrea_q3'
+  | 'astrea_q4';
 
 export type CutsceneSide = 'left' | 'right' | 'center';
 

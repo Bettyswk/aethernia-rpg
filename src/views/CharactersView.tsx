@@ -20,7 +20,6 @@ import {
   Zap,
 } from 'lucide-react';
 import { ArtifactIcon } from '../components/ArtifactIcon';
-import { FantasyIcon } from '../components/FantasyIcon';
 import { HeroPortrait } from '../components/HeroPortrait';
 import { useGame } from '../context/GameContext';
 import { CHARACTER_MAP, PLAYABLE_CHARACTERS } from '../data/characters';
@@ -41,8 +40,9 @@ import {
   formatModifierLabel,
 } from '../data/equipment';
 import { EIDOLON_TRACK } from '../data/gacha';
-import { FACTIONS, PATHS, type ElementId } from '../data/lore';
+import { FACTIONS, PATHS, WEAPON_TYPES, type ElementId } from '../data/lore';
 import { computeWeaponBaseStats, WEAPON_MAP } from '../data/weapons';
+import { WeaponArtwork } from '../components/WeaponArtwork';
 import { isPassiveUnlocked } from '../game/combatEngine';
 import {
   computeHeroTotalStats,
@@ -419,8 +419,18 @@ export function CharactersView() {
               <span className="rounded-full border border-slate-700 bg-slate-950/80 px-2.5 py-0.5 font-bold text-amber-200">
                 {def.elementLabelTh}
               </span>
-              <span className="rounded-full border border-slate-700 bg-slate-950/80 px-2.5 py-0.5 font-bold text-sky-200">
+              {def.isMythic && (
+                <span className="rounded-full border border-amber-200 bg-gradient-to-r from-amber-400/35 via-fuchsia-400/35 to-cyan-300/35 px-2.5 py-0.5 leading-relaxed font-black text-amber-100 shadow-[0_0_10px_rgba(251,191,36,0.45)]">
+                  ✦ MYTHIC
+                </span>
+              )}
+              <span className="rounded-full border border-slate-700 bg-slate-950/80 px-2.5 py-0.5 leading-relaxed font-bold text-sky-200">
                 {def.pathLabelTh}
+              </span>
+              <span
+                className={`rounded-full border px-2.5 py-0.5 leading-relaxed font-bold ${WEAPON_TYPES[def.weaponType].badgeClass}`}
+              >
+                {WEAPON_TYPES[def.weaponType].shortTh}
               </span>
               <span className={`rounded-full border border-slate-700 bg-slate-950/80 px-2.5 py-0.5 font-bold ${FACTIONS[def.faction].color}`}>
                 {def.factionLabelTh}
@@ -890,19 +900,27 @@ export function CharactersView() {
 
                         <div className="mt-1.5 flex items-center gap-2.5">
                           <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-amber-300/55 bg-slate-950/80 p-1">
-                            <FantasyIcon
-                              src={UPCOMING_WEAPON_ICONS[equippedWeaponDef.id] ?? ''}
+                            <WeaponArtwork
+                              iconImage={equippedWeaponDef.iconImage ?? UPCOMING_WEAPON_ICONS[equippedWeaponDef.id]}
+                              weaponType={equippedWeaponDef.weaponType}
+                              rarity={equippedWeaponDef.rarity}
                               alt={equippedWeaponDef.name}
-                              className="h-full w-full object-contain"
-                              fallback={<Sword className="h-6 w-6 text-amber-300" />}
+                              className="h-full w-full"
                             />
                           </div>
                           <div className="min-w-0">
-                            <h3 className="font-display text-sm font-black text-amber-100">
-                              {equippedWeaponDef.name}
-                            </h3>
+                            <div className="flex flex-wrap items-center gap-1">
+                              <h3 className="font-display text-sm leading-relaxed font-black text-amber-100">
+                                {equippedWeaponDef.name}
+                              </h3>
+                              <span
+                                className={`rounded-full border px-1.5 py-0.2 text-[8.5px] leading-relaxed font-bold ${WEAPON_TYPES[equippedWeaponDef.weaponType].badgeClass}`}
+                              >
+                                {WEAPON_TYPES[equippedWeaponDef.weaponType].shortTh}
+                              </span>
+                            </div>
                             {isSignatureMatch && (
-                              <div className="mt-1 inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-400/25 px-2 py-0.5 text-[9px] font-black text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.4)]">
+                              <div className="mt-1 inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-400/25 px-2 py-0.5 text-[9px] leading-relaxed font-black text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.4)]">
                                 ★ ปลดล็อกพลังประจำตัว ({def.name})
                               </div>
                             )}
@@ -973,96 +991,161 @@ export function CharactersView() {
             ) : (
               <div className="arcane-glass rounded-2xl border-dashed border-amber-400/35 p-4 text-center">
                 <Sword className="mx-auto h-7 w-7 text-amber-300/60" />
-                <p className="mt-1 text-xs font-bold text-amber-100">ยังไม่ได้สวมใส่อาวุธ</p>
-                <p className="mt-0.5 text-[10px] text-slate-400">
-                  เลือกอาวุธวิถี [{PATHS[def.path].nameTh}] จากคลังด้านล่าง หรือสุ่มได้จากตู้อาวุธประจำตัว
+                <p className="mt-1 text-xs leading-relaxed font-bold text-amber-100">ยังไม่ได้สวมใส่อาวุธ</p>
+                <p className="mt-0.5 text-[10px] leading-relaxed text-slate-400">
+                  เลือกอาวุธประเภท [{WEAPON_TYPES[def.weaponType].nameTh}] จากคลังด้านล่าง หรือรับฟรีจากร้านค้า/ด่านเนื้อเรื่อง
                 </p>
               </div>
             )}
 
-            {/* Path-Filtered Weapon Armory */}
-            <div className="arcane-glass rounded-2xl p-3">
-              <div className="mb-2 flex items-center justify-between">
-                <h4 className="text-[11px] font-black text-amber-200">
-                  คลังอาวุธเฉพาะวิถี [{PATHS[def.path].nameTh}]
-                </h4>
-                <span className="font-mono text-[9px] text-slate-400">
-                  ทั้งหมด {state.weaponBag.filter((w) => WEAPON_MAP[w.weaponId]?.path === def.path).length} ชิ้น
-                </span>
-              </div>
+            {/* Weapon-Type Restricted Armory */}
+            {(() => {
+              const compatibleWeapons = state.weaponBag
+                .filter((w) => WEAPON_MAP[w.weaponId]?.weaponType === def.weaponType)
+                .sort((a, b) => {
+                  const da = WEAPON_MAP[a.weaponId];
+                  const db = WEAPON_MAP[b.weaponId];
+                  const sigA = da?.signatureCharacterId === def.id ? 1 : 0;
+                  const sigB = db?.signatureCharacterId === def.id ? 1 : 0;
+                  if (sigB !== sigA) return sigB - sigA;
+                  if ((db?.rarity ?? 0) !== (da?.rarity ?? 0)) return (db?.rarity ?? 0) - (da?.rarity ?? 0);
+                  return b.level - a.level;
+                });
+              const incompatibleWeapons = state.weaponBag
+                .filter((w) => {
+                  const wd = WEAPON_MAP[w.weaponId];
+                  return wd && wd.weaponType !== def.weaponType;
+                })
+                .slice(0, 8);
 
-              {state.weaponBag.filter((w) => WEAPON_MAP[w.weaponId]?.path === def.path).length === 0 ? (
-                <p className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 text-center text-[10px] text-slate-400">
-                  ยังไม่มีอาวุธวิถี [{PATHS[def.path].nameTh}] ในคลัง — ลองสุ่มที่แท็บ [อัญเชิญ] → [อาวุธวิถี]
-                </p>
-              ) : (
-                <div className="space-y-1.5">
-                  {state.weaponBag
-                    .filter((w) => WEAPON_MAP[w.weaponId]?.path === def.path)
-                    .map((w) => {
-                      const wDef = WEAPON_MAP[w.weaponId];
-                      if (!wDef) return null;
-                      const wStats = computeWeaponBaseStats(wDef, w.level, w.refinement);
-                      const isEquippedHere = equippedWeaponUid === w.uid;
-                      const isSig = wDef.signatureCharacterId === def.id;
-                      return (
-                        <div
-                          key={w.uid}
-                          className={`flex items-center justify-between gap-2 rounded-xl border p-2 ${
-                            isEquippedHere
-                              ? 'border-amber-400/70 bg-amber-950/35'
-                              : 'border-slate-800 bg-slate-950/80'
-                          }`}
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-1">
-                              <span
-                                className={`rounded px-1 py-0.2 font-mono text-[8px] font-black ${
-                                  wDef.rarity === 5
-                                    ? 'bg-amber-400/25 text-amber-300'
-                                    : wDef.rarity === 4
-                                      ? 'bg-violet-500/25 text-violet-200'
-                                      : 'bg-sky-500/20 text-sky-200'
-                                }`}
-                              >
-                                {wDef.rarity}★
-                              </span>
-                              <span className="truncate text-[11px] font-bold text-white">
-                                {wDef.name}
-                              </span>
-                              <span className="font-mono text-[9px] text-emerald-300">
-                                Lv.{w.level} · R{w.refinement}
-                              </span>
-                              {isSig && (
-                                <span className="rounded bg-amber-400 px-1 text-[8px] font-black text-slate-950">
-                                  ★ ประจำตัว
-                                </span>
-                              )}
-                            </div>
-                            <p className="mt-0.5 font-mono text-[9px] text-slate-400">
-                              ATK +{wStats.atk} · HP +{wStats.hp}
-                            </p>
-                          </div>
+              return (
+                <div className="arcane-glass rounded-2xl p-3">
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <h4 className="text-[11px] leading-relaxed font-black text-amber-200">
+                      คลังอาวุธที่ใช้ได้ [{WEAPON_TYPES[def.weaponType].nameTh}]
+                    </h4>
+                    <span className="shrink-0 font-mono text-[9px] text-slate-400">
+                      ใช้ได้ {compatibleWeapons.length} ชิ้น
+                    </span>
+                  </div>
 
-                          <button
-                            type="button"
-                            onClick={() =>
-                              isEquippedHere ? unequipWeapon(def.id) : equipWeapon(def.id, w.uid)
-                            }
-                            className={`shrink-0 cursor-pointer rounded-lg px-2.5 py-1 text-[10px] font-black ${
+                  {compatibleWeapons.length === 0 ? (
+                    <p className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 text-center text-[10px] leading-relaxed text-slate-400">
+                      ยังไม่มีอาวุธประเภท [{WEAPON_TYPES[def.weaponType].nameTh}] ในคลัง — หาได้จากร้านค้า หีบสำรวจแมพ หรือสุ่มกาชา
+                    </p>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {compatibleWeapons.map((w) => {
+                        const wDef = WEAPON_MAP[w.weaponId];
+                        if (!wDef) return null;
+                        const wStats = computeWeaponBaseStats(wDef, w.level, w.refinement);
+                        const isEquippedHere = equippedWeaponUid === w.uid;
+                        const isSig = wDef.signatureCharacterId === def.id;
+                        return (
+                          <div
+                            key={w.uid}
+                            className={`flex items-center justify-between gap-2 rounded-xl border p-2 ${
                               isEquippedHere
-                                ? 'bg-rose-500/20 text-rose-300'
-                                : 'rpg-btn-arcane'
+                                ? 'border-amber-400/70 bg-amber-950/35'
+                                : 'border-slate-800 bg-slate-950/80'
                             }`}
                           >
-                            {isEquippedHere ? 'ถอดออก' : 'สวมใส่'}
-                          </button>
-                        </div>
-                      );
-                    })}
+                            <WeaponArtwork
+                              iconImage={wDef.iconImage ?? UPCOMING_WEAPON_ICONS[wDef.id]}
+                              weaponType={wDef.weaponType}
+                              rarity={wDef.rarity}
+                              alt={wDef.name}
+                              className="h-9 w-9 shrink-0"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1">
+                                <span
+                                  className={`rounded px-1 py-0.2 font-mono text-[8px] font-black ${
+                                    wDef.rarity === 5
+                                      ? 'bg-amber-400/25 text-amber-300'
+                                      : wDef.rarity === 4
+                                        ? 'bg-violet-500/25 text-violet-200'
+                                        : 'bg-sky-500/20 text-sky-200'
+                                  }`}
+                                >
+                                  {wDef.rarity}★
+                                </span>
+                                <span className="truncate text-[11px] leading-relaxed font-bold text-white">
+                                  {wDef.name}
+                                </span>
+                                <span className="font-mono text-[9px] text-emerald-300">
+                                  Lv.{w.level} · R{w.refinement}
+                                </span>
+                                {isSig && (
+                                  <span className="rounded bg-amber-400 px-1 text-[8px] leading-relaxed font-black text-slate-950">
+                                    ★ ประจำตัว
+                                  </span>
+                                )}
+                              </div>
+                              <p className="mt-0.5 font-mono text-[9px] text-slate-400">
+                                ATK +{wStats.atk} · HP +{wStats.hp}
+                              </p>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                isEquippedHere ? unequipWeapon(def.id) : equipWeapon(def.id, w.uid)
+                              }
+                              className={`shrink-0 cursor-pointer rounded-lg px-2.5 py-1 text-[10px] leading-relaxed font-black ${
+                                isEquippedHere
+                                  ? 'bg-rose-500/20 text-rose-300'
+                                  : 'rpg-btn-arcane'
+                              }`}
+                            >
+                              {isEquippedHere ? 'ถอดออก' : 'สวมใส่'}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {incompatibleWeapons.length > 0 && (
+                    <div className="mt-3 border-t border-slate-800/80 pt-2">
+                      <p className="mb-1.5 text-[9.5px] leading-relaxed font-bold text-slate-500">
+                        อาวุธประเภทอื่นในคลัง (ไม่สามารถสวมใส่ให้ {def.name})
+                      </p>
+                      <div className="space-y-1">
+                        {incompatibleWeapons.map((w) => {
+                          const wDef = WEAPON_MAP[w.weaponId];
+                          if (!wDef) return null;
+                          return (
+                            <div
+                              key={w.uid}
+                              className="flex items-center justify-between gap-2 rounded-xl border border-slate-800/70 bg-slate-950/50 p-1.5 opacity-50 grayscale"
+                            >
+                              <WeaponArtwork
+                                iconImage={wDef.iconImage ?? UPCOMING_WEAPON_ICONS[wDef.id]}
+                                weaponType={wDef.weaponType}
+                                rarity={wDef.rarity}
+                                alt={wDef.name}
+                                className="h-7 w-7 shrink-0"
+                              />
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-[10px] leading-relaxed font-bold text-slate-300">
+                                  {wDef.rarity}★ {wDef.name}
+                                </p>
+                              </div>
+                              <span
+                                className={`shrink-0 rounded-full border px-2 py-0.5 text-[8.5px] leading-relaxed font-bold ${WEAPON_TYPES[wDef.weaponType].badgeClass}`}
+                              >
+                                ล็อก · {WEAPON_TYPES[wDef.weaponType].shortTh}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
+              );
+            })()}
           </div>
         )}
 

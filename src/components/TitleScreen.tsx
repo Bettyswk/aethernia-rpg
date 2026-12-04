@@ -22,6 +22,7 @@ const STAR_PARTICLES = [
 export function TitleScreen() {
   const { state, hasExistingSave, activeAccount, startGame, resetSave, logoutAction } = useGame();
   const [confirmReset, setConfirmReset] = useState(false);
+  const [coverSrc, setCoverSrc] = useState('./assets/ui/patch_1_2_cover.png');
   const [bgFailed, setBgFailed] = useState(false);
   const [showAuth, setShowAuth] = useState(false);
 
@@ -33,18 +34,30 @@ export function TitleScreen() {
   const savedStage = CAMPAIGN_STAGES[state.currentStageIndex] ?? CAMPAIGN_STAGES[0];
 
   return (
-    <div className="bg-arcane-night relative flex h-full w-full flex-col items-center justify-between overflow-hidden px-6 py-10 text-center">
-      {/* Full-Screen Title Background Image + Dark Gradient Vignette (with fallback) */}
+    <div
+      style={{
+        paddingTop: 'max(1.5rem, env(safe-area-inset-top))',
+        paddingBottom: 'max(1.75rem, env(safe-area-inset-bottom))',
+      }}
+      className="bg-arcane-night relative flex h-full w-full flex-col items-center justify-between overflow-hidden px-5 text-center"
+    >
+      {/* Full-Screen Ver 1.2 Cover Background + Midnight-Blue/Black Bottom Gradient Overlay */}
       {!bgFailed && (
         <>
           <img
-            src="/assets/backgrounds/title_bg.png"
-            alt="Aethernia Title Background"
-            onError={() => setBgFailed(true)}
-            className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center"
+            src={coverSrc}
+            alt="Aethernia Ver 1.2 Cover"
+            onError={() => {
+              if (coverSrc !== './assets/backgrounds/title_bg.png') {
+                setCoverSrc('./assets/backgrounds/title_bg.png');
+              } else {
+                setBgFailed(true);
+              }
+            }}
+            className="pointer-events-none absolute inset-0 h-full w-full object-cover object-top"
           />
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#070a14]/75 via-[#090d16]/35 to-[#070a14]/90" />
-          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_25%,rgba(6,9,18,0.72)_100%)]" />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#070a14]/55 via-[#090d16]/25 to-[#060914]/95" />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[58%] bg-gradient-to-t from-[#050812] via-[#090f24]/82 to-transparent" />
         </>
       )}
 
@@ -184,15 +197,17 @@ export function TitleScreen() {
           ลำนำแห่งมงกุฎที่แตกสลาย และคัมภีร์ผู้จารึกชะตาดาราจักร
         </p>
 
-        <div className="mt-2 flex items-center gap-2">
-          <span className="h-[1px] w-7 bg-gradient-to-r from-transparent to-amber-400/70" />
-          <p className="font-display text-[10px] font-bold tracking-[0.3em] text-amber-200/80 uppercase">
-            THE SHATTERED CROWN
-          </p>
-          <span className="h-[1px] w-7 bg-gradient-to-l from-transparent to-amber-400/70" />
+        <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-amber-300/65 bg-gradient-to-r from-amber-500/25 via-fuchsia-500/20 to-cyan-400/25 px-3 py-1 shadow-[0_0_16px_rgba(251,191,36,0.35)]">
+          <Sparkles className="h-3 w-3 shrink-0 text-amber-200" />
+          <span className="text-[10px] leading-relaxed font-black text-amber-100">
+            Ver 1.2 — ยามดวงดาราหวนคืนสู่ปฐมกาล
+          </span>
         </div>
+        <p className="mt-1 text-[9.5px] tracking-wider text-amber-200/75 uppercase">
+          When the Stars Return to Genesis
+        </p>
 
-        <p className="mt-2 text-[11px] font-medium text-slate-400">
+        <p className="mt-2 text-[11px] leading-relaxed font-medium text-slate-400">
           4 ฝ่าย · 8 ธาตุ · 7 วิถีแห่งชะตากรรม
         </p>
       </div>

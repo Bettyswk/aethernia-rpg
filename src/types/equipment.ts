@@ -74,5 +74,6 @@ export interface ElementalReactionResult {
   aoeBonusMultiplier?: number;
   trueDamageMultiplier?: number;
   appliesShock?: boolean;
+  appliesFreeze?: boolean;
   swirlElement?: ElementId;
 }
